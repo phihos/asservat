@@ -88,6 +88,21 @@ flowchart LR
     - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: payments-leads}
   ```
 
+  To check a binding, ask the cluster as Asservat does. `kubectl auth can-i`
+  answers "no" here whatever is bound, with a warning that the cluster
+  serves no such resource:
+
+  ```sh
+  kubectl create -o jsonpath='{.status.allowed}{"\n"}' -f - <<EOF
+  apiVersion: authorization.k8s.io/v1
+  kind: SubjectAccessReview
+  spec:
+    user: <user>
+    groups: [payments-leads]
+    resourceAttributes: {namespace: payments, verb: approve, group: asservat.io, resource: captures}
+  EOF
+  ```
+
   Nobody approves their own request. `hub.approvals` asks for more than
   one approval, each of another person, and `hub.requireReason` for the
   reason of every such request.
