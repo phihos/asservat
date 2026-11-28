@@ -282,6 +282,13 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       const offered = JSON.parse(await run(`const s = document.getElementById('stamps'); return JSON.stringify({shown: !!s.offsetParent, stamped: !!document.querySelector('#root .l .ts')})`));
       if (offered.shown !== offered.stamped) throw new Error(`timestamps ${offered.stamped ? 'are there and no switch is offered' : 'are not there and a switch is offered'}`);
     }
+    // The tools of a packet capture go on to the right on a phone: the row fades out there, and its last tool can be moved clear of the fade.
+    if (size === 'phone' && file.viewer === 'pcap') {
+      const row = JSON.parse(await run(`const tools = document.querySelector('.narrow.onward'); tools.scrollLeft = 99999;
+        const out = {fades: (getComputedStyle(tools).maskImage || getComputedStyle(tools).webkitMaskImage || '').includes('gradient'), last: innerWidth - tools.querySelector('button:last-of-type').getBoundingClientRect().right};
+        tools.scrollLeft = 0; return JSON.stringify(out)`));
+      if (!row.fades || row.last < 30) throw new Error(`the row of tools ${row.fades ? 'fades' : 'does not fade'} at its end and its last tool stops ${row.last} px before it`);
+    }
     // How many system calls there are is said once while all of them are shown.
     if (file.viewer === 'strace') {
       const tally = await run(`return document.getElementById('shown').innerText`);

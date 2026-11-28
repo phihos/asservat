@@ -101,6 +101,9 @@ header a.button { display: flex; align-items: center; border-color: var(--marker
 /* On a phone: views scroll sideways in one row, a search fills its row, a sheet fills the screen, and wide tables scroll. */
 @media (max-width: 700px) {
   .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 4px; }
+  /* A row that goes on to the right fades out there, which says so: its bar is not shown. The last of it can be moved clear of the fade. */
+  .tabs, .onward { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+  .tabs::after, .onward::after { content: ""; flex: 0 0 36px; }
   .tabs button, .tabs .tally { flex: none; }
   .tabs .tally { padding: 0 12px; }
   .narrow { padding-inline: 12px; }
