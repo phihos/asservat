@@ -128,8 +128,12 @@ What happens during an upgrade:
   are uploaded again then. A packet capture or a profile whose upload the
   restart cuts off is lost, and its recording shows as failed.
 - **Open viewers close.** Reload the page to open the file again.
-- **An agent that restarts** ends the recordings running on its node. Their
-  tasks show as failed with a message that says so.
+- **An agent that restarts** first lets the captures on its node finish:
+  told to stop, it ends their time frames as **Stop and keep** does and
+  waits up to 20 seconds for them to send what they have. Their recordings
+  show as "stopped early". Only an agent that is killed, or a capture that
+  does not finish in that time, ends with its task failed and a message
+  that says so.
 
 !!! note
     The database schema is brought up to date by the hub when it starts.

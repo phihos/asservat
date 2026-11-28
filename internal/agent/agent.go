@@ -53,8 +53,12 @@ type Agent struct {
 	// connected is closed when the stream to the hub is open again, and
 	// then made anew: what waits for the hub waits for it.
 	connected chan struct{}
-	running   map[string]task               // capture ID + pod -> the running task
-	watching  map[string]context.CancelFunc // watch ID -> cancel
+	running   map[string]task // capture ID + pod -> the running task
+	// draining says that this agent is going and begins nothing new; idle
+	// is closed when the last of its tasks has ended.
+	draining bool
+	idle     chan struct{}
+	watching map[string]context.CancelFunc // watch ID -> cancel
 	// pods is the Kubernetes watch of this node's pods, which all watches
 	// share, and how many of them use it.
 	pods struct {
@@ -307,7 +311,9 @@ func (p *progress) snapshot() []api.RecordingStatus {
 func (a *Agent) start(ctx context.Context, id string, t api.TaskAssignment) {
 	key, agent := id+"/"+t.Pod, ctx
 	a.mu.Lock()
-	if _, ok := a.running[key]; ok {
+	if _, ok := a.running[key]; ok || a.draining {
+		// Running here already, or this agent is going: the hub sends the
+		// task again to the agent that follows it.
 		a.mu.Unlock()
 		return
 	}
@@ -331,9 +337,7 @@ func (a *Agent) start(ctx context.Context, id string, t api.TaskAssignment) {
 	go func() {
 		defer func() {
 			cancel()
-			a.mu.Lock()
-			delete(a.running, key)
-			a.mu.Unlock()
+			a.ended(key)
 		}()
 		report := newProgress(t.Request)
 		status := api.TaskStatus{Pod: t.Pod, State: api.StateRunning, Recordings: report.snapshot()}
@@ -372,6 +376,45 @@ func (a *Agent) start(ctx context.Context, id string, t api.TaskAssignment) {
 		// ended, so that a hub that comes back does not take it for lost.
 		a.report(agent, id, status)
 	}()
+}
+
+// ended takes a task off those that run here, and tells an agent that waits
+// for them to go when it was the last.
+func (a *Agent) ended(key string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.running, key)
+	if a.idle != nil && len(a.running) == 0 {
+		close(a.idle)
+		a.idle = nil
+	}
+}
+
+// Drain is what an agent does that is told to stop, as every upgrade tells
+// each of them: it ends the time frames of the captures that run on its
+// node, as a user's stop does, so that they finish with what they have,
+// begins nothing new, and returns when they have sent their files and
+// reported, or after wait. Without it the recordings ended with the agent
+// and their captures failed without a file. The wait is the one timer
+// here, and runs only while the agent goes.
+func (a *Agent) Drain(wait time.Duration) {
+	a.mu.Lock()
+	a.draining = true
+	for _, t := range a.running {
+		t.stop()
+	}
+	idle := make(chan struct{})
+	if len(a.running) == 0 {
+		close(idle)
+	} else {
+		a.idle = idle
+	}
+	a.mu.Unlock()
+	select {
+	case <-idle:
+	case <-time.After(wait):
+		slog.Warn("the agent goes while captures on its node have not ended")
+	}
 }
 
 // upload streams one file of a capture to the hub.
