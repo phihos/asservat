@@ -489,12 +489,26 @@ func TestAHubThatIsToldToStopKeepsWhatItsCapturesRecorded(t *testing.T) {
 	if code := <-arrived; code < 200 || code > 299 {
 		t.Fatal("the file did not arrive:", code)
 	}
+	// What a recording sends only when it has ended, and the agent's word
+	// that the capture is complete, are still to come: the hub waits for them.
+	select {
+	case err := <-stopped:
+		t.Fatal("the hub did not wait for the capture to end:", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if code := agent("PUT", "/artifacts/api-1/flows.json", strings.NewReader("{}")); code < 200 || code > 299 {
+		t.Fatal("a file that is sent after the stop did not arrive:", code)
+	}
+	status, _ = json.Marshal(api.TaskStatus{Pod: "api-1", State: api.StateCompleted, Recordings: []api.RecordingStatus{{Kind: api.KindPcap, State: api.StateCompleted, Message: "stopped early"}}})
+	if agent("POST", "/status", bytes.NewReader(status)) != 200 {
+		t.Fatal("the agent's report that the capture is complete")
+	}
 	if err := <-stopped; err != nil {
 		t.Fatal(err)
 	}
 	got := f.capture("root-token", mine.ID)
-	if got.StoppedAt == nil || len(got.Artifacts) != 1 {
-		t.Fatalf("after the hub was told to stop: stopped %v, files %d", got.StoppedAt, len(got.Artifacts))
+	if got.StoppedAt == nil || len(got.Artifacts) != 2 || got.State != api.StateCompleted {
+		t.Fatalf("after the hub was told to stop: %s, stopped %v, files %d", got.State, got.StoppedAt, len(got.Artifacts))
 	}
 	if _, b := f.call("root-token", "GET", "/api/audit?limit=5", nil); !strings.Contains(string(b), "the hub was stopped") {
 		t.Fatalf("the audit log does not say why the capture was stopped: %s", b)

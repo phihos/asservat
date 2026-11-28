@@ -991,6 +991,19 @@ func (h *Hub) Drain(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Told of every change from here on: an agent's report that its task has ended is one.
+	changes := make(chan string, 64)
+	h.mu.Lock()
+	h.watchers[changes] = struct{}{}
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.watchers, changes)
+		h.mu.Unlock()
+	}()
+	// The captures to wait for: those with an agent that is connected and
+	// can end them. One whose node is away would be waited for in vain.
+	var awaited []string
 	for _, id := range running {
 		c, err := h.Store.Capture(ctx, id)
 		if err == nil {
@@ -998,22 +1011,36 @@ func (h *Hub) Drain(ctx context.Context) error {
 		}
 		if err != nil {
 			slog.Warn("a running capture was not stopped with the hub", "capture", id, "error", err)
+			continue
+		}
+		connected := h.agents.nodes(c.Cluster)
+		if slices.ContainsFunc(c.Tasks, func(t api.Task) bool { return slices.Contains(connected, t.Node) }) {
+			awaited = append(awaited, id)
 		}
 	}
-	h.mu.Lock()
-	quiet := h.quiet
-	if h.uploads == 0 {
-		quiet = nil
-	}
-	h.mu.Unlock()
-	if quiet == nil {
-		return nil
-	}
-	select {
-	case <-quiet:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("files were still arriving when the hub stopped: %w", ctx.Err())
+	// They end when their agents have sent what was recorded, some of it
+	// only once the recording has ended, and have reported: until then the
+	// hub stays, and until no file is on its way any more.
+	for {
+		h.mu.Lock()
+		quiet := h.quiet
+		if h.uploads == 0 {
+			quiet = nil
+		}
+		h.mu.Unlock()
+		still, err := h.Store.StillRunning(ctx, awaited)
+		if err != nil {
+			return err
+		}
+		if still == 0 && quiet == nil {
+			return nil
+		}
+		select {
+		case <-changes:
+		case <-quiet:
+		case <-ctx.Done():
+			return fmt.Errorf("%d captures had not ended when the hub stopped: %w", still, ctx.Err())
+		}
 	}
 }
 

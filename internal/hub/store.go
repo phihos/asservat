@@ -345,6 +345,13 @@ func (s *Store) Running(ctx context.Context) ([]string, error) {
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
+// StillRunning counts those of the captures that still run.
+func (s *Store) StillRunning(ctx context.Context, ids []string) (int, error) {
+	var n int
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM captures WHERE id::text = ANY($1) AND state = 'Running'`, ids).Scan(&n)
+	return n, err
+}
+
 // SetTask records an agent's report and derives the capture's state from its
 // tasks: Running while any task runs, then Completed if at least one task
 // completed, otherwise Failed.
