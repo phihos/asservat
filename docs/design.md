@@ -102,7 +102,10 @@ at once and keep what they have, and the capture completes. A profile that
 runs over time cannot be cut short and is abandoned, except a JVM's flight
 recording, which keeps what it has. A capture can also be
 cancelled while it waits or runs, which abandons the recordings in progress,
-and deleted at any time.
+and deleted at any time. An agent stops its capture over MCP as well
+(`stop_capture`, with the same rule for whose capture it is). Cancelling,
+deleting and approving are not offered to agents: they lose evidence or
+decide about sensitive data, and stay with people.
 
 The recordings of a capture share everything but their kind and parameters:
 

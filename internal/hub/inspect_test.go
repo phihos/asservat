@@ -355,8 +355,19 @@ func TestOwnApprovalProgressAndStop(t *testing.T) {
 	if code, _ := f.call("mallory-token", "POST", "/api/captures/"+mine.ID+"/stop", nil); code != 404 {
 		t.Fatal("another user stopped the capture", code)
 	}
-	if code, _ := f.call("root-token", "POST", "/api/captures/"+mine.ID+"/stop", nil); code != 200 {
-		t.Fatal("stop", code)
+	// An agent that asked for the capture over MCP stops it there too, as its
+	// user would in the console: what is recorded so far is kept. Another
+	// user's agent cannot.
+	stop := func(token string) string {
+		t.Helper()
+		_, b := f.call(token, "POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "stop_capture", "arguments": map[string]string{"id": mine.ID}}})
+		return string(b)
+	}
+	if said := stop("mallory-token"); !strings.Contains(said, `"isError":true`) {
+		t.Fatal("another user stopped the capture over MCP:", said)
+	}
+	if said := stop("root-token"); strings.Contains(said, `"isError":true`) || !strings.Contains(said, "stopped") {
+		t.Fatal("stop over MCP:", said)
 	}
 	if c := next("stop"); c.ID != mine.ID {
 		t.Fatal("the agent was told to stop", c)

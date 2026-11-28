@@ -146,6 +146,14 @@ var mcpTools = []mcpTool{
 			}
 			return "deleted", h.Unwatch(ctx, u, in.ID)
 		}},
+	{Name: "stop_capture", Description: "End a running capture of yours before its time frame is over, for example once what you looked for has happened. What it has recorded so far is kept and stored; get_capture shows the files once it is completed.", InputSchema: object(`"id":{"type":"string"}`, "id"),
+		call: func(ctx context.Context, h *Hub, u User, args json.RawMessage) (any, error) {
+			var in struct{ ID string }
+			if err := json.Unmarshal(args, &in); err != nil {
+				return nil, err
+			}
+			return "stopped; its files are stored once the recordings have ended", h.Stop(ctx, u, in.ID)
+		}},
 	{Name: "list_captures", Description: "List your most recent captures, and those that colleagues shared with everyone who may capture in their namespace, with their state and files.", InputSchema: object(""),
 		call: func(ctx context.Context, h *Hub, u User, _ json.RawMessage) (any, error) {
 			return h.captures(ctx, u, time.Now().Add(time.Hour), defaultPage)
