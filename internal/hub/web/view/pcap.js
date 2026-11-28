@@ -9,7 +9,7 @@ const markup = `
     <button type="button" id="clear" title="Clear the display filter" disabled>✕</button>
     <button id="apply" title="Apply the display filter (Enter)">→</button>
   </form>
-  <div class="narrow">
+  <div class="narrow onward">
     <button id="first" title="Go to the first packet">⏮</button>
     <button id="prev" title="Go to the previous packet (↑)">▲</button>
     <button id="next" title="Go to the next packet (↓)">▼</button>
