@@ -1007,7 +1007,7 @@ func (h *Hub) Drain(ctx context.Context) error {
 	for _, id := range running {
 		c, err := h.Store.Capture(ctx, id)
 		if err == nil {
-			err = h.stop(ctx, c, "", map[string]string{"why": "the hub was stopped"})
+			err = h.stop(ctx, c, "hub", map[string]string{"why": "the hub was stopped"}) // named as "retention" is for an expiry
 		}
 		if err != nil {
 			slog.Warn("a running capture was not stopped with the hub", "capture", id, "error", err)
