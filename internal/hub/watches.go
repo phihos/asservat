@@ -160,11 +160,13 @@ func (h *Hub) DenyWatch(ctx context.Context, u User, id string) error {
 	if err := h.mayApprove(u, w.Requester); err != nil {
 		return err
 	}
-	if !w.Sensitive || w.Approver != "" {
-		return errStatus{http.StatusConflict, "the watch is not awaiting approval"}
-	}
-	if err := h.Store.DeleteWatch(ctx, id); err != nil {
+	// Only while it awaits approval: one that is approved in this moment stays.
+	gone, err := h.Store.DenyWatch(ctx, id)
+	if err != nil {
 		return err
+	}
+	if !gone {
+		return errStatus{http.StatusConflict, "the watch is not awaiting approval"}
 	}
 	h.pushWatches(ctx, w.Cluster)
 	return h.Store.Audit(ctx, u.Name, "watch.deny", "", map[string]string{"id": id, "requester": w.Requester, "cluster": w.Cluster, "namespace": w.Namespace, "workload": w.Workload, "reason": w.Reason})

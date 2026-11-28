@@ -649,6 +649,13 @@ func (s *Store) ApproveWatch(ctx context.Context, id, approver string, needed in
 	return tag.RowsAffected() == 1, err
 }
 
+// DenyWatch removes a watch that still awaits approval and says whether
+// it did: one that was approved in the same moment stays.
+func (s *Store) DenyWatch(ctx context.Context, id string) (bool, error) {
+	tag, err := s.db.Exec(ctx, `DELETE FROM watches WHERE id = $1::uuid AND sensitive AND approver = ''`, id)
+	return tag.RowsAffected() == 1, err
+}
+
 func (s *Store) DeleteWatch(ctx context.Context, id string) error {
 	_, err := s.db.Exec(ctx, `DELETE FROM watches WHERE id = $1::uuid`, id)
 	return err
