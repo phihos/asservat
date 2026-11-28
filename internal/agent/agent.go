@@ -86,9 +86,12 @@ type Agent struct {
 // Run keeps the stream to the hub open until ctx ends, reconnecting with a
 // growing delay after a failure.
 func (a *Agent) Run(ctx context.Context) {
+	// Under the lock: an agent that is told to stop while it starts drains meanwhile.
+	a.mu.Lock()
 	a.running, a.watching, a.connected = map[string]task{}, map[string]context.CancelFunc{}, make(chan struct{})
 	a.rings, a.snapshots, a.kept, a.traces = map[string]*ring{}, map[string][]byte{}, map[string]*kept{}, map[string]*lines{}
 	a.calls = map[string]setAside{}
+	a.mu.Unlock()
 	delay := time.Second
 	for ctx.Err() == nil {
 		started := time.Now()
