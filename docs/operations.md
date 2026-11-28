@@ -123,10 +123,17 @@ What happens during an upgrade:
   that meets no answer three, so it is back at the latest eight seconds
   after the hub answers again. Until then the hub refuses requests for its
   cluster ("no agent of this cluster is connected").
+- **Captures that run are ended, and keep what they have.** A hub that is
+  told to stop ends the running captures as **Stop and keep** does and
+  waits up to 20 seconds for the files that the agents are sending. Their
+  recordings show as "stopped early", and the audit log says that the hub
+  was stopped. Upgrade when no capture runs that has to reach its full
+  time frame.
 - **A recording that ends while the hub is away** reports its result when the
   hub is back. Files that rest on the node (core dumps, system call traces)
-  are uploaded again then. A packet capture or a profile whose upload the
-  restart cuts off is lost, and its recording shows as failed.
+  are uploaded again then. A packet capture or a profile whose upload is
+  cut off all the same, as when the hub is killed and not stopped, is lost,
+  and its recording shows as failed.
 - **Open viewers close.** Reload the page to open the file again.
 - **An agent that restarts** ends the recordings running on its node. Their
   tasks show as failed with a message that says so.

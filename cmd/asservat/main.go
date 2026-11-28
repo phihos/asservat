@@ -222,6 +222,13 @@ func runHub(ctx context.Context, args []string) error {
 	server := &http.Server{Addr: *listen, Handler: h.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
+		// Told to stop, the hub ends the running captures and takes the files
+		// that are on their way before it closes.
+		draining, done := context.WithTimeout(context.Background(), drainTime)
+		if err := h.Drain(draining); err != nil {
+			slog.Warn("the hub stops with captures not put to rest", "error", err)
+		}
+		done()
 		server.Close()
 	}()
 	if *metricsListen != "" {
@@ -249,6 +256,12 @@ func runHub(ctx context.Context, args []string) error {
 	}
 	return nil
 }
+
+// drainTime is how long a hub that is told to stop waits for the files of
+// the captures it ends. Kubernetes gives a container 30 seconds before it
+// kills it (terminationGracePeriodSeconds), and the hub is to be gone
+// before that.
+const drainTime = 20 * time.Second
 
 func runAgent(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet("agent", flag.ExitOnError)

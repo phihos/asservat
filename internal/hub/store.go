@@ -336,6 +336,15 @@ func (s *Store) Stop(ctx context.Context, id string) (bool, error) {
 	return tag.RowsAffected() == 1, err
 }
 
+// Running returns the captures that run and were not stopped.
+func (s *Store) Running(ctx context.Context) ([]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT id::text FROM captures WHERE state = 'Running' AND stopped_at IS NULL`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // SetTask records an agent's report and derives the capture's state from its
 // tasks: Running while any task runs, then Completed if at least one task
 // completed, otherwise Failed.
