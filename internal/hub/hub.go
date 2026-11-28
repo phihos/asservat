@@ -944,13 +944,19 @@ func (h *Hub) Decide(ctx context.Context, u User, id, state string) (api.Capture
 // stopCapture ends the recordings that run over time now and keeps what
 // they recorded: the capture then completes as if its time frame had ended.
 func (h *Hub) stopCapture(w http.ResponseWriter, r *http.Request, u User) error {
-	c, err := h.own(r.Context(), u, r.PathValue("id"))
+	return h.Stop(r.Context(), u, r.PathValue("id"))
+}
+
+// Stop ends a running capture of the user's before its time and keeps what
+// it has recorded so far.
+func (h *Hub) Stop(ctx context.Context, u User, id string) error {
+	c, err := h.own(ctx, u, id)
 	if err != nil {
 		return err
 	}
 	// The stop is recorded first: an agent that is away, or receives its
 	// task only later, learns it with the task.
-	stopped, err := h.Store.Stop(r.Context(), c.ID)
+	stopped, err := h.Store.Stop(ctx, c.ID)
 	if err != nil {
 		return err
 	}
@@ -961,7 +967,7 @@ func (h *Hub) stopCapture(w http.ResponseWriter, r *http.Request, u User) error 
 		h.agents.send(c.Cluster, t.Node, api.Command{Type: "stop", ID: c.ID})
 	}
 	h.notify(c.ID)
-	return h.Store.Audit(r.Context(), u.Name, "capture.stop", c.ID, nil)
+	return h.Store.Audit(ctx, u.Name, "capture.stop", c.ID, nil)
 }
 
 func (h *Hub) cancelCapture(w http.ResponseWriter, r *http.Request, u User) error {
