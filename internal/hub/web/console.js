@@ -420,7 +420,7 @@ const describe = c => (c.recordings || []).map(r => `<div>${esc(kindNames[r.kind
 // its detail is what the hub recorded with it.
 const auditActions = {'capture.request': 'requested a capture', 'capture.approve': 'approved a capture', 'capture.deny': 'denied a capture', 'capture.cancel': 'withdrew a capture',
   'capture.stop': 'stopped a capture', 'capture.share': 'shared a capture', 'capture.unshare': 'stopped sharing a capture', 'capture.delete': 'deleted a capture', 'capture.expire': 'capture expired', 'capture.trigger': 'a watch recorded',
-  'watch.create': 'created a watch', 'watch.approve': 'approved a watch', 'watch.delete': 'deleted a watch',
+  'watch.create': 'created a watch', 'watch.approve': 'approved a watch', 'watch.delete': 'deleted a watch', 'watch.deny': 'refused a watch',
   'artifact.download': 'downloaded a file', 'artifact.view': 'opened a file in a viewer', 'artifact.read': 'read a file over MCP', 'artifact.describe': 'had a core dump described again',
   'profile.discover': 'looked for profile endpoints', 'traffic.sample': 'sampled live traffic'};
 const auditPage = 100;
@@ -474,7 +474,7 @@ async function loadAudit(fresh) {
 function drawAudit() {
   // What an entry names is a link to it while it is there: the capture, its file, the watches.
   const linked = (e, k, v) => (k === 'name' || k === 'file') && e.number && typeof v === 'string' ? `<a href="/view?capture=${encodeURIComponent(e.capture)}&file=${encodeURIComponent(v)}" title="Look at the file">${esc(v)}</a>`
-    : k === 'id' && e.action.startsWith('watch.') && e.action !== 'watch.delete' ? `<a href="#watches" title="The watches">${esc(v)}</a>` : esc(typeof v === 'object' ? JSON.stringify(v) : v);
+    : k === 'id' && e.action.startsWith('watch.') && !['watch.delete', 'watch.deny'].includes(e.action) ? `<a href="#watches" title="The watches">${esc(v)}</a>` : esc(typeof v === 'object' ? JSON.stringify(v) : v);
   // A request reads as a sentence, not as the fields it was sent with: what
   // of which workload, for how long, on what condition, and why. What else
   // an entry holds follows as it is, without what only the hub needs.
@@ -502,7 +502,7 @@ async function loadWatches() {
   $('watchCount').textContent = list.length || '';
   $('watches').innerHTML = list.map(w => `<tr class="${freshClass(w.id)}" data-watch="${w.id}"><td>${new Date(w.createdAt).toLocaleString()}<div class="muted">${esc(w.requester)}</div></td>
     <td>${esc(w.cluster)} / ${esc(w.namespace)}<br>${esc(w.workload)}</td><td>${esc(told(w.when))}</td><td>${describe(w)}</td><td>${w.remaining}${w.sensitive ? `<div class="muted">${w.approver ? 'approved by ' + esc(w.approver) : `<span class="state PendingApproval">awaits approval</span>${approvalsOf(w) ? '<br>' + approvalsOf(w) : ''}`}</div>` : ''}</td>
-    <td>${me.admin && w.sensitive && !w.approver && !approvedByMe(w) ? `<button data-id="${w.id}" data-act="approve">Approve</button>` : ''}${!w.sensitive || w.approver ? `<button data-id="${w.id}" data-act="record" title="Record all pods of the workload now. This counts as one of the watch's recordings.">Record now</button>` : ''}<button data-id="${w.id}">Delete</button></td></tr>`).join('');
+    <td>${me.admin && w.sensitive && !w.approver && !approvedByMe(w) ? `<button data-id="${w.id}" data-act="approve">Approve</button><button data-id="${w.id}" data-act="deny" title="Refuse the watch. It is removed, and the audit log says that you refused it.">Deny</button>` : ''}${!w.sensitive || w.approver ? `<button data-id="${w.id}" data-act="record" title="Record all pods of the workload now. This counts as one of the watch's recordings.">Record now</button>` : ''}<button data-id="${w.id}">Delete</button></td></tr>`).join('');
 }
 
 // How a recording gets on, as a mark before its name.
@@ -565,9 +565,9 @@ async function loadApprovals() {
   const asks = [...waiting.captures.map(c => ({...c, path: 'captures', is: `capture ${String(c.number).padStart(4, '0')}`})), ...waiting.watches.map(w => ({...w, path: 'watches', is: `a watch (${told(w.when)})`}))];
   $('approvals').hidden = !asks.length;
   $('approvals').innerHTML = !asks.length ? '' : `<h3>Awaiting your approval</h3>` + asks.map(a => `<div class="ask">
-    <span class="what"><b>${esc(a.requester)}</b> asks for ${esc(a.is)}: ${esc(list2((a.recordings || []).map(r => kindNames[r.kind] || r.kind)))} of ${esc(a.workload)} in ${esc(a.cluster)} / ${esc(a.namespace)}
+    <span class="what"><b>${esc(a.requester)}</b> asks for ${esc(a.is)}: ${esc(list((a.recordings || []).map(r => (kindNames[r.kind] || r.kind) + (settings(r.params) ? ` (${settings(r.params)})` : ''))))} of ${esc(a.workload)} in ${esc(a.cluster)} / ${esc(a.namespace)}
       <div class="muted">${a.reason ? `“${esc(a.reason)}”` : 'No reason given.'}${approvalsOf(a) ? ' · ' + approvalsOf(a) : ''}</div></span>
-    <span class="acts"><button class="primary" data-path="${a.path}" data-id="${a.id}" data-act="approve" title="${me.approvalsNeeded > 1 ? 'Give your approval. It starts with the last one it needs.' : 'Let it start'}">Approve</button>${a.path === 'captures' ? `<button data-path="captures" data-id="${a.id}" data-act="deny" title="Refuse the request. It will not start.">Deny</button>` : ''}</span></div>`).join('');
+    <span class="acts"><button class="primary" data-path="${a.path}" data-id="${a.id}" data-act="approve" title="${me.approvalsNeeded > 1 ? 'Give your approval. It starts with the last one it needs.' : 'Let it start'}">Approve</button><button data-path="${a.path}" data-id="${a.id}" data-act="deny" title="Refuse the request. It will not start.">Deny</button></span></div>`).join('');
 }
 async function loadCaptures() {
   // Not waited for: the clusters are asked for it, and the captures are not to wait for them.
@@ -805,7 +805,7 @@ function summarize() {
 }
 $('watches').onclick = guard(async e => {
   if (!e.target.dataset.id) return;
-  if (e.target.dataset.act === 'approve') await call('POST', `/api/watches/${e.target.dataset.id}/approve`);
+  if (['approve', 'deny'].includes(e.target.dataset.act)) await call('POST', `/api/watches/${e.target.dataset.id}/${e.target.dataset.act}`);
   else if (e.target.dataset.act === 'record') await call('POST', `/api/watches/${e.target.dataset.id}/record`);
   else await call('DELETE', `/api/watches/${e.target.dataset.id}`);
   await loadWatches();

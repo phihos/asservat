@@ -990,7 +990,10 @@ files asks first.
   (`approvals`), until the last approves; `approver` then names them all.
   One refusal denies it. Where an administrator may approve their own
   requests, theirs counts as the first, and the request waits for the
-  others. A watch is approved the same way, once, for all its captures.
+  others. A watch is approved the same way, once, for all its captures,
+  and refused by whoever may approve it (`POST /api/watches/{id}/deny`):
+  a refused watch is removed, and the audit log says who refused it and
+  what it was. Once approved it runs, and ends by being deleted.
 - With `hub.requireReason` a request that needs approval must say why it
   is made, an administrator's own as well: the approver decides by the
   reason, and the audit log keeps it with the request. Requests that need
