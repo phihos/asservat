@@ -3,8 +3,11 @@ package hub_test
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -398,5 +401,120 @@ func TestOwnApprovalProgressAndStop(t *testing.T) {
 		if !strings.Contains(string(b), `"`+action+`"`) {
 			t.Error("the audit log lacks", action)
 		}
+	}
+}
+
+// A hub that is told to stop, as with every upgrade, does not take the
+// running captures with it: it ends them as "Stop and keep" does, and
+// waits until the files that their agents are sending have arrived. Before,
+// the restart cut the uploads off and what was recorded was lost.
+func TestAHubThatIsToldToStopKeepsWhatItsCapturesRecorded(t *testing.T) {
+	dsn := os.Getenv("ASSERVAT_TEST_DSN")
+	if dsn == "" {
+		t.Skip("ASSERVAT_TEST_DSN is not set")
+	}
+	store, err := hub.OpenStore(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	cluster := fmt.Sprintf("drn%x", time.Now().UnixNano())
+	joined := hub.Cluster{Name: cluster, Token: "join-token-of-the-cluster-whose-hub-stops-0123456789"}
+	h, err := hub.New(hub.Config{Store: store, Blobs: hub.DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, AdminGroups: []string{"admins"}, Clusters: []hub.Cluster{joined},
+		Users: []hub.StaticUser{{Name: "root", Token: "root-token", Groups: []string{"admins"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(h.Handler())
+	t.Cleanup(server.Close)
+	f := fixture{t, server.URL}
+	commands := scriptedAgent(t, f, joined.Token, "node-a", func(q api.Query) api.Reply {
+		return api.Reply{Allowed: true, Pods: []api.Pod{{Name: "api-1", Node: "node-a"}}, Selector: "app=api"}
+	})
+	next := func(kind string) api.Command {
+		t.Helper()
+		for {
+			select {
+			case c := <-commands:
+				if c.Type == kind {
+					return c
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("no command", kind)
+			}
+		}
+	}
+	var mine api.Capture
+	code, b := f.call("root-token", "POST", "/api/captures", api.CaptureRequest{Cluster: cluster, Namespace: "payments", Workload: "Deployment/api", DurationSeconds: 600, Recordings: []api.Recording{{Kind: api.KindPcap}}})
+	if json.Unmarshal(b, &mine) != nil || code != 201 {
+		t.Fatal("the capture", code, string(b))
+	}
+	t.Cleanup(func() { f.call("root-token", "DELETE", "/api/captures/"+mine.ID, nil) })
+	next("task")
+	agent := func(method, path string, body io.Reader) int {
+		req, _ := http.NewRequest(method, server.URL+"/agent/captures/"+mine.ID+path, body)
+		req.Header.Set("Authorization", "Bearer "+joined.Token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	status, _ := json.Marshal(api.TaskStatus{Pod: "api-1", State: api.StateRunning, Recordings: []api.RecordingStatus{{Kind: api.KindPcap, State: api.StateRunning}}})
+	if agent("POST", "/status", bytes.NewReader(status)) != 200 {
+		t.Fatal("the agent's report that the capture runs")
+	}
+	// The agent is sending the packets as they come.
+	packets, more := io.Pipe()
+	arrived := make(chan int, 1)
+	go func() { arrived <- agent("PUT", "/artifacts/api-1/capture.pcap", packets) }()
+	more.Write([]byte("packets so far"))
+	time.Sleep(300 * time.Millisecond)
+
+	stopped := make(chan error, 1)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	go func() { stopped <- h.Drain(ctx) }()
+	if c := next("stop"); c.ID != mine.ID {
+		t.Fatal("the agent was told to stop another capture", c)
+	}
+	select {
+	case err := <-stopped:
+		t.Fatal("the hub did not wait for the file that was being sent:", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	// The agent ends the packet capture, and with it the upload.
+	more.Close()
+	if code := <-arrived; code < 200 || code > 299 {
+		t.Fatal("the file did not arrive:", code)
+	}
+	// What a recording sends only when it has ended, and the agent's word
+	// that the capture is complete, are still to come: the hub waits for them.
+	select {
+	case err := <-stopped:
+		t.Fatal("the hub did not wait for the capture to end:", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if code := agent("PUT", "/artifacts/api-1/flows.json", strings.NewReader("{}")); code < 200 || code > 299 {
+		t.Fatal("a file that is sent after the stop did not arrive:", code)
+	}
+	status, _ = json.Marshal(api.TaskStatus{Pod: "api-1", State: api.StateCompleted, Recordings: []api.RecordingStatus{{Kind: api.KindPcap, State: api.StateCompleted, Message: "stopped early"}}})
+	if agent("POST", "/status", bytes.NewReader(status)) != 200 {
+		t.Fatal("the agent's report that the capture is complete")
+	}
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+	got := f.capture("root-token", mine.ID)
+	if got.StoppedAt == nil || len(got.Artifacts) != 2 || got.State != api.StateCompleted {
+		t.Fatalf("after the hub was told to stop: %s, stopped %v, files %d", got.State, got.StoppedAt, len(got.Artifacts))
+	}
+	if _, b := f.call("root-token", "GET", "/api/audit?limit=5", nil); !strings.Contains(string(b), "the hub was stopped") {
+		t.Fatalf("the audit log does not say why the capture was stopped: %s", b)
+	}
+	// With nothing running there is nothing to wait for.
+	if err := h.Drain(ctx); err != nil {
+		t.Fatal(err)
 	}
 }

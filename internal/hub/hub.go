@@ -127,7 +127,11 @@ type Hub struct {
 	// pystack is the Python that has pystack, for tests; coredesc's if empty.
 	pystack  string
 	watchers map[chan string]struct{}
-	views    views
+	// uploads is the number of files that agents are sending; quiet is
+	// closed when there is none any more.
+	uploads int
+	quiet   chan struct{}
+	views   views
 }
 
 func New(c Config) (*Hub, error) {
@@ -170,7 +174,7 @@ func New(c Config) (*Hub, error) {
 			}
 		}
 	}
-	h := &Hub{Config: c, agents: newAgents(), changed: make(chan struct{}, 1), scheduled: make(chan struct{}, 1), undescribed: map[string]bool{}, awaited: map[string]time.Time{}, watchers: map[chan string]struct{}{}, views: views{open: map[string]*view{}}}
+	h := &Hub{Config: c, agents: newAgents(), changed: make(chan struct{}, 1), scheduled: make(chan struct{}, 1), undescribed: map[string]bool{}, awaited: map[string]time.Time{}, watchers: map[chan string]struct{}{}, quiet: make(chan struct{}), views: views{open: map[string]*view{}}}
 	// The console's audit log follows what happens: it is told of every entry.
 	if c.Store != nil {
 		c.Store.audited = func() { h.hint("audit") }
@@ -954,6 +958,12 @@ func (h *Hub) Stop(ctx context.Context, u User, id string) error {
 	if err != nil {
 		return err
 	}
+	return h.stop(ctx, c, u.Name, nil)
+}
+
+// stop ends a running capture for whoever asks, a user or the hub itself,
+// and records it with the detail given.
+func (h *Hub) stop(ctx context.Context, c api.Capture, actor string, detail any) error {
 	// The stop is recorded first: an agent that is away, or receives its
 	// task only later, learns it with the task.
 	stopped, err := h.Store.Stop(ctx, c.ID)
@@ -967,7 +977,82 @@ func (h *Hub) Stop(ctx context.Context, u User, id string) error {
 		h.agents.send(c.Cluster, t.Node, api.Command{Type: "stop", ID: c.ID})
 	}
 	h.notify(c.ID)
-	return h.Store.Audit(ctx, u.Name, "capture.stop", c.ID, nil)
+	return h.Store.Audit(ctx, actor, "capture.stop", c.ID, detail)
+}
+
+// Drain is what a hub does that is told to stop, as with every upgrade: it
+// ends the running captures as a user's stop does, so that they keep what
+// they have recorded, and waits until the files that agents are sending
+// have arrived, or until ctx ends. Without it the restart cut those
+// uploads off, and packets or a profile that a tool wrote while it ran
+// were lost. What rests on a node is sent again when the hub is back.
+func (h *Hub) Drain(ctx context.Context) error {
+	running, err := h.Store.Running(ctx)
+	if err != nil {
+		return err
+	}
+	// Told of every change from here on: an agent's report that its task has ended is one.
+	changes := make(chan string, 64)
+	h.mu.Lock()
+	h.watchers[changes] = struct{}{}
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.watchers, changes)
+		h.mu.Unlock()
+	}()
+	// The captures to wait for: those with an agent that is connected and
+	// can end them. One whose node is away would be waited for in vain.
+	var awaited []string
+	for _, id := range running {
+		c, err := h.Store.Capture(ctx, id)
+		if err == nil {
+			err = h.stop(ctx, c, "hub", map[string]string{"why": "the hub was stopped"}) // named as "retention" is for an expiry
+		}
+		if err != nil {
+			slog.Warn("a running capture was not stopped with the hub", "capture", id, "error", err)
+			continue
+		}
+		connected := h.agents.nodes(c.Cluster)
+		if slices.ContainsFunc(c.Tasks, func(t api.Task) bool { return slices.Contains(connected, t.Node) }) {
+			awaited = append(awaited, id)
+		}
+	}
+	// They end when their agents have sent what was recorded, some of it
+	// only once the recording has ended, and have reported: until then the
+	// hub stays, and until no file is on its way any more.
+	for {
+		h.mu.Lock()
+		quiet := h.quiet
+		if h.uploads == 0 {
+			quiet = nil
+		}
+		h.mu.Unlock()
+		still, err := h.Store.StillRunning(ctx, awaited)
+		if err != nil {
+			return err
+		}
+		if still == 0 && quiet == nil {
+			return nil
+		}
+		select {
+		case <-changes:
+		case <-quiet:
+		case <-ctx.Done():
+			return fmt.Errorf("%d captures had not ended when the hub stopped: %w", still, ctx.Err())
+		}
+	}
+}
+
+// uploading counts the files that agents are sending: one more, or one less.
+func (h *Hub) uploading(delta int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.uploads += delta
+	if h.uploads == 0 {
+		close(h.quiet)
+		h.quiet = make(chan struct{})
+	}
 }
 
 func (h *Hub) cancelCapture(w http.ResponseWriter, r *http.Request, u User) error {

@@ -1072,8 +1072,12 @@ files asks first.
   hub is open again, and counts as running until then. A file that rests
   on the node, as a core or a trace that was set aside does, is uploaded
   again from its beginning then. What a tool writes while it runs (packets,
-  a profile from an endpoint) cannot be read again: a restart that cuts
-  such an upload off loses it, and its recording is reported as failed.
+  a profile from an endpoint) cannot be read again: a hub that is told to
+  stop therefore ends the running captures as a user's stop does and waits
+  for the files that are on their way, up to 20 seconds of the 30 that
+  Kubernetes gives it, so that they keep what they recorded. Only a hub
+  that is killed cuts such an upload off; it is then lost, and its
+  recording is reported as failed.
 - **The agent's own traffic.** An agent dials the hub from the source ports
   61000 to 61063, above Linux's default range for outgoing connections, and
   every packet capture, packet buffer and traffic sample leaves TCP on

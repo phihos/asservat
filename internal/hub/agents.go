@@ -237,6 +237,8 @@ func (h *Hub) agentStatus(w http.ResponseWriter, r *http.Request, cluster string
 // agentUpload stores one file of a running capture. The body is encrypted
 // while it streams to the blob store.
 func (h *Hub) agentUpload(w http.ResponseWriter, r *http.Request, cluster string) error {
+	h.uploading(1)
+	defer h.uploading(-1)
 	// A file is "<pod>/<file>" of one of the capture's pods.
 	pod, file, _ := strings.Cut(r.PathValue("name"), "/")
 	c, err := h.agentCapture(r.Context(), cluster, r.PathValue("id"), pod)
