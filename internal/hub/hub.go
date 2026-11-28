@@ -276,6 +276,7 @@ func (h *Hub) Handler() http.Handler {
 	user("GET /api/watches", h.listWatches)
 	user("DELETE /api/watches/{id}", h.deleteWatch)
 	user("POST /api/watches/{id}/approve", h.approveWatch)
+	user("POST /api/watches/{id}/deny", h.denyWatch)
 	user("POST /api/watches/{id}/record", h.recordNow)
 	user("GET /api/events", h.events)
 	admin("GET /api/audit", h.auditLog)

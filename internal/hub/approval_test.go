@@ -355,3 +355,62 @@ func TestApprovingIsARightOfItsOwn(t *testing.T) {
 		t.Fatalf("the second of two approvals: %d %s", code, b)
 	}
 }
+
+// Who may approve a watch may refuse it too: it was only an administrator
+// who could, by deleting it, and a watch that an approver did not want
+// waited for ever. A refused watch is gone, and the audit log says who
+// refused it and what it was. One that has started is not refused any
+// more, and nobody refuses who may not approve.
+func TestAWatchThatAwaitsApprovalCanBeRefused(t *testing.T) {
+	f, cluster := approving(t, nil)
+	sensitive := api.CaptureRequest{Cluster: cluster, Namespace: "payments", Workload: "Deployment/api", Reason: "when it crashes", Recordings: []api.Recording{{Kind: api.KindCoredump}}}
+	create := func() string {
+		t.Helper()
+		code, b := f.call("alice-token", "POST", "/api/watches", sensitive)
+		var w struct{ ID string }
+		if json.Unmarshal(b, &w) != nil || code != 201 {
+			t.Fatalf("the watch: %d %s", code, b)
+		}
+		return w.ID
+	}
+	watch := create()
+	for _, token := range []string{"dave-token", "alice-token"} {
+		if code, _ := f.call(token, "POST", "/api/watches/"+watch+"/deny", nil); code == 200 {
+			t.Fatalf("%s refused a watch", token)
+		}
+	}
+	if code, b := f.call("carol-token", "POST", "/api/watches/"+watch+"/deny", nil); code != 200 {
+		t.Fatalf("carol's refusal: %d %s", code, b)
+	}
+	if _, b := f.call("alice-token", "GET", "/api/watches", nil); strings.Contains(string(b), watch) {
+		t.Fatalf("the refused watch is still there: %s", b)
+	}
+	_, b := f.call("root-token", "GET", "/api/audit?limit=20", nil)
+	if !strings.Contains(string(b), `"watch.deny"`) || !strings.Contains(string(b), "Deployment/api") {
+		t.Fatalf("the audit log does not say that the watch was refused, and which: %s", b)
+	}
+	// Approved, it is no longer to refuse: it runs, and ends by being deleted.
+	started := create()
+	if code, b := f.call("carol-token", "POST", "/api/watches/"+started+"/approve", nil); code != 200 {
+		t.Fatalf("carol's approval: %d %s", code, b)
+	}
+	if code, _ := f.call("carol-token", "POST", "/api/watches/"+started+"/deny", nil); code != 409 {
+		t.Fatal("a watch that runs was refused:", code)
+	}
+	if _, b := f.call("alice-token", "GET", "/api/watches", nil); !strings.Contains(string(b), started) {
+		t.Fatalf("the watch that runs is gone: %s", b)
+	}
+	// Where several approvals are needed, one refusal is enough, also after an approval.
+	f, cluster = approving(t, func(c *hub.Config) { c.Approvals = 2 })
+	sensitive.Cluster = cluster
+	half := create()
+	if code, b := f.call("carol-token", "POST", "/api/watches/"+half+"/approve", nil); code != 200 {
+		t.Fatalf("the first of two approvals: %d %s", code, b)
+	}
+	if code, b := f.call("root-token", "POST", "/api/watches/"+half+"/deny", nil); code != 200 {
+		t.Fatalf("a refusal after one of two approvals: %d %s", code, b)
+	}
+	if _, b := f.call("alice-token", "GET", "/api/watches", nil); strings.Contains(string(b), half) {
+		t.Fatalf("the refused watch is still there: %s", b)
+	}
+}

@@ -142,6 +142,36 @@ func (h *Hub) ApproveWatch(ctx context.Context, u User, id string) (api.Watch, e
 	return w, err
 }
 
+// DenyWatch refuses a sensitive watch that awaits approval: it is deleted,
+// and the audit log says who refused it and what it was. Who may approve
+// it may refuse it; once it is approved it runs, and ends by being deleted
+// by its requester or an administrator.
+func (h *Hub) DenyWatch(ctx context.Context, u User, id string) error {
+	if uuid.Validate(id) != nil {
+		return ErrNotFound
+	}
+	w, _, err := h.Store.Watch(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := h.decides(ctx, u, w.Cluster, w.Namespace, w.Requester); err != nil {
+		return err
+	}
+	if err := h.mayApprove(u, w.Requester); err != nil {
+		return err
+	}
+	// Only while it awaits approval: one that is approved in this moment stays.
+	gone, err := h.Store.DenyWatch(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !gone {
+		return errStatus{http.StatusConflict, "the watch is not awaiting approval"}
+	}
+	h.pushWatches(ctx, w.Cluster)
+	return h.Store.Audit(ctx, u.Name, "watch.deny", "", map[string]string{"id": id, "requester": w.Requester, "cluster": w.Cluster, "namespace": w.Namespace, "workload": w.Workload, "reason": w.Reason})
+}
+
 // pushWatches sends the cluster's watches to its connected agents and tells
 // the event streams. An agent that is away receives them when it connects.
 func (h *Hub) pushWatches(ctx context.Context, cluster string) {
@@ -188,6 +218,10 @@ func (h *Hub) approveWatch(w http.ResponseWriter, r *http.Request, u User) error
 		return err
 	}
 	return reply(w, watch)
+}
+
+func (h *Hub) denyWatch(w http.ResponseWriter, r *http.Request, u User) error {
+	return h.DenyWatch(r.Context(), u, r.PathValue("id"))
 }
 
 func (h *Hub) deleteWatch(w http.ResponseWriter, r *http.Request, u User) error {

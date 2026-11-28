@@ -510,7 +510,7 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
       if (!said.toLowerCase().includes(word.toLowerCase())) throw new Error(`what awaits approval does not say "${word}": ${said}`);
     }
     const buttons = await run(`return [...document.querySelectorAll('#approvals button')].map(b => b.dataset.act + ' ' + b.dataset.path).join(', ')`);
-    if (buttons !== 'approve captures, deny captures, approve watches') throw new Error('the decisions offered: ' + buttons);
+    if (buttons !== 'approve captures, deny captures, approve watches, deny watches') throw new Error('the decisions offered: ' + buttons);
     // With nothing to decide there is nothing of it.
     hostile = [[/^\/api\/approvals$/, {captures: [], watches: []}], [/^\/api\/captures(\?.*)?$/, []]];
     await run(`loadCaptures()`); await sleep(400);
