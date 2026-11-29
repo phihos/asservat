@@ -97,8 +97,8 @@ kubectl -n <namespace> exec -i deploy/<release>-hub -- tar -C /data -xf - < evid
 !!! note
     `DROP DATABASE` fails while the hub is still connected. Wait until the
     hub's pod is gone after scaling it down:
-    `kubectl -n <namespace> rollout status deploy/<release>-hub` returns
-    when it is.
+    `kubectl -n <namespace> wait --for=delete pod -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=hub --timeout=60s`
+    returns when it is.
 
 Evidence is deleted when its retention ends (`hub.retention`, 7 days by
 default), so a backup of the evidence is only worth as much as its age
