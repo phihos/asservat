@@ -203,7 +203,7 @@
 </section>
 
 <!-- What the console asks before it acts: a question, what it needs to know, and the way out. -->
-<dialog id="ask"><form method="dialog"><h2></h2><p class="muted"></p><div class="fields"></div>
+<dialog id="ask" aria-labelledby="askTitle" aria-describedby="askText"><form method="dialog"><h2 id="askTitle"></h2><p class="muted" id="askText"></p><div class="fields"></div>
   <div class="toolbar"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary"></button></div></form></dialog>
 
 <section id="app" hidden>
@@ -260,7 +260,7 @@
             <label style="display:flex;align-items:center;gap:6px">for<select id="sampleSeconds"><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="30">30 seconds</option></select></label>
             <span class="muted" id="sampleState"></span>
           </div>
-          <table id="flowTable" hidden><thead><tr><th></th><th></th><th>Connection</th><th>Packets</th><th style="width:22%">Share of traffic</th></tr></thead><tbody id="flows"></tbody></table>
+          <table id="flowTable" aria-label="Connections of the sampled traffic" hidden><thead><tr><th></th><th></th><th>Connection</th><th>Packets</th><th style="width:22%">Share of traffic</th></tr></thead><tbody id="flows"></tbody></table>
           <p class="problem" role="alert" id="sampleProblem"></p>
           <p id="chosen" class="muted">Records all traffic to and from the pods.</p>
           <details><summary>Edit as a tcpdump filter</summary><input id="filter" data-param="filter" data-of="pcap" placeholder="Leave empty for all traffic" spellcheck="false" autocomplete="off"></details>
@@ -405,13 +405,13 @@
   <h2>Watches</h2>
   <p class="muted lead">A watch waits until a pod of its workload meets a condition, such as a container crash, and then records that pod. The resulting captures appear under <a href="#captures">Captures</a>.</p>
   <p class="problem" role="alert" id="watchesProblem"></p>
-  <table id="watchTable"><thead><tr><th>Created</th><th>Target</th><th>Condition</th><th>Records</th><th>Times left</th><th></th></tr></thead><tbody id="watches"></tbody></table>
+  <table id="watchTable" aria-label="Watches"><thead><tr><th>Created</th><th>Target</th><th>Condition</th><th>Records</th><th>Times left</th><th></th></tr></thead><tbody id="watches"></tbody></table>
   <p class="empty" id="noWatches" hidden>No watches yet. To create one, start a <a href="#new">new capture</a> and choose a condition in the last step.</p>
  </section>
 
  <section data-view="clusters" hidden>
   <h2>Clusters</h2>
-  <table><thead><tr><th>Cluster</th><th>Connected node agents</th></tr></thead><tbody id="clusterList"></tbody></table>
+  <table aria-label="Clusters"><thead><tr><th>Cluster</th><th>Connected node agents</th></tr></thead><tbody id="clusterList"></tbody></table>
   <p class="muted">Clusters are defined in the hub's configuration (<code>hub.clusters</code> in its Helm values), each with a name and a join token. Install a cluster's agents with the same token. <span id="hubRuns"></span></p>
  </section>
 
@@ -421,7 +421,7 @@
   <p class="problem" role="alert" id="auditProblem"></p>
   <p class="muted" id="auditOf" hidden></p>
   <p class="following"><span id="auditState" class="muted"></span><button type="button" id="auditLive" aria-pressed="false">Pause</button></p>
-  <table id="auditTable"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Capture</th><th>Details</th></tr></thead><tbody id="auditRows"></tbody></table>
+  <table id="auditTable" aria-label="Audit log"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Capture</th><th>Details</th></tr></thead><tbody id="auditRows"></tbody></table>
   <p id="auditOlderLine" hidden><button type="button" id="auditOlder">Show older entries</button></p>
   <p class="empty" id="noAudit" hidden>Nothing has been recorded yet.</p>
  </section>
