@@ -673,7 +673,7 @@ async function loadApprovals() {
   $('approvals').innerHTML = !asks.length ? '' : `<h3>${asks.some(a => !approvedByMe(a)) ? 'Awaiting your approval' : 'Awaiting the approval of others'}</h3>` + asks.map(a => `<div class="ask">
     <span class="what"><b>${esc(a.requester)}</b> asks for ${esc(a.is)}: ${esc(list((a.recordings || []).map(r => (kindNames[r.kind] || r.kind) + (settings(r.params) ? ` (${settings(r.params)})` : ''))))} of ${esc(a.workload)} in ${esc(a.cluster)} / ${esc(a.namespace)}
       <div class="muted">${a.reason ? `“${esc(a.reason)}”` : 'No reason given.'}${approvalsOf(a) ? ' · ' + approvalsOf(a) : ''}</div></span>
-    <span class="acts">${approvedByMe(a) ? `<span class="muted">You approved. It waits for ${plural(me.approvalsNeeded - a.approvals.length, 'more approval')}.</span>`
+    ${''/* At least one: a request that still waits after the number needed was lowered waits for its next approval. */}<span class="acts">${approvedByMe(a) ? `<span class="muted">You approved. It waits for ${plural(Math.max(1, me.approvalsNeeded - a.approvals.length), 'more approval')}.</span>`
       : `<button class="primary" data-path="${a.path}" data-id="${a.id}" data-act="approve" title="${me.approvalsNeeded > 1 ? 'Give your approval. It starts with the last one it needs.' : 'Let it start'}">Approve</button><button data-path="${a.path}" data-id="${a.id}" data-act="deny" title="Refuse the request. It will not start.">Deny</button>`}</span></div>`).join('');
 }
 async function loadCaptures() {
