@@ -70,6 +70,8 @@ type Config struct {
 	// AdminGroups names the groups whose members approve sensitive captures
 	// and manage clusters.
 	AdminGroups []string
+	// Version is what this hub runs: the commit it was built from.
+	Version string
 	// Retention is how long evidence is kept after the request.
 	Retention time.Duration
 	// AllowSelfApproval lets an administrator approve their own request, for
@@ -256,7 +258,9 @@ func (h *Hub) Handler() http.Handler {
 			// everywhere: whom to ask about a request that waits. The hub
 			// tells nobody outside itself that one does.
 			ApproverGroups []string `json:"approverGroups"`
-		}{u, h.startsOwn(u), h.RequireReason, h.needed(), api.ProfileNames(), slices.Clone(h.AdminGroups)})
+			// Version is what the hub runs, to hold the agents' against.
+			Version string `json:"version,omitempty"`
+		}{u, h.startsOwn(u), h.RequireReason, h.needed(), api.ProfileNames(), slices.Clone(h.AdminGroups), h.Version})
 	})
 	user("GET /api/clusters", h.listClusters)
 	user("GET /api/clusters/{cluster}/namespaces", h.listNamespaces)
@@ -452,10 +456,14 @@ func (h *Hub) listClusters(w http.ResponseWriter, r *http.Request, _ User) error
 	type cluster struct {
 		Name  string   `json:"name"`
 		Nodes []string `json:"nodes"` // nodes whose agent is connected
+		// Versions is what each of those agents says it runs, by node: the
+		// hub's cluster is upgraded first and the others after it, and
+		// here it shows which are done.
+		Versions map[string]string `json:"versions,omitempty"`
 	}
 	out := []cluster{}
 	for _, n := range names {
-		out = append(out, cluster{n, h.agents.nodes(n)})
+		out = append(out, cluster{n, h.agents.nodes(n), h.agents.versions(n)})
 	}
 	return reply(w, out)
 }

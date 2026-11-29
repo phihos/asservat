@@ -10,7 +10,9 @@ COPY cmd cmd
 COPY internal internal
 # Without symbol table and debug information (-s -w) the binary is 64 MB
 # instead of 90 MB. Stack traces of a panic keep their functions and lines.
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /asservat ./cmd/asservat
+# The commit it is built from, which hub and agents show (--build-arg VERSION=...).
+ARG VERSION=
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /asservat ./cmd/asservat
 # Go's trace tool shows execution traces in the hub; "go tool trace" is not
 # a program of its own, so it is built from the toolchain's source.
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /gotrace cmd/trace

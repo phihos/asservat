@@ -545,3 +545,62 @@ func TestAHubThatIsToldToStopKeepsWhatItsCapturesRecorded(t *testing.T) {
 		t.Fatalf("the recordings of a task that was lost: %+v", recs)
 	}
 }
+
+// The hub's cluster is upgraded first and the others after it, each on its
+// own: which of them are done is seen on the clusters page, where every
+// agent says what it runs, next to what the hub runs. An agent that says
+// nothing, as one from before this, is listed without.
+func TestClustersSayWhatTheirAgentsRun(t *testing.T) {
+	dsn := os.Getenv("ASSERVAT_TEST_DSN")
+	if dsn == "" {
+		t.Skip("ASSERVAT_TEST_DSN is not set")
+	}
+	store, err := hub.OpenStore(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	cluster := fmt.Sprintf("ver%x", time.Now().UnixNano())
+	joined := hub.Cluster{Name: cluster, Token: "join-token-of-the-cluster-whose-agents-say-what-they-run"}
+	h, err := hub.New(hub.Config{Store: store, Blobs: hub.DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, Clusters: []hub.Cluster{joined}, Version: "abc1234",
+		Users: []hub.StaticUser{{Name: "alice", Token: "alice-token"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(h.Handler())
+	t.Cleanup(server.Close)
+	f := fixture{t, server.URL}
+	connect := func(query string) {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(t.Context(), "GET", server.URL+"/agent/stream?"+query, nil)
+		req.Header.Set("Authorization", "Bearer "+joined.Token)
+		stream, err := http.DefaultClient.Do(req)
+		if err != nil || stream.StatusCode != 200 {
+			t.Fatal("an agent's stream:", err, stream)
+		}
+		t.Cleanup(func() { stream.Body.Close() })
+	}
+	connect("node=node-a&version=abc1234")
+	connect("node=node-b&version=0ld5678")
+	connect("node=node-c")
+	_, b := f.call("alice-token", "GET", "/api/clusters", nil)
+	var clusters []struct {
+		Name     string
+		Nodes    []string
+		Versions map[string]string
+	}
+	if err := json.Unmarshal(b, &clusters); err != nil {
+		t.Fatal(err, string(b))
+	}
+	for _, c := range clusters {
+		if c.Name != cluster {
+			continue
+		}
+		if len(c.Nodes) != 3 || c.Versions["node-a"] != "abc1234" || c.Versions["node-b"] != "0ld5678" || c.Versions["node-c"] != "" {
+			t.Fatalf("the cluster's agents: %+v", c)
+		}
+	}
+	if _, b := f.call("alice-token", "GET", "/api/me", nil); !strings.Contains(string(b), `"version":"abc1234"`) {
+		t.Fatalf("the hub does not say what it runs: %s", b)
+	}
+}

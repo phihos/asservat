@@ -429,7 +429,7 @@ func TestMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.remove(ctx, c.ID)
-	stream := h.agents.connect(c.Cluster, "node-a")
+	stream := h.agents.connect(c.Cluster, "node-a", "")
 	defer h.agents.disconnect(c.Cluster, "node-a", stream)
 	said := httptest.NewRecorder()
 	h.Metrics().ServeHTTP(said, httptest.NewRequest("GET", "/metrics", nil))

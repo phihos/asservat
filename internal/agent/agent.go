@@ -28,11 +28,13 @@ import (
 )
 
 type Agent struct {
-	HubURL string
-	Token  string
-	Node   string
-	Kube   kubernetes.Interface
-	HTTP   *http.Client
+	// Version is what this agent runs, which it tells the hub when it connects.
+	Version string
+	HubURL  string
+	Token   string
+	Node    string
+	Kube    kubernetes.Interface
+	HTTP    *http.Client
 	// Scratch holds a core file until it is uploaded, and the symbols that
 	// gdb fetched from debuginfod servers.
 	Scratch string
@@ -199,7 +201,7 @@ func (a *Agent) report(ctx context.Context, id string, status api.TaskStatus) {
 }
 
 func (a *Agent) stream(ctx context.Context) error {
-	res, err := a.request(ctx, http.MethodGet, "/agent/stream?node="+url.QueryEscape(a.Node), nil)
+	res, err := a.request(ctx, http.MethodGet, "/agent/stream?node="+url.QueryEscape(a.Node)+"&version="+url.QueryEscape(a.Version), nil)
 	if err != nil {
 		return err
 	}

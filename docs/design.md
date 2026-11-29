@@ -1105,6 +1105,13 @@ files asks first.
   clusters and states, no workload, namespace or person. A cluster with
   fewer agents connected than it has nodes is what to alert on: it shows
   otherwise only when evidence is wanted. Agents serve nothing.
+- **Versions.** The binary knows the commit it was built from. An agent
+  tells the hub when it connects, the hub lists it with the cluster's
+  nodes (`versions` of `GET /api/clusters`) and says its own (`version` of
+  `/api/me`), and the console marks an agent that runs something else:
+  the hub's cluster is upgraded first and the others after it, each on
+  its own. A binary that was built without it, as in development, says
+  nothing and marks nothing.
 - **One hub replica.** Connected agents and event streams are in memory.
   Captures, approvals and queued tasks are in PostgreSQL and survive a restart;
   agents reconnect by themselves. A task that ends while the hub is away,
