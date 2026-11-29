@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,5 +64,37 @@ func TestAnAgentThatIsToldToStopLetsItsCapturesFinish(t *testing.T) {
 	a.Drain(10 * time.Second)
 	if time.Since(began) > time.Second {
 		t.Fatal("an idle agent waited before it went")
+	}
+}
+
+// An agent that cannot get to the hub says which of three things it is, and
+// what to do about the two that are the operator's to mend: a join token
+// the hub does not know, a hub that cannot be reached, and a stream that
+// was open and ended. It said "hub stream ended" for all of them.
+func TestAnAgentSaysWhyItIsNotConnected(t *testing.T) {
+	for _, c := range []struct {
+		err       error
+		connected bool
+		want      string
+	}{
+		{errors.New(`GET /agent/stream?node=n: 401 Unauthorized {"error":"unknown cluster token"}`), false, "join token"},
+		{errors.New(`Get "http://10.0.0.9:30080/agent/stream": dial tcp 10.0.0.9:30080: i/o timeout`), false, "cannot be reached"},
+		{errors.New("unexpected EOF"), true, "ended"},
+	} {
+		said := whyNotConnected(c.err, c.connected, false, "http://hub.example")
+		if !strings.Contains(said, c.want) {
+			t.Errorf("for %q (connected: %v) the agent says %q, without %q", c.err, c.connected, said, c.want)
+		}
+	}
+	// The token's line says where the token has to be known, and the address's line names the address.
+	if said := whyNotConnected(errors.New("x: 401 Unauthorized"), false, false, "http://hub.example"); !strings.Contains(said, "hub.clusters") {
+		t.Errorf("a refused token is said as %q", said)
+	}
+	if said := whyNotConnected(errors.New("dial tcp: i/o timeout"), false, false, "http://hub.example"); !strings.Contains(said, "http://hub.example") {
+		t.Errorf("an unreachable hub is said as %q", said)
+	}
+	// A hub that this agent reached before is not said to be at a wrong address: it restarts with every upgrade.
+	if said := whyNotConnected(errors.New("dial tcp: connection refused"), false, true, "http://hub.example"); strings.Contains(said, "agent.hubURL") || !strings.Contains(said, "restarting") {
+		t.Errorf("a hub that was reached before and is away is said as %q", said)
 	}
 }

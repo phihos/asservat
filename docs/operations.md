@@ -320,10 +320,13 @@ agent's log:
 kubectl -n <namespace> logs ds/<release>-agent --tail=20
 ```
 
-- `401 Unauthorized` or `unknown cluster token`: the agent's join token does
-  not match the one in `hub.clusters` for that cluster.
-- `connection refused` or a timeout: `agent.hubURL` is wrong, or something
-  between the cluster and the hub blocks the connection.
+- "The hub does not know this agent's join token": the token in
+  `agent.token` is not the one in `hub.clusters` for that cluster.
+- "The hub cannot be reached at <address>": `agent.hubURL` is wrong, or
+  something between the cluster and the hub blocks the connection. The
+  error beside it says which (`connection refused`, a timeout).
+- "The hub does not answer ... it may be restarting": the agent was
+  connected before. It tries again every five seconds at the most.
 - A certificate error: the hub's certificate is not publicly trusted. Set
   `agent.caCert` to its CA certificate.
 
