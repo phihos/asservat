@@ -756,12 +756,17 @@ async function loadCaptures() {
       : button('delete', 'Delete', 'Delete the capture and its files');
     const state = {PendingApproval: 'Awaiting approval'}[c.state] || c.state;
     const count = c.artifacts.length ? ` · ${plural(c.artifacts.length, 'file')}, ${fileSize(c.artifacts.reduce((n, a) => n + a.size, 0))}` : '';
+    // Evidence does not go unnoticed: within two days of its deletion the line says when, which is a working
+    // day's notice to download it or have it kept; a kept capture says until when.
+    const left = (new Date(c.expiresAt) - Date.now()) / 3600e3;
+    const fate = inProgress(c) || !c.artifacts.length ? '' : c.keptBy ? `<div class="kept" title="Kept beyond the retention by ${esc(c.keptBy)}: ${esc(c.keptReason)}">kept until ${new Date(c.expiresAt).toLocaleDateString()}</div>`
+      : left < 48 ? `<div class="soon" title="Its files are deleted on ${new Date(c.expiresAt).toLocaleString()}, when the retention ends. Download them${me.admin && me.maxKeepDays ? ', or keep the capture longer' : ', or ask an administrator to keep the capture longer'}.">${left < 1 ? 'deleted within the hour' : left < 24 ? `deleted in ${Math.floor(left)} hours` : `deleted on ${new Date(c.expiresAt).toLocaleDateString('en', {weekday: 'long'})}`}</div>` : '';
     // What tells this capture from the others like it: why it was made.
     const why = c.reason || (c.watch ? 'recorded by a watch' : '');
     return `<div class="capture${open ? ' open' : ''}${freshClass(c.id)}" data-capture="${c.id}">
       <div class="line">
         <span class="number${c.artifacts.length ? ' filed' : ''}" title="Capture ${c.number}${c.artifacts.length ? '' : inProgress(c) ? ': no files yet' : ': no files'}">${String(c.number).padStart(4, '0')}</span>
-        <span><span class="pill state ${c.state}">${state}</span>${c.state === 'Running' ? progressOf(c) : `<div class="muted${c.message && !inProgress(c) ? ' error' : ''}" title="${esc(c.message || '')}">${inProgress(c) ? '' : esc(c.message) || count.slice(3) || 'no files'}</div>`}</span>
+        <span><span class="pill state ${c.state}">${state}</span>${c.state === 'Running' ? progressOf(c) : `<div class="muted${c.message && !inProgress(c) ? ' error' : ''}" title="${esc(c.message || '')}">${inProgress(c) ? '' : esc(c.message) || count.slice(3) || 'no files'}</div>`}${fate}</span>
         <span class="what" title="${esc(c.recordings.map(r => kindNames[r.kind] || r.kind).join(', '))}${why ? '\n' + esc(why) : ''}">${esc(list2(c.recordings.map(r => kindNames[r.kind] || r.kind)))}${why ? `<div class="muted why">${esc(why)}</div>` : ''}</span>
         <span class="where" title="${esc(c.cluster)} / ${esc(c.namespace)} / ${esc(c.workload)}">${esc(c.workload)}<div class="muted">${esc(c.cluster)} / ${esc(c.namespace)}</div></span>
         <span class="when muted">${new Date(c.createdAt).toLocaleString()}<div>${esc(c.requester)}</div></span>

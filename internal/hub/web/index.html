@@ -147,6 +147,8 @@
   .rec .given { font: 12px var(--mono); color: var(--quiet); overflow-wrap: anywhere; } .rec .said { font-size: 12px; color: var(--quiet); } .rec-Failed .said { color: var(--bad); }
   .facts { font-size: 12px; padding-top: 8px; }
   .whom { padding-top: 6px; }
+  /* In a capture's line: that its files are deleted soon, or that it is kept. */
+  .capture .soon { font-size: 12px; color: var(--warn); } .capture .kept { font-size: 12px; color: var(--custody-ink); }
   /* The console's own question, in place of the browser's bare boxes. */
   #ask { width: min(520px, calc(100vw - 32px)); padding: 0; border: 2px solid var(--ink); background: var(--surface); color: var(--ink); }
   #ask::backdrop { background: #14181A99; }

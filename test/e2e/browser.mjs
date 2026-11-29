@@ -528,6 +528,27 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
     const pod = await run(`return document.querySelector('.capture.open .podbox, .capture.open .pods')?.innerText || document.querySelector('.capture.open').innerText`);
     if (/Queued/.test(pod) || !/waits for the approval/.test(pod)) throw new Error('a pod of a request that waits says: ' + pod.replace(/\n+/g, ' | ').slice(0, 200));
   });
+  // Evidence does not go unnoticed: the line of a capture whose files are deleted within two days says when, without
+  // being opened, and that of one that is kept says so. One that has a week left says nothing of it.
+  await check('desk: a capture that expires soon says so in its line', async () => {
+    await send('Emulation.setDeviceMetricsOverride', {width: 1400, height: 900, deviceScaleFactor: 1, mobile: false});
+    const base = captureOf(podsOf(1)), hours = h => new Date(Date.now() + h * 3600e3).toISOString();
+    const line = async more => { hostile = [[/^\/api\/captures(\?.*)?$/, [{...base, ...more}]]];
+      return run(`toggled.set(${JSON.stringify(made)}, false); await loadCaptures(); return document.querySelector('.capture .line').innerText.replace(/\\n+/g, ' | ')`); };
+    const soon = await line({expiresAt: hours(20)});
+    if (!/deleted in (19|20) hours/.test(soon)) throw new Error('a capture with 20 hours left says: ' + soon);
+    const last = await line({expiresAt: hours(0.6)});
+    if (!/deleted within the hour/.test(last)) throw new Error('a capture with half an hour left says: ' + last);
+    // Beyond a day it names the day, which "tomorrow" would get wrong in the evening.
+    const day = await line({expiresAt: hours(40)});
+    if (!/deleted on \S+day/.test(day)) throw new Error('a capture with 40 hours left says: ' + day);
+    const later = await line({expiresAt: hours(150)});
+    if (/deleted|kept/.test(later)) throw new Error('a capture with a week left says: ' + later);
+    const kept = await line({expiresAt: hours(24 * 30), keptBy: 'root', keptReason: 'x'});
+    if (!/kept until/.test(kept)) throw new Error('a kept capture says in its line: ' + kept);
+    const empty = await line({expiresAt: hours(5), artifacts: []});
+    if (/deleted in/.test(empty)) throw new Error('a capture without files warns of their deletion: ' + empty);
+  });
   // An administrator keeps a finished capture beyond the retention; a kept one says by whom and why, and can be given back.
   await check('desk: a capture is kept beyond the retention, and says so', async () => {
     await send('Emulation.setDeviceMetricsOverride', {width: 1400, height: 900, deviceScaleFactor: 1, mobile: false});
