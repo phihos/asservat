@@ -174,6 +174,14 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       if (!kept) throw new Error('the focus left a file\'s link when the list was written anew');
     }
   });
+  // The audit log's address shows someone who is no administrator their captures, not an empty table to pause.
+  await check(`${size}: the audit log's address, for who is no administrator`, async () => {
+    if (await run(`return me.admin`)) return;
+    await run(`location.hash = '#audit'`); await sleep(600);
+    const shown = await run(`return [...document.querySelectorAll('[data-view]')].filter(v => !v.hidden).map(v => v.dataset.view).join()`);
+    if (shown !== 'captures') throw new Error('the audit log\'s address shows ' + shown);
+    seen = seen.filter(problem => !problem.startsWith('HTTP 403 '));
+  });
   await check(`${size}: a new capture, step by step`, async () => {
     await run(`location.hash = '#new'`);
     if (!await choose()) return;

@@ -64,7 +64,9 @@ let sought = '';
 function route() {
   const views = [...document.querySelectorAll('[data-view]')].map(v => v.dataset.view);
   const named = location.hash.startsWith('#capture=') ? decodeURIComponent(location.hash.slice(9)) : '';
-  const view = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'captures';
+  // The audit log is the administrators': its address leads anyone else to their captures, not to an empty table.
+  const asked = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'captures';
+  const view = asked === 'audit' && me && !me.admin ? 'captures' : asked;
   if (named) {
     sought = named;
     toggled.set(named, true);
