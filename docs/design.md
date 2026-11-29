@@ -964,7 +964,10 @@ files asks first.
   a workload, as the first of a list is one click away from a request
   nobody meant. What a condition of a watch asks for, such as the pattern
   of a log line, stands at the chosen condition and comes into sight with
-  it, and the cursor goes to a field that was left empty. Where there is
+  it, and the cursor goes to a field that was left empty. What is entered
+  is kept for the browser's session and put back when the page is loaded
+  anew, as when a phone puts the page away, until the request is sent or
+  its user signs out. Where there is
   no namespace, the console
   says so in the first step of a new capture, names the right that is
   missing (`pods/exec`) and does not go on to the next step.

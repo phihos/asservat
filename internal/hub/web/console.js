@@ -38,7 +38,7 @@ async function start() {
   $('nav').hidden = $('newButton').hidden = false;
   $('auditNav').hidden = !me.admin;
   route();
-  await Promise.all([loadClusters(), loadCaptures(), loadWatches()]);
+  await Promise.all([loadClusters().then(restoreForm), loadCaptures(), loadWatches()]);
   comeBack();
   new EventSource('/api/events').onmessage = guard(e => e.data === 'audit' ? followAudit() : Promise.all([loadCaptures(), loadWatches()]));
 }
@@ -744,6 +744,8 @@ $('captureForm').onsubmit = guard(async () => {
     : waits ? 'Requested. It starts once an administrator approves it.' : 'Started. Follow its progress in the first row below.';
   // Show where it went: the new capture, opened, in its list.
   if (!watching) { toggled.set(created.id, true); keep('openCaptures', toggled); }
+  // Sent: the next one starts from a form that nobody has filled in.
+  try { sessionStorage.removeItem('newCapture'); } catch { /* nothing was kept */ }
   fresh = {id: created.id, until: Date.now() + 4000};
   captureFilter = 'all';
   for (const b of $('states').children) b.classList.toggle('on', b.dataset.filter === 'all');
@@ -758,6 +760,46 @@ function problemAt(id, message) {
   $(id).scrollIntoView({block: 'center', behavior: 'smooth'});
 }
 
+// What is entered in the form outlives a reload, as when a phone puts the
+// page away and brings it back: it is kept for the browser's session with
+// every change, and put back when the page starts. What depends on the
+// cluster's answer (a container, a process, the endpoints found) is asked
+// for anew and falls back to its first choice where it is gone.
+const formKey = el => el.type === 'radio' || el.name === 'kind' ? `${el.name}=${el.value}` : el.id;
+const ticks = el => el.type === 'radio' || el.type === 'checkbox';
+// Nothing is kept before what was kept is put back: the empty form of a page that starts would take its place.
+let formRestored = false;
+function keepForm() {
+  if (!formRestored) return;
+  const entered = {};
+  for (const el of $('captureForm').elements) if (formKey(el)) entered[formKey(el)] = ticks(el) ? el.checked : el.value;
+  try { sessionStorage.setItem('newCapture', JSON.stringify({step, entered})); } catch { /* then a reload starts the form anew */ }
+}
+async function restoreForm() {
+  let kept = null;
+  try { kept = JSON.parse(sessionStorage.getItem('newCapture')); } catch { /* nothing was kept */ }
+  if (!kept?.entered) { formRestored = true; return; }
+  const put = el => {
+    const was = kept.entered[formKey(el)];
+    if (was === undefined) return false;
+    if (ticks(el)) el.checked = was;
+    else if (el.tagName !== 'SELECT' || [...el.options].some(o => o.value === was)) el.value = was;
+    return el.value === was && was !== '';
+  };
+  // The place first: each choice loads what the next one is chosen from.
+  if (put($('cluster'))) await loadNamespaces();
+  if (put($('namespace'))) await loadWorkloads();
+  if (put($('workload'))) await workloadChanged();
+  for (const el of $('captureForm').elements) if (formKey(el) && !['cluster', 'namespace', 'workload'].includes(el.id)) put(el);
+  showParams();
+  // At the step it was at, if what the steps before it need is there.
+  let at = 1;
+  while (at < kept.step && !stepProblem(at)) at++;
+  formRestored = true;
+  showStep(at);
+  await Promise.all([loadProcesses(), loadProfiles()]);
+}
+$('captureForm').addEventListener('input', keepForm);
 // The form is filled one step at a time. A step without anything to choose is passed over.
 let step = 1;
 const stepNeeded = n => n !== 3 || $('nothing').hidden;
@@ -774,6 +816,7 @@ function showStep(n) {
   $('submit').hidden = step !== 4;
   placeConditionFields();
   summarize();
+  keepForm();
 }
 // What the step needs before the next one; the message appears at the step.
 function stepProblem(n) {
