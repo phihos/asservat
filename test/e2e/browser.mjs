@@ -538,6 +538,8 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
     const said = await run(`return document.querySelector('.capture.open').innerText`);
     if (!said.includes('denied by carol') || !said.includes('ask the data owner first')) throw new Error('a denied request says: ' + said.replace(/\n+/g, ' | ').slice(0, 300));
     if (/approved by|took /.test(said)) throw new Error('a denied request speaks of an approval or of its duration: ' + said.replace(/\n+/g, ' | ').slice(0, 300));
+    // It has nothing to share, and offers no sharing.
+    if (await run(`return !!document.querySelector('.capture.open [data-act=share]')`)) throw new Error('a denied request offers to be shared');
   });
   // The button of a capture's line that is the thing to do, as "Stop and
   // keep", is filled like every such button: without its ground, its dark
