@@ -316,9 +316,24 @@ func runAgent(ctx context.Context, args []string) error {
 		defer restore()
 		slog.Info("this agent is the node's core handler", "spool", *coreSpool)
 	}
-	a.Run(ctx)
+	// Told to stop, the agent lets the captures on its node finish with what
+	// they have before its work ends.
+	work, done := context.WithCancel(context.Background())
+	defer done()
+	go func() {
+		<-ctx.Done()
+		a.Drain(agentDrainTime)
+		done()
+	}()
+	a.Run(work)
 	return nil
 }
+
+// agentDrainTime is how long an agent that is told to stop waits for the
+// captures on its node to send what they have. Kubernetes gives a container
+// 30 seconds before it kills it (terminationGracePeriodSeconds), and the
+// agent has to hand the node's core handler back before that.
+const agentDrainTime = 20 * time.Second
 
 // handleCore is run by the kernel on the node, as "core-handler <pid>
 // <time>" and the values for the node's previous handler, with a core on

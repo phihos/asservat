@@ -83,7 +83,12 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
 4. The hub pushes each task over the node agent's stream. Every stream starts
    with the node's open tasks: the agent starts those it missed, stops those
    that were cancelled or deleted meanwhile, and reports a task as failed
-   that was running when the agent restarted.
+   that was running when the agent restarted. An agent that is told to
+   stop, as every upgrade tells each of them, lets its tasks finish first:
+   it ends their time frames as a user's stop does, begins nothing new, and
+   waits up to 20 of the 30 seconds that Kubernetes gives it for them to
+   send their files and report. Only one that is killed leaves a task
+   behind to be reported as failed.
 5. The agent makes all recordings of the pod at once, streams the files to
    the hub and reports the task as `Completed` or `Failed`. A task is
    `Completed` if at least one recording succeeded and names those that
