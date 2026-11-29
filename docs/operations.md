@@ -96,7 +96,9 @@ kubectl -n <namespace> exec -i deploy/<release>-hub -- tar -C /data -xf - < evid
 
 !!! note
     `DROP DATABASE` fails while the hub is still connected. Wait until the
-    hub's pod is gone after scaling it down.
+    hub's pod is gone after scaling it down:
+    `kubectl -n <namespace> rollout status deploy/<release>-hub` returns
+    when it is.
 
 Evidence is deleted when its retention ends (`hub.retention`, 7 days by
 default), so a backup of the evidence is only worth as much as its age
@@ -160,8 +162,11 @@ for it.
 When the agents stop, they put the node's `kernel.core_pattern` back as it
 was. With the core handler enabled, its directory on the node
 (`agent.coreHandler.hostPath`, `/var/lib/asservat` by default) stays: it
-holds the handler's program and any core that was not uploaded yet,
-readable by root only. Delete it on each node after you uninstall. An agent
+holds the handler's program and any core that was not uploaded yet. What
+is in it is readable by root only; the names in it can be listed by anyone
+on the node. Delete it on each node after you uninstall. `helm uninstall`
+also leaves the volumes of the evidence and of the bundled PostgreSQL
+(the PersistentVolumeClaims); delete them if the evidence is to go. An agent
 that was killed instead of stopped could not put the pattern back; the next
 agent on that node does, so let the agents start once more before you
 remove the directory, or set the pattern yourself.
