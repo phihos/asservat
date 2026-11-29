@@ -397,6 +397,26 @@ func (s *Store) SetTask(ctx context.Context, id string, st api.TaskStatus) error
 			return err
 		}
 	}
+	if st.Recordings == nil && st.State != api.StateRunning && st.State != api.StateQueued {
+		// The task has ended without word of its recordings, as one that its
+		// agent reports as lost: none of them runs any more. They ended with it.
+		var before []api.RecordingStatus
+		if err := json.Unmarshal(stored, &before); err != nil {
+			return err
+		}
+		ended := false
+		for i, rec := range before {
+			if rec.State == api.StateRunning || rec.State == api.StateWaiting {
+				before[i].State, before[i].Message, ended = api.StateFailed, "ended with its task", true
+			}
+		}
+		if ended {
+			progress, _ := json.Marshal(before)
+			if _, err := tx.Exec(ctx, `UPDATE tasks SET recordings = $3 WHERE capture_id = $1::uuid AND pod = $2`, id, st.Pod, progress); err != nil {
+				return err
+			}
+		}
+	}
 	// While a task of the capture is open, the capture runs, and that is
 	// told without counting its tasks: a capture has two reports for every
 	// pod, and counting all pods at each took PostgreSQL time by their

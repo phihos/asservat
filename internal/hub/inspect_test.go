@@ -517,4 +517,30 @@ func TestAHubThatIsToldToStopKeepsWhatItsCapturesRecorded(t *testing.T) {
 	if err := h.Drain(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// A task that an agent reports as lost, because it was killed while the
+	// capture ran, has no recording that still runs: they ended with it.
+	var lost api.Capture
+	code, b = f.call("root-token", "POST", "/api/captures", api.CaptureRequest{Cluster: cluster, Namespace: "payments", Workload: "Deployment/api", DurationSeconds: 600, Recordings: []api.Recording{{Kind: api.KindPcap}, {Kind: api.KindPodState}}})
+	if json.Unmarshal(b, &lost) != nil || code != 201 {
+		t.Fatal("the capture", code, string(b))
+	}
+	t.Cleanup(func() { f.call("root-token", "DELETE", "/api/captures/"+lost.ID, nil) })
+	next("task")
+	tell := func(st api.TaskStatus) {
+		t.Helper()
+		body, _ := json.Marshal(st)
+		req, _ := http.NewRequest("POST", server.URL+"/agent/captures/"+lost.ID+"/status", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+joined.Token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil || res.StatusCode != 200 {
+			t.Fatal("the agent's report", err, res)
+		}
+		res.Body.Close()
+	}
+	tell(api.TaskStatus{Pod: "api-1", State: api.StateRunning, Recordings: []api.RecordingStatus{{Kind: api.KindPcap, State: api.StateRunning}, {Kind: api.KindPodState, State: api.StateCompleted}}})
+	tell(api.TaskStatus{Pod: "api-1", State: api.StateFailed, Message: "the node agent restarted during the capture, or its result did not reach the hub"})
+	recs := f.capture("root-token", lost.ID).Tasks[0].Recordings
+	if len(recs) != 2 || recs[0].State != api.StateFailed || recs[0].Message == "" || recs[1].State != api.StateCompleted {
+		t.Fatalf("the recordings of a task that was lost: %+v", recs)
+	}
 }

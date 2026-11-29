@@ -30,6 +30,10 @@ func TestAnAgentThatIsToldToStopLetsItsCapturesFinish(t *testing.T) {
 		t.Fatal("the agent did not wait for the capture to send what it has")
 	case <-time.After(200 * time.Millisecond):
 	}
+	// What it ends says so: nobody asked for this stop.
+	if !a.going() {
+		t.Fatal("an agent that was told to stop does not know that it is going")
+	}
 	// Nothing new begins on an agent that is going.
 	a.start(t.Context(), "c2", api.TaskAssignment{Pod: "pod-2"})
 	a.mu.Lock()
