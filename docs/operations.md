@@ -320,8 +320,8 @@ kubectl -n <namespace> logs ds/<release>-agent --tail=20
 
 Core dumps, packet captures with payload, system call traces with data and
 memory dumps need approval: an administrator's, or that of someone whom
-the cluster lets approve in the namespace (see the README's access
-section for the role). Nobody approves their own request unless
+the cluster lets approve in the namespace (see "Who may approve" in the
+[README](../README.md) for the role). Nobody approves their own request unless
 `hub.allowSelfApproval` is set, which is meant for installations with a
 single administrator. With `hub.approvals` above 1 the capture waits until
 that many people have approved; it shows who has so far.
