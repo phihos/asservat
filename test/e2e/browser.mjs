@@ -324,6 +324,11 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
         tools.scrollLeft = 0; return JSON.stringify(out)`));
       if (!row.fades || row.last < 30) throw new Error(`the row of tools ${row.fades ? 'fades' : 'does not fade'} at its end and its last tool stops ${row.last} px before it`);
     }
+    // Every table of a viewer has a name for a screen reader, on each of its views.
+    const unnamed = await run(`let n = 0; for (const tab of [null, ...document.querySelectorAll('#root [data-tab]')]) { if (tab && (tab.hidden || !tab.offsetParent)) continue; if (tab) { tab.click(); await new Promise(r => setTimeout(r, 250)); }
+      n += [...document.querySelectorAll('#root table')].filter(t => t.offsetParent && !(t.getAttribute('aria-label') || '').trim()).length; }
+      document.querySelector('#root [data-tab]')?.click(); return n`);
+    if (unnamed) throw new Error(`${unnamed} tables of the ${file.viewer} viewer have no name for a screen reader`);
     // How many system calls there are is said once while all of them are shown.
     if (file.viewer === 'strace') {
       const tally = await run(`return document.getElementById('shown').innerText`);
