@@ -267,6 +267,10 @@ func TestApprovingIsARightOfItsOwn(t *testing.T) {
 		}
 		return list.Captures, list.Watches
 	}
+	// Who asks is told whom to ask: the hub cannot tell anyone outside itself that a request waits.
+	if _, b := f.call("alice-token", "GET", "/api/me", nil); !strings.Contains(string(b), `"approverGroups":["admins"]`) {
+		t.Fatalf("the hub does not say which groups approve everywhere: %s", b)
+	}
 	payments := make1("alice-token", "/api/captures", sensitive("payments", "the api hangs"))
 	orders := make1("alice-token", "/api/captures", sensitive("orders", "the orders too"))
 	watch := make1("alice-token", "/api/watches", sensitive("payments", "when it crashes"))

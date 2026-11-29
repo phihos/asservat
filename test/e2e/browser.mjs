@@ -514,6 +514,17 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
     for (const raw of ['go-cpu', 'endpoints', 'payload', 'tailLines', 'previous', 'strings', 'true'])
       if (said.includes(raw)) throw new Error(`the settings read "${said}", with "${raw}" as it is in the request`);
   });
+  // A request that waits says whom to ask: the hub tells nobody outside itself that it does.
+  await check('desk: a request that waits says who may approve it', async () => {
+    await send('Emulation.setDeviceMetricsOverride', {width: 1400, height: 900, deviceScaleFactor: 1, mobile: false});
+    const waits = {id: made, number: 9, cluster: 'c', namespace: 'payments', workload: 'Deployment/w', requester: await run(`return me.name`), state: 'PendingApproval', sensitive: true, createdAt: new Date().toISOString(),
+      recordings: [{kind: 'coredump'}], tasks: [], artifacts: []};
+    hostile = [[/^\/api\/captures(\?.*)?$/, [waits]]];
+    const said = await run(`const groups = me.approverGroups; me.approverGroups = ['platform-admins', 'sre'];
+      toggled.set(${JSON.stringify(made)}, true); await loadCaptures(); const said = document.querySelector('.capture.open .whom')?.innerText || ''; me.approverGroups = groups; return said`);
+    for (const want of ['platform-admins and sre', 'approve in payments', 'ask one of them'])
+      if (!said.includes(want)) throw new Error(`a request that waits says "${said}", without "${want}"`);
+  });
   // The button of a capture's line that is the thing to do, as "Stop and
   // keep", is filled like every such button: without its ground, its dark
   // words stood on the dark page of a dark system and were hardly read.
