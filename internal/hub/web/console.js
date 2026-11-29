@@ -452,7 +452,7 @@ const describe = c => (c.recordings || []).map(r => `<div>${esc(kindNames[r.kind
 const auditActions = {'capture.request': 'requested a capture', 'capture.approve': 'approved a capture', 'capture.deny': 'denied a capture', 'capture.cancel': 'withdrew a capture',
   'capture.stop': 'stopped a capture', 'capture.share': 'shared a capture', 'capture.unshare': 'stopped sharing a capture', 'capture.delete': 'deleted a capture', 'capture.expire': 'capture expired', 'capture.trigger': 'a watch recorded',
   'watch.create': 'created a watch', 'watch.approve': 'approved a watch', 'watch.delete': 'deleted a watch', 'watch.deny': 'refused a watch',
-  'artifact.download': 'downloaded a file', 'artifact.view': 'opened a file in a viewer', 'artifact.read': 'read a file over MCP', 'artifact.describe': 'had a core dump described again',
+  'artifact.download': 'downloaded a file', 'capture.download': 'downloaded all files of a capture', 'artifact.view': 'opened a file in a viewer', 'artifact.read': 'read a file over MCP', 'artifact.describe': 'had a core dump described again',
   'profile.discover': 'looked for profile endpoints', 'traffic.sample': 'sampled live traffic'};
 const auditPage = 100;
 let auditEntries = [];
@@ -664,6 +664,8 @@ async function loadCaptures() {
     const mine = me.admin || c.requester === me.name;
     const sharing = c.shared ? `Shared with everyone who may capture in ${esc(c.namespace)}.` : mine ? `Only you${me.admin && c.requester !== me.name ? ', ' + esc(c.requester) : ''} and administrators see this capture.` : '';
     const share = !mine ? '' : `<button data-act="share" data-id="${c.id}" data-shared="${c.shared ? '' : '1'}" title="${c.shared ? 'Make it visible to you and administrators only again' : `Let everyone who may capture in ${esc(c.namespace)} look at this capture and download its files. They cannot change or delete it.`}">${c.shared ? 'Stop sharing' : 'Share with the namespace'}</button>`;
+    // The whole capture in one piece, once it has more than one file and has ended.
+    const all = c.artifacts.length > 1 && !inProgress(c) ? `<a class="all" href="/api/captures/${c.id}/archive" title="One tar file with all ${c.artifacts.length} files as they are, and the list of their checksums. Like every download it is outside Asservat's control from then on.">Download all ${c.artifacts.length} files</a>` : '';
     const button = (act, text, title, primary) => `<button data-act="${act}" data-id="${c.id}" title="${title}"${primary ? ' class="primary"' : ''}>${text}</button>`;
     const actions = !mine ? '' : c.state === 'PendingApproval' ? (me.admin ? (approvedByMe(c) ? '' : button('approve', 'Approve', me.approvalsNeeded > 1 ? 'Give your approval. It starts with the last one it needs.' : 'Let it start', true)) + button('deny', 'Deny', 'Refuse the request. It will not start.') : '') + button('cancel', 'Withdraw', 'Withdraw the request')
       : c.state === 'Running' && c.stoppedAt ? button('delete', 'Delete', 'Stop it and delete what it has recorded')
@@ -684,7 +686,7 @@ async function loadCaptures() {
       </div>
       <div class="more">
         <div class="facts muted">${facts}</div>
-        ${sharing || share ? `<div class="sharing muted">${sharing} ${share}</div>` : ''}
+        ${sharing || share || all ? `<div class="sharing muted">${sharing} ${share}${all}</div>` : ''}
         ${pods}
       </div></div>`;
   }).join('');
