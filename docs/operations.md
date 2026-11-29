@@ -319,9 +319,12 @@ kubectl -n <namespace> logs ds/<release>-agent --tail=20
 ### A capture stays in "Awaiting approval"
 
 Core dumps, packet captures with payload, system call traces with data and
-memory dumps need an administrator's approval. An administrator cannot
-approve their own request unless `hub.allowSelfApproval` is set, which is
-meant for installations with a single administrator.
+memory dumps need approval: an administrator's, or that of someone whom
+the cluster lets approve in the namespace (see the README's access
+section for the role). Nobody approves their own request unless
+`hub.allowSelfApproval` is set, which is meant for installations with a
+single administrator. With `hub.approvals` above 1 the capture waits until
+that many people have approved; it shows who has so far.
 
 ### A recording failed
 
@@ -339,6 +342,18 @@ Common causes:
   the volume is full, or the S3 bucket is not there or refuses the hub's
   credentials. The hub's log has the store's own words, and says when it
   starts if the server did not confirm the bucket.
+
+### A recording is done but has no file, or says "stopped early"
+
+- **"No sample fell on the pod's processes"** on a CPU profile, or "took no
+  new memory" on memory growth: the recording ran and found nothing, which
+  is not a failure. A pod that is nearly idle uses a few milliseconds of
+  CPU time in half a minute, and the profile looks at a CPU 99 times a
+  second. Record for longer, or while the pod is busy.
+- **"Stopped early"** without anyone having stopped the capture: the hub or
+  the node's agent was restarted while it ran, as during an upgrade. The
+  recording kept what it had. The audit log names the hub's stop; an
+  agent's says so in the recording itself.
 
 ### A crash left no core dump
 
