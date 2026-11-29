@@ -199,8 +199,8 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
   // its line of choices what is chosen from the start, and shows what a
   // condition asks for at the condition, in sight, and not below all of them.
   await check(`${size}: the form chooses nothing by itself and asks at the condition`, async () => {
-    // Loaded anew: what an earlier check chose is gone.
-    await run(`location.hash = '#new'; location.reload()`); await sleep(1500);
+    // A form that nobody has filled in: what an earlier check entered is put away first.
+    await run(`sessionStorage.removeItem('newCapture'); location.hash = '#new'; location.reload()`); await sleep(1500);
     await until('namespaces to choose from', `return document.getElementById('namespace')?.options.length > 0 && !document.getElementById('app').hidden`);
     await sleep(800);
     const begun = JSON.parse(await run(`const n = document.getElementById('namespace'), w = document.getElementById('workload');
@@ -240,6 +240,33 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     await run(`document.getElementById('submit').click()`); await sleep(500);
     const missing = JSON.parse(await run(`return JSON.stringify({said: document.getElementById('formProblem').innerText, at: document.activeElement.id})`));
     if (!/pattern/.test(missing.said) || missing.at !== 'logPattern') throw new Error(`without a pattern the form says "${missing.said}" and the cursor is in "${missing.at}"`);
+    // What is entered outlives a reload, as when a phone puts the page away and brings it back: the place, what to record, the condition and what it asks for, at the step it was at.
+    await run(`const p = document.getElementById('logPattern'); p.value = 'timeout|refused'; p.dispatchEvent(new Event('input', {bubbles: true}));
+      const r = document.getElementById('reason'); r.value = 'why it hangs'; r.dispatchEvent(new Event('input', {bubbles: true}));
+      document.querySelector('input[name=kind][value=logs]').click();
+      const lines = document.querySelector('[data-of=logs][data-param=tailLines]'); lines.value = '200'; lines.dispatchEvent(new Event('input', {bubbles: true}));
+      const instance = document.querySelector('[data-of=logs][data-param=previous]'); instance.value = 'true'; instance.dispatchEvent(new Event('input', {bubbles: true}))`);
+    const entered = await run(`return JSON.stringify([document.getElementById('namespace').value, document.getElementById('workload').value])`);
+    await run(`location.reload()`); await sleep(1500);
+    await until('the form again', `return !document.getElementById('app').hidden && !!document.getElementById('workload').value`, 20).catch(() => {});
+    await sleep(800);
+    const back = JSON.parse(await run(`return JSON.stringify({place: JSON.stringify([document.getElementById('namespace').value, document.getElementById('workload').value]),
+      kinds: [...document.querySelectorAll('input[name=kind]:checked')].map(b => b.value).join(), when: document.querySelector('input[name=when]:checked').value,
+      pattern: document.getElementById('logPattern').value, logs: document.querySelector('[data-of=logs][data-param=tailLines]').value + ' ' + document.querySelector('[data-of=logs][data-param=previous]').value, reason: document.getElementById('reason').value, step: document.querySelector('#steps li.on')?.dataset.go, shown: !!document.getElementById('logPattern').offsetParent})`));
+    if (back.place !== entered || back.kinds !== 'pod-state,logs,cpu' || back.logs !== '200 true' || back.when !== 'log' || back.pattern !== 'timeout|refused' || back.reason !== 'why it hangs' || back.step !== '4' || !back.shown)
+      throw new Error('after a reload the form holds ' + JSON.stringify(back) + ', entered was ' + entered);
+    // A place that is refused meanwhile does not keep the page from starting: what was kept is dropped and the form starts anew, with its lists to choose from.
+    const anew = JSON.parse(await run(`const real = window.fetch;
+      window.fetch = (url, options) => /\\/namespaces(\\/|$)/.test(String(url)) ? Promise.resolve(new Response('{"error":"you may not capture here any more"}', {status: 403, headers: {'Content-Type': 'application/json'}})) : real(url, options);
+      try { await restoreForm(); } finally { window.fetch = real; }
+      return JSON.stringify({kept: sessionStorage.getItem('newCapture') === null || !JSON.parse(sessionStorage.getItem('newCapture')).entered.logPattern, pattern: document.getElementById('logPattern').value,
+        step: document.querySelector('#steps li.on')?.dataset.go, clusters: [...document.getElementById('cluster').options].filter(o => o.value).length})`));
+    if (!anew.kept || anew.pattern || anew.step !== '1' || !anew.clusters) throw new Error('after a kept place was refused the form holds ' + JSON.stringify(anew));
+    // And it is a form to choose in again: a cluster, a namespace, a workload.
+    await run(`document.getElementById('cluster').dispatchEvent(new Event('change', {bubbles: true}))`);
+    await choose();
+    // Sent or put away, it is a form that nobody has filled in again.
+    await run(`sessionStorage.removeItem('newCapture')`);
   });
   // One file per viewer and kind of file, of the captures that this user sees.
   const files = await run(`const list = await (await fetch('/api/captures', {headers: {Authorization: 'Bearer ' + sessionStorage.getItem('token')}})).json();
