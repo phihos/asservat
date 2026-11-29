@@ -59,6 +59,8 @@ ALTER TABLE captures ADD COLUMN IF NOT EXISTS shared boolean NOT NULL DEFAULT fa
 -- Who keeps a capture beyond the retention, and why; expires_at is then until when.
 ALTER TABLE captures ADD COLUMN IF NOT EXISTS kept_by text NOT NULL DEFAULT '';
 ALTER TABLE captures ADD COLUMN IF NOT EXISTS kept_reason text NOT NULL DEFAULT '';
+-- When it would have expired had nobody kept it: what a release gives back.
+ALTER TABLE captures ADD COLUMN IF NOT EXISTS kept_from timestamptz;
 
 -- The progress of each recording of the task, as the agent reports it.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS recordings jsonb NOT NULL DEFAULT '[]';

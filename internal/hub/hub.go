@@ -668,8 +668,9 @@ func (h *Hub) own(ctx context.Context, u User, id string) (api.Capture, error) {
 // namespace, or takes that back.
 // keepCapture keeps one capture beyond the retention, for an administrator:
 // {"days": 30, "reason": "..."} keeps it for that many days from now, at
-// the most what the installation allows; {"days": 0} gives it back to the
-// retention, which deletes it at once if its time has passed. An
+// the most what the installation allows, once it has ended; {"days": 0}
+// gives a kept one back to the retention with the time it had before, which
+// deletes it at once if that has passed. An
 // investigation can outlast a week; the alternative was a download, which
 // takes the evidence out of Asservat's control.
 func (h *Hub) keepCapture(w http.ResponseWriter, r *http.Request, u User) error {
@@ -688,30 +689,51 @@ func (h *Hub) keepCapture(w http.ResponseWriter, r *http.Request, u User) error 
 		return errStatus{http.StatusForbidden, "only administrators keep a capture beyond the retention"}
 	}
 	most, reason := int(h.MaxKeep/(24*time.Hour)), strings.TrimSpace(in.Reason)
-	var until time.Time
-	action, by, detail := "capture.keep", u.Name, map[string]any{}
+	if in.Days == 0 {
+		// Only what is kept is released, and to the time it had before:
+		// nothing expires earlier for it than it would have.
+		released, err := h.Store.Release(r.Context(), c.ID)
+		if err != nil {
+			return err
+		}
+		if !released {
+			return errStatus{http.StatusConflict, "nobody keeps this capture"}
+		}
+		if err := h.Store.Audit(r.Context(), u.Name, "capture.release", c.ID, nil); err != nil {
+			return err
+		}
+		h.Wake() // what was released may be due
+		h.notify(c.ID)
+		now, err := h.Store.Capture(r.Context(), c.ID)
+		if errors.Is(err, ErrNotFound) {
+			return reply(w, c) // its time had passed: it is gone already
+		}
+		if err != nil {
+			return err
+		}
+		return reply(w, now)
+	}
 	switch {
-	case in.Days == 0:
-		until, action, by, reason = c.CreatedAt.Add(h.Retention), "capture.release", "", ""
 	case most == 0:
 		return errStatus{http.StatusBadRequest, "this installation keeps nothing beyond its retention (hub.maxKeep)"}
 	case in.Days < 0 || in.Days > most:
 		return errStatus{http.StatusBadRequest, fmt.Sprintf("a capture can be kept for 1 to %d days from today (hub.maxKeep)", most)}
 	case reason == "":
 		return errStatus{http.StatusBadRequest, "give a reason: the audit log keeps why evidence is held for longer"}
-	default:
-		until = time.Now().Add(time.Duration(in.Days) * 24 * time.Hour)
-		detail["reason"], detail["until"] = reason, until.UTC().Format(time.RFC3339)
 	}
-	if err := h.Store.Keep(r.Context(), c.ID, until, by, reason); err != nil {
+	until := time.Now().Add(time.Duration(in.Days) * 24 * time.Hour)
+	kept, err := h.Store.Keep(r.Context(), c.ID, until, u.Name, reason)
+	if err != nil {
 		return err
 	}
-	if err := h.Store.Audit(r.Context(), u.Name, action, c.ID, detail); err != nil {
+	if !kept {
+		return errStatus{http.StatusConflict, "a capture is kept once it has ended"}
+	}
+	if err := h.Store.Audit(r.Context(), u.Name, "capture.keep", c.ID, map[string]any{"reason": reason, "until": until.UTC().Format(time.RFC3339)}); err != nil {
 		return err
 	}
-	h.Wake() // what was released may be due
 	h.notify(c.ID)
-	c.ExpiresAt, c.KeptBy, c.KeptReason = until, by, reason
+	c.ExpiresAt, c.KeptBy, c.KeptReason = until, u.Name, reason
 	return reply(w, c)
 }
 
