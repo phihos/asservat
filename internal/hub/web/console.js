@@ -7,10 +7,27 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '
 
 async function call(method, path, body) {
   // Without a token the browser's single sign-on session applies.
-  const res = await fetch(path, {method, headers: {...(token() ? {Authorization: 'Bearer ' + token()} : {}), ...(body ? {'Content-Type': 'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});
+  let res;
+  try {
+    res = await fetch(path, {method, headers: {...(token() ? {Authorization: 'Bearer ' + token()} : {}), ...(body ? {'Content-Type': 'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});
+  } catch {
+    // The browser's own words for this differ and say little ("Failed to fetch").
+    throw new Error('The hub cannot be reached. Check your connection; the page follows again when it is back.');
+  }
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
-  if (!res.ok) throw new Error(data?.error || res.statusText);
+  // What is no JSON is not the hub's answer but that of something before it, as a gateway's page while the hub restarts.
+  let data = null, foreign = false;
+  try { data = text ? JSON.parse(text) : null; } catch { foreign = true; }
+  if (res.status === 401 && me) {
+    // The session has ended, as a single sign-on session does after its time: back to signing in, which says so.
+    me = null;
+    $('login').hidden = false; $('app').hidden = true; $('nav').hidden = $('newButton').hidden = $('signout').hidden = true;
+    $('loginProblem').textContent = 'Your session has ended. Sign in again.';
+    $('sso').hidden = !(await fetch('/api/login').then(r => r.json()).catch(() => ({}))).oidc;
+    throw new Error('Your session has ended.');
+  }
+  if (!res.ok) throw new Error(data?.error || ([502, 503, 504].includes(res.status) ? `The hub is not answering right now (${res.status}). It may be restarting; try again in a moment.` : `${res.status} ${res.statusText}`.trim()));
+  if (foreign) throw new Error('The answer did not come from the hub: something between it and your browser answered instead.');
   return data;
 }
 // A failure is shown where it happened: every action names the element for
