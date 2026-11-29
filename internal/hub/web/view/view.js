@@ -6,6 +6,25 @@ $('name').textContent = file.split('/').pop();
 $('download').href = address;
 document.title = file.split('/').pop() + ' – Asservat';
 
+// Every table that a viewer draws has a name for a screen reader: the
+// heading it stands under, else the tab that is open, else the file. The
+// viewers draw their tables at many moments, also into a view that is not
+// open yet, so a table is named when it comes into sight: then the open tab is its own.
+function nameTables() {
+  for (const table of document.querySelectorAll('#root table:not([aria-label]):not([aria-labelledby])')) {
+    if (!table.offsetParent) continue;
+    let heading = null;
+    for (let at = table; at && at.id !== 'root' && !heading; at = at.parentElement) {
+      for (let before = at.previousElementSibling; before && !heading; before = before.previousElementSibling) {
+        if (/^H[1-6]$/.test(before.tagName)) heading = before;
+      }
+    }
+    const tab = document.querySelector('#root [data-tab].on, #root [data-stat].on');
+    table.setAttribute('aria-label', (heading?.textContent || tab?.textContent || $('name').textContent).trim());
+  }
+}
+new MutationObserver(nameTables).observe($('root'), {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class']});
+
 async function open() {
   if (!capture || !file) return notice('No file was specified.');
   const res = await fetch(`/api/captures/${capture}`, {headers}).catch(() => null);

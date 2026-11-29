@@ -324,6 +324,12 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
         tools.scrollLeft = 0; return JSON.stringify(out)`));
       if (!row.fades || row.last < 30) throw new Error(`the row of tools ${row.fades ? 'fades' : 'does not fade'} at its end and its last tool stops ${row.last} px before it`);
     }
+    // Every table of a viewer has a name for a screen reader, on each of its views.
+    const unnamed = await run(`let n = 0; for (const tab of [null, ...document.querySelectorAll('#root [data-tab]')]) { if (tab && (tab.hidden || !tab.offsetParent)) continue; if (tab) { tab.click(); await new Promise(r => setTimeout(r, 250)); }
+      const others = [...document.querySelectorAll('#root [data-tab]:not(.on)')].map(t => t.textContent.trim());
+      n += [...document.querySelectorAll('#root table')].filter(t => t.offsetParent && (!(t.getAttribute('aria-label') || '').trim() || others.includes(t.getAttribute('aria-label')))).length; }
+      document.querySelector('#root [data-tab]')?.click(); return n`);
+    if (unnamed) throw new Error(`${unnamed} tables of the ${file.viewer} viewer have no name for a screen reader, or that of another tab`);
     // How many system calls there are is said once while all of them are shown.
     if (file.viewer === 'strace') {
       const tally = await run(`return document.getElementById('shown').innerText`);
@@ -804,6 +810,11 @@ await check('desk: what the console says is announced to a screen reader', async
   const silent = await run(`return [...document.querySelectorAll('.problem, #error')].filter(p => p.getAttribute('role') !== 'alert').map(p => p.id).join()`);
   if (silent) throw new Error('said without being announced: ' + silent);
   if (await run(`return document.getElementById('done').getAttribute('role')`) !== 'status') throw new Error('what the form confirms is not announced');
+  // The dialog is announced by its question, and every table by what it lists.
+  const named = JSON.parse(await run(`ask({title: 'Delete capture 0001?', text: 'It cannot be undone.', ok: 'Delete'}); await new Promise(r => setTimeout(r, 200));
+    const d = document.getElementById('ask'), out = {dialog: document.getElementById(d.getAttribute('aria-labelledby'))?.innerText, described: document.getElementById(d.getAttribute('aria-describedby'))?.innerText,
+      tables: [...document.querySelectorAll('table')].map(t => t.getAttribute('aria-label') || '?').join()}; d.close(); return JSON.stringify(out)`));
+  if (!/delete capture 0001\?/i.test(named.dialog || '') || named.described !== 'It cannot be undone.' || named.tables.includes('?')) throw new Error('names for a screen reader: ' + JSON.stringify(named));
   await open(hub + '/view?capture=00000000-0000-4000-8000-000000000000&file=p/app.log');
   await until('the viewer\'s word', `return /no longer exists/.test(document.getElementById('notice').innerText)`, 10);
   const viewer = JSON.parse(await run(`return JSON.stringify({heading: document.querySelector('h1')?.innerText || '', notice: document.getElementById('notice').getAttribute('role')})`));
