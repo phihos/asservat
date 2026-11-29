@@ -198,8 +198,8 @@
   <p class="muted">Record evidence from running Kubernetes workloads and inspect it in your browser. Sign in to get started.</p>
   <p id="sso" hidden><button class="primary" id="ssoButton">Sign in with single sign-on</button></p>
   <form id="loginForm" class="row"><label>Access token<input id="token" type="password" autocomplete="off" required></label><button>Sign in with a token</button></form>
-  <p class="problem" id="loginProblem"></p>
-  <p class="muted" id="signedOut" hidden>You are signed out of Asservat. Your single sign-on session goes on: on a shared computer, sign out there as well.</p>
+  <p class="problem" role="alert" id="loginProblem"></p>
+  <p class="muted" id="signedOut" role="status" hidden>You are signed out of Asservat. Your single sign-on session goes on: on a shared computer, sign out there as well.</p>
 </section>
 
 <!-- What the console asks before it acts: a question, what it needs to know, and the way out. -->
@@ -222,7 +222,7 @@
         <label>Workload<select id="workload" required></select></label>
       </div>
       <p class="muted" id="nowhere" hidden>You have no access to a namespace of this cluster. You can capture the workloads of a namespace when its RBAC lets you exec into its pods (<code>pods/exec</code>); ask whoever manages the cluster's permissions.</p>
-      <p class="problem" id="whereProblem"></p>
+      <p class="problem" role="alert" id="whereProblem"></p>
     </fieldset>
 
     <fieldset data-step="2">
@@ -238,7 +238,7 @@
         <label><input type="checkbox" name="kind" value="pprof">Profile endpoint<small>Profiles from the application's own endpoint, such as Go's pprof: memory, blocking, traces and more. Java needs no endpoint, because Asservat asks the JVM directly.</small></label>
         <label><input type="checkbox" name="kind" value="coredump">Core dump<span class="badge">needs approval</span><small>A snapshot of a process's memory, for a debugger.</small></label>
       </div>
-      <p class="problem" id="kindProblem"></p>
+      <p class="problem" role="alert" id="kindProblem"></p>
     </fieldset>
 
     <fieldset id="optionsSet" data-step="3">
@@ -261,7 +261,7 @@
             <span class="muted" id="sampleState"></span>
           </div>
           <table id="flowTable" hidden><thead><tr><th></th><th></th><th>Connection</th><th>Packets</th><th style="width:22%">Share of traffic</th></tr></thead><tbody id="flows"></tbody></table>
-          <p class="problem" id="sampleProblem"></p>
+          <p class="problem" role="alert" id="sampleProblem"></p>
           <p id="chosen" class="muted">Records all traffic to and from the pods.</p>
           <details><summary>Edit as a tcpdump filter</summary><input id="filter" data-param="filter" data-of="pcap" placeholder="Leave empty for all traffic" spellcheck="false" autocomplete="off"></details>
           <div class="choice">
@@ -295,7 +295,7 @@
             </div>
             <p class="muted">Asservat cannot tell what a custom endpoint returns, so it counts as sensitive.</p>
           </details>
-          <p class="problem" id="profileProblem"></p>
+          <p class="problem" role="alert" id="profileProblem"></p>
         </section>
 
         <section id="frameBlock">
@@ -381,7 +381,7 @@
       <button type="button" id="back">Back</button>
       <button type="button" class="primary" id="next">Next</button>
       <button class="primary" id="submit">Record now</button>
-      <span id="done" class="muted"></span><span class="problem" id="formProblem"></span>
+      <span id="done" class="muted" role="status"></span><span class="problem" role="alert" id="formProblem"></span>
     </div>
   </form>
  </section>
@@ -394,7 +394,7 @@
       <button type="button" data-filter="all" class="on">All</button><button type="button" data-filter="active">In progress</button><button type="button" data-filter="done">Finished</button>
     </span>
   </div>
-  <p class="problem" id="capturesProblem"></p>
+  <p class="problem" role="alert" id="capturesProblem"></p>
   <div id="approvals" hidden></div>
   <div id="captures"></div>
   <p id="olderLine" hidden><button type="button" id="older">Show older captures</button></p>
@@ -404,7 +404,7 @@
  <section data-view="watches" hidden>
   <h2>Watches</h2>
   <p class="muted lead">A watch waits until a pod of its workload meets a condition, such as a container crash, and then records that pod. The resulting captures appear under <a href="#captures">Captures</a>.</p>
-  <p class="problem" id="watchesProblem"></p>
+  <p class="problem" role="alert" id="watchesProblem"></p>
   <table id="watchTable"><thead><tr><th>Created</th><th>Target</th><th>Condition</th><th>Records</th><th>Times left</th><th></th></tr></thead><tbody id="watches"></tbody></table>
   <p class="empty" id="noWatches" hidden>No watches yet. To create one, start a <a href="#new">new capture</a> and choose a condition in the last step.</p>
  </section>
@@ -418,7 +418,7 @@
  <section data-view="audit" hidden>
   <h2>Audit log</h2>
   <p class="muted lead">Everything people did with evidence: requests, approvals, downloads and files opened in a viewer. A text file, as a log or the description of a core dump, is read whole by the browser that shows it and stands here as downloaded. Only administrators see this page.</p>
-  <p class="problem" id="auditProblem"></p>
+  <p class="problem" role="alert" id="auditProblem"></p>
   <p class="muted" id="auditOf" hidden></p>
   <p class="following"><span id="auditState" class="muted"></span><button type="button" id="auditLive" aria-pressed="false">Pause</button></p>
   <table id="auditTable"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Capture</th><th>Details</th></tr></thead><tbody id="auditRows"></tbody></table>

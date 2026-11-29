@@ -40,7 +40,8 @@ function otherFiles(c) {
     return `<option value="${esc(a.name)}"${a.name === file ? ' selected' : ''}>${esc(name)}${pods.size > 1 ? ' · ' + esc(pod) : ''}</option>`;
   }).join('');
   $('files').onchange = () => { location.href = `/view?capture=${capture}&file=${encodeURIComponent($('files').value)}`; };
-  $('name').hidden = true; $('files').hidden = false;
+  // The heading stays for who does not see the page; the list of files takes its place for who does.
+  $('name').classList.add('unseen'); $('files').hidden = false;
 }
 // The capture's other files that know when things happened, this pod's
 // first. They are offered once the viewer tells the moment of a selection.

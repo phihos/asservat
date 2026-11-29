@@ -795,6 +795,21 @@ if (adminToken) {
     await open(hub + '/#audit');
   });
 }
+// Who cannot see the page hears it: every place where the console says that something went wrong is announced
+// (an alert), what it confirms is announced politely, and a file's viewer has the file's name for a heading and
+// announces why a file did not open.
+await check('desk: what the console says is announced to a screen reader', async () => {
+  await open(hub + '/#captures');
+  await until('the list', `return !document.getElementById('app').hidden`);
+  const silent = await run(`return [...document.querySelectorAll('.problem, #error')].filter(p => p.getAttribute('role') !== 'alert').map(p => p.id).join()`);
+  if (silent) throw new Error('said without being announced: ' + silent);
+  if (await run(`return document.getElementById('done').getAttribute('role')`) !== 'status') throw new Error('what the form confirms is not announced');
+  await open(hub + '/view?capture=00000000-0000-4000-8000-000000000000&file=p/app.log');
+  await until('the viewer\'s word', `return /no longer exists/.test(document.getElementById('notice').innerText)`, 10);
+  const viewer = JSON.parse(await run(`return JSON.stringify({heading: document.querySelector('h1')?.innerText || '', notice: document.getElementById('notice').getAttribute('role')})`));
+  if (viewer.heading !== 'app.log' || viewer.notice !== 'status') throw new Error('the viewer: ' + JSON.stringify(viewer));
+  seen = seen.filter(problem => !problem.startsWith('HTTP 404 '));
+});
 // The clusters page shows which agents do not run what the hub runs: the
 // hub's cluster is upgraded first and the others after it.
 await check('desk: an agent that is behind the hub says so', async () => {

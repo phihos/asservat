@@ -1043,6 +1043,11 @@ files asks first.
   with the denied request, next to who denied it, and the audit log keeps
   it. Without it a requester learned that the answer was no and nothing
   more.
+- What the console says is also heard: every place where it says that
+  something went wrong is announced to assistive technology as an alert,
+  what it confirms as a status, and a file's viewer has the file's name
+  for its heading and announces why a file did not open. Text meets WCAG
+  AA contrast in both themes, and everything is reached by keyboard.
 - What the console asks before it acts (why a request is denied, for how
   long and why a capture is kept, whether to delete) it asks in a dialog
   of its own, which says what will happen and does not go on without what

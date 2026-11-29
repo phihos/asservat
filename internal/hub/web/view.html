@@ -29,6 +29,9 @@ header nav { display: flex; align-self: stretch; }
 header nav a { display: flex; align-items: center; padding: 0 10px; border-block: 3px solid transparent; border-bottom-color: var(--marker); color: var(--on-bar); font-weight: 600; text-decoration: none; }
 /* The capture's number on its marker, as in the console's list. */
 header .number { padding: 5px 7px; background: var(--marker); color: var(--on-marker); font: 700 20px/1 var(--display); text-decoration: none; }
+header h1.name { margin: 0; }
+/* There for a screen reader, not shown. */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 header .name { flex: 0 1 auto; min-width: 3em; font: 500 13px var(--mono); overflow: hidden; text-overflow: ellipsis; }
 header select.name { max-width: 34vw; }
 header #origin { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--on-bar-quiet); font-size: 13px; }
@@ -120,7 +123,7 @@ header a.button { display: flex; align-items: center; border-color: var(--marker
   <a class="brand" href="/#captures" title="Back to all captures"><img src="/assets/mark.svg" alt=""><b>Asservat</b></a>
   <nav><a href="/#captures" title="Back to all captures">Captures</a></nav>
   <a class="number" id="number" hidden></a>
-  <span class="name" id="name"></span>
+  <h1 class="name" id="name"></h1>
   <select class="name" id="files" hidden title="Open another file of this capture"></select>
   <span id="origin"></span>
   <span class="grow"></span>
@@ -128,7 +131,7 @@ header a.button { display: flex; align-items: center; border-color: var(--marker
   <button id="copy" title="Copy a link to this exact spot in the file">Copy link</button>
   <a class="button" id="download" title="Download the file to open it with your own tools. Asservat has no control over local copies.">Download</a>
 </header>
-<div id="notice" class="opening">Opening the file…</div>
+<div id="notice" class="opening" role="status">Opening the file…</div>
 <main id="root" hidden></main>
 <script type="module" src="/view/view.js"></script>
 </body>
