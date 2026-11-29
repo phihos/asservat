@@ -1068,7 +1068,15 @@ files asks first.
   trigger, approvals, denials, stops, cancellations, deletions, expiries and
   every download and every file opened in a viewer are recorded with the
   actor. Administrators read the log on the console's audit log page,
-  newest first, or from `GET /api/audit`. An auditor's questions are about
+  newest first, or from `GET /api/audit`. "Opened in a viewer" is recorded
+  where the hub opens the file and hands the browser what it asks for
+  (packets, a profile, a heap dump, the summary of a trace). A text file
+  (a log, a pod's state, stacks, the calls of a trace, the description of
+  a core dump) is read whole by the browser that shows it, and is recorded
+  as a download, which it is. A system call trace is recorded as both: its
+  calls are read whole, its summary is made by the hub. The record does
+  not depend on what the browser says it does with the file. An auditor's
+  questions are about
   one capture or one person: the log is narrowed to either (`capture` and
   `actor` of the request; on the page from an open capture's "Audit log of
   this capture" and from a name in the log), and says what it is narrowed
