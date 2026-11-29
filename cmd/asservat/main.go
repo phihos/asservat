@@ -60,6 +60,31 @@ func secret(file string) (string, error) {
 	return strings.TrimSpace(string(b)), err
 }
 
+// needed reads a setting that the hub cannot do without from the file a
+// flag names, and says by the flag what is missing: whoever installs
+// without the chart reads this first.
+func needed(flag, file string) (string, error) {
+	if file == "" {
+		return "", fmt.Errorf("--%s is not set: the hub needs it", flag)
+	}
+	value, err := secret(file)
+	if err != nil {
+		return "", fmt.Errorf("--%s: %w", flag, err)
+	}
+	return value, nil
+}
+
+// masterKey reads the key that wraps the keys of the evidence. It says what
+// a key is and how one is made where it is given something else, as a key
+// in base64 or one that was cut short.
+func masterKey(text string) ([]byte, error) {
+	key, err := hex.DecodeString(text)
+	if err != nil || len(key) != 32 {
+		return nil, errors.New("the master key must be 64 hexadecimal characters (32 bytes), as \"openssl rand -hex 32\" writes one; what the file holds is something else")
+	}
+	return key, nil
+}
+
 func runHub(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet("hub", flag.ExitOnError)
 	listen := f.String("listen", ":8080", "address to serve HTTP on")
@@ -96,17 +121,17 @@ func runHub(ctx context.Context, args []string) error {
 	alertTokenFile := f.String("alert-token-file", "", "file with the secret that Alertmanager presents at /api/alerts; without it the hub accepts no alerts")
 	f.Parse(args)
 
-	dsn, err := secret(*dsnFile)
+	dsn, err := needed("dsn-file", *dsnFile)
 	if err != nil {
-		return fmt.Errorf("dsn-file: %w", err)
+		return err
 	}
-	keyHex, err := secret(*keyFile)
+	keyHex, err := needed("master-key-file", *keyFile)
 	if err != nil {
-		return fmt.Errorf("master-key-file: %w", err)
+		return err
 	}
-	key, err := hex.DecodeString(keyHex)
+	key, err := masterKey(keyHex)
 	if err != nil {
-		return fmt.Errorf("master-key-file: %w", err)
+		return fmt.Errorf("--master-key-file: %w", err)
 	}
 	c := hub.Config{Version: version, MasterKey: key, AdminGroups: strings.Split(*adminGroups, ","), Retention: *retention, AllowSelfApproval: *selfApproval, RequireReason: *requireReason, Approvals: *approvals, WorkDir: *workDir, Sharkd: *sharkd, GoTrace: *goTrace, DebuginfodURLs: debuginfodServers(*debuginfod)}
 	switch {
@@ -116,13 +141,13 @@ func runHub(ctx context.Context, args []string) error {
 		}
 		c.Blobs = hub.DirBlobs(*dataDir)
 	case *s3Endpoint != "":
-		access, err := secret(*s3AccessKeyFile)
+		access, err := needed("s3-access-key-file", *s3AccessKeyFile)
 		if err != nil {
-			return fmt.Errorf("s3-access-key-file: %w", err)
+			return err
 		}
-		secretKey, err := secret(*s3SecretKeyFile)
+		secretKey, err := needed("s3-secret-key-file", *s3SecretKeyFile)
 		if err != nil {
-			return fmt.Errorf("s3-secret-key-file: %w", err)
+			return err
 		}
 		blobs, err := hub.NewS3Blobs(*s3Endpoint, *s3Bucket, access, secretKey, !*s3Insecure)
 		if err != nil {
@@ -138,7 +163,7 @@ func runHub(ctx context.Context, args []string) error {
 		}
 		cancel()
 	default:
-		return errors.New("set data-dir or s3-endpoint")
+		return errors.New("neither --data-dir nor --s3-endpoint is set: the hub needs a place for the evidence")
 	}
 	if *usersFile != "" {
 		b, err := os.ReadFile(*usersFile)
@@ -146,7 +171,7 @@ func runHub(ctx context.Context, args []string) error {
 			return err
 		}
 		if err := yaml.Unmarshal(b, &c.Users); err != nil {
-			return fmt.Errorf("users-file: %w", err)
+			return fmt.Errorf("--users-file is no YAML list of users, each with name, token and groups: %w", err)
 		}
 	}
 	if *clustersFile != "" {
@@ -155,7 +180,7 @@ func runHub(ctx context.Context, args []string) error {
 			return err
 		}
 		if err := yaml.Unmarshal(b, &c.Clusters); err != nil {
-			return fmt.Errorf("clusters-file: %w", err)
+			return fmt.Errorf("--clusters-file is no YAML list of clusters, each with name and token: %w", err)
 		}
 	}
 	if *alertTokenFile != "" {
@@ -280,7 +305,7 @@ func runAgent(ctx context.Context, args []string) error {
 	corePattern := f.String("core-pattern-file", "/proc/1/root/proc/sys/kernel/core_pattern", "the node's kernel.core_pattern")
 	f.Parse(args)
 	if *hubURL == "" || *node == "" {
-		return errors.New("hub-url and node are required")
+		return errors.New("--hub-url and --node are not set: the agent needs both")
 	}
 	token, err := secret(*tokenFile)
 	if err != nil {
