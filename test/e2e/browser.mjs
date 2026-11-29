@@ -673,6 +673,36 @@ if (adminToken) {
     await open(hub + '/#audit');
   });
 }
+// Trouble on the way to the hub is said in words of the product, not in the
+// browser's or a gateway's: a hub that cannot be reached, a gateway that
+// answers for a hub that restarts, and a session that has ended, which
+// leads back to signing in.
+await check('desk: trouble on the way to the hub is said in plain words', async () => {
+  await send('Emulation.setDeviceMetricsOverride', {width: 1400, height: 900, deviceScaleFactor: 1, mobile: false});
+  await open(hub + '/#captures');
+  await until('the list', `return !document.getElementById('app').hidden`);
+  const said = async answer => run(`const real = window.fetch; window.fetch = ${answer};
+    try { await guard(loadCaptures, 'capturesProblem')(); } finally { window.fetch = real; }
+    return JSON.stringify({problem: document.getElementById('capturesProblem').innerText, login: !document.getElementById('login').hidden, at: document.getElementById('loginProblem')?.innerText || ''})`).then(JSON.parse);
+  const away = await said(`() => Promise.reject(new TypeError('Failed to fetch'))`);
+  if (!/cannot be reached/.test(away.problem) || /Failed to fetch/.test(away.problem)) throw new Error(`with the hub out of reach the console says "${away.problem}"`);
+  const gateway = await said(`() => Promise.resolve(new Response('<html><body><h1>503 Service Unavailable</h1></body></html>', {status: 503, headers: {'Content-Type': 'text/html'}}))`);
+  if (!/not answering|restart/.test(gateway.problem) || /JSON|token|</.test(gateway.problem)) throw new Error(`with a gateway's page for an answer the console says "${gateway.problem}"`);
+  const ended = await said(`() => Promise.resolve(new Response('{"error":"sign in with a bearer token"}', {status: 401, headers: {'Content-Type': 'application/json'}}))`);
+  if (!ended.login || !/session has ended/.test(ended.at)) throw new Error('with the session ended the console shows ' + JSON.stringify(ended));
+  // Requests that were under way together all say the same, none the hub's own refusal.
+  const together = await run(`const real = window.fetch; window.fetch = () => Promise.resolve(new Response('{"error":"sign in with a bearer token"}', {status: 401, headers: {'Content-Type': 'application/json'}}));
+    try { return (await Promise.allSettled([call('GET', '/api/captures'), call('GET', '/api/watches')])).map(r => r.reason?.message || 'answered').join(' | '); } finally { window.fetch = real; }`);
+  if (/bearer/.test(together) || !/ended.*ended/.test(together)) throw new Error('two requests of an ended session say: ' + together);
+  // A page that is opened while the hub is away shows its sign-in and says why nothing answers.
+  const opened = await run(`const real = window.fetch; window.fetch = () => Promise.reject(new TypeError('Failed to fetch'));
+    try { await start(); } finally { window.fetch = real; }
+    return JSON.stringify({login: !document.getElementById('login').hidden, said: document.getElementById('loginProblem').innerText})`).then(JSON.parse);
+  if (!opened.login || !/cannot be reached/.test(opened.said)) throw new Error('a page opened without a hub shows ' + JSON.stringify(opened));
+  // Signed in again, as its user would be.
+  await run(`location.reload()`); await sleep(1500);
+  await until('the list again', `return !document.getElementById('app').hidden`);
+});
 // Who signs in with a token that is not one is told so where they look: at
 // the field, not at the top of the page above the name of the product.
 await check('phone: a token that is not accepted is said at its field', async () => {

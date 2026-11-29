@@ -11,7 +11,9 @@ async function open() {
   const res = await fetch(`/api/captures/${capture}`, {headers}).catch(() => null);
   if (!res) return notice('Cannot reach the hub.', true);
   if (res.status === 401) return notice('Please sign in to the console first.');
-  if (!res.ok) return notice('This capture no longer exists.');
+  // Not every refusal means that it is gone: a gateway answers for a hub that restarts.
+  if (res.status >= 500) return notice(`The hub is not answering right now (${res.status}). It may be restarting; reload in a moment.`, true);
+  if (!res.ok) return notice('This capture no longer exists, or is not yours to see.');
   const c = await res.json(), artifact = c.artifacts.find(a => a.name === file);
   $('number').textContent = String(c.number).padStart(4, '0'); $('number').title = `Go to capture ${c.number}`; $('number').href = `/#capture=${encodeURIComponent(c.id)}`; $('number').hidden = false;
   document.title = `${$('number').textContent} ${$('name').textContent} – Asservat`;
