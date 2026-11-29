@@ -80,6 +80,7 @@ func TestAnAgentSaysWhyItIsNotConnected(t *testing.T) {
 		{errors.New(`GET /agent/stream?node=n: 401 Unauthorized {"error":"unknown cluster token"}`), false, "join token"},
 		{errors.New(`Get "http://10.0.0.9:30080/agent/stream": dial tcp 10.0.0.9:30080: i/o timeout`), false, "cannot be reached"},
 		{errors.New("unexpected EOF"), true, "ended"},
+		{errors.New(`Get "https://hub.example/agent/stream": tls: failed to verify certificate: x509: certificate signed by unknown authority`), false, "agent.caCert"},
 	} {
 		said := whyNotConnected(c.err, c.connected, false, "http://hub.example")
 		if !strings.Contains(said, c.want) {

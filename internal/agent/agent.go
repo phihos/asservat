@@ -238,6 +238,8 @@ func whyNotConnected(err error, connected, before bool, hubURL string) string {
 		return "the connection to the hub ended"
 	case err != nil && strings.Contains(err.Error(), " 401 "):
 		return "the hub does not know this agent's join token: it has to be the token of a cluster in the hub's values (hub.clusters), and agent.token here"
+	case err != nil && (strings.Contains(err.Error(), "x509") || strings.Contains(err.Error(), "certificate")):
+		return "the hub's certificate at " + hubURL + " is not trusted here: if it is not publicly trusted, set agent.caCert to its CA certificate"
 	case before:
 		return "the hub does not answer at " + hubURL + ": it may be restarting"
 	default:

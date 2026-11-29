@@ -327,8 +327,8 @@ kubectl -n <namespace> logs ds/<release>-agent --tail=20
   error beside it says which (`connection refused`, a timeout).
 - "The hub does not answer ... it may be restarting": the agent was
   connected before. It tries again every five seconds at the most.
-- A certificate error: the hub's certificate is not publicly trusted. Set
-  `agent.caCert` to its CA certificate.
+- "The hub's certificate ... is not trusted here": it is not publicly
+  trusted. Set `agent.caCert` to its CA certificate.
 
 ### A capture stays in "Awaiting approval"
 
