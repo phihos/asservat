@@ -88,11 +88,28 @@ func (h *Hub) watches(ctx context.Context, u User) ([]api.Watch, error) {
 	}
 	// Whether a watch is armed is not seen from the watch: the hub says how
 	// many agents of its cluster it holds a stream to.
+	ids := make([]string, len(list))
 	for i := range list {
 		agents := len(h.agents.nodes(list[i].Cluster))
 		list[i].Agents = &agents
+		ids[i] = list[i].ID
 	}
-	return list, err
+	if err != nil {
+		return list, err
+	}
+	// And what it has recorded so far: a watch that only counts down says
+	// neither that it fired nor where its captures are.
+	// Without them a watch is listed all the same: they are a way to its
+	// captures, not what the list is for.
+	made, err := h.Store.CapturesOf(ctx, ids)
+	if err != nil {
+		slog.Warn("the captures that watches made were not read", "error", err)
+		return list, nil
+	}
+	for i := range list {
+		list[i].Captures = made[list[i].ID]
+	}
+	return list, nil
 }
 
 // Unwatch ends a watch of the user, or any for an administrator.

@@ -67,9 +67,9 @@ async function start() {
   $('nav').hidden = $('newButton').hidden = false;
   $('auditNav').hidden = !me.admin;
   route();
-  await Promise.all([loadClusters().then(restoreForm), loadCaptures(), loadWatches()]);
+  await Promise.all([loadClusters().then(restoreForm), loadLists()]);
   comeBack();
-  new EventSource('/api/events').onmessage = guard(e => e.data === 'audit' ? followAudit() : e.data === 'agents' ? loadWatches() : Promise.all([loadCaptures(), loadWatches()]));
+  new EventSource('/api/events').onmessage = guard(e => e.data === 'audit' ? followAudit() : e.data === 'agents' ? loadWatches() : loadLists());
 }
 
 // Who comes back with the browser's own way back, as from a file's viewer,
@@ -527,12 +527,21 @@ function drawAudit() {
   $('auditTable').hidden = !auditEntries.length; $('noAudit').hidden = !!auditEntries.length;
 }
 
-async function loadWatches() {
+// The watches first: a capture says whether its watch still waits.
+const loadLists = async () => { await loadWatches(false); await loadCaptures(); };
+// waiting holds the watches that still wait, by ID: a capture leads to its watch only while there is one.
+let waiting = new Set();
+// redraw is false where the captures are loaded right after anyway.
+async function loadWatches(redraw = true) {
   const list = await call('GET', '/api/watches');
+  const before = [...waiting].join();
+  waiting = new Set(list.map(w => w.id));
+  // A capture says whether its watch still waits: where that changed and the watches were loaded alone, the captures are written anew.
+  if (redraw && before !== [...waiting].join()) guard(loadCaptures, 'capturesProblem')();
   $('watchTable').hidden = !list.length; $('noWatches').hidden = !!list.length;
   $('watchCount').textContent = list.length || '';
   $('watches').innerHTML = list.map(w => `<tr class="${freshClass(w.id)}" data-watch="${w.id}"><td>${new Date(w.createdAt).toLocaleString()}<div class="muted">${esc(w.requester)}</div></td>
-    <td>${esc(w.cluster)} / ${esc(w.namespace)}<br>${esc(w.workload)}${w.agents === 0 ? `<div class="unarmed" title="The hub holds no connection to an agent of ${esc(w.cluster)}. The watch is kept and is taken up when an agent returns.">Not watching: no agent of this cluster is connected.</div>` : ''}</td><td>${esc(told(w.when))}</td><td>${describe(w)}</td><td>${w.remaining}${w.sensitive ? `<div class="muted">${w.approver ? 'approved by ' + esc(w.approver) : `<span class="state PendingApproval">awaits approval</span>${approvalsOf(w) ? '<br>' + approvalsOf(w) : ''}`}</div>` : ''}</td>
+    <td>${esc(w.cluster)} / ${esc(w.namespace)}<br>${esc(w.workload)}${w.agents === 0 ? `<div class="unarmed" title="The hub holds no connection to an agent of ${esc(w.cluster)}. The watch is kept and is taken up when an agent returns.">Not watching: no agent of this cluster is connected.</div>` : ''}</td><td>${esc(told(w.when))}</td><td>${describe(w)}</td><td>${w.remaining}${w.captures?.length ? `<div class="made muted">recorded ${w.captures.map(c => `<a href="#capture=${encodeURIComponent(c.id)}" title="Go to the capture">${String(c.number).padStart(4, '0')}</a>`).join(', ')}</div>` : ''}${w.sensitive ? `<div class="muted">${w.approver ? 'approved by ' + esc(w.approver) : `<span class="state PendingApproval">awaits approval</span>${approvalsOf(w) ? '<br>' + approvalsOf(w) : ''}`}</div>` : ''}</td>
     <td>${me.admin && w.sensitive && !w.approver && !approvedByMe(w) ? `<button data-id="${w.id}" data-act="approve">Approve</button><button data-id="${w.id}" data-act="deny" title="Refuse the watch. It is removed, and the audit log says that you refused it.">Deny</button>` : ''}${!w.sensitive || w.approver ? `<button data-id="${w.id}" data-act="record" title="Record all pods of the workload now. This counts as one of the watch's recordings.">Record now</button>` : ''}<button data-id="${w.id}">Delete</button></td></tr>`).join('');
 }
 
@@ -657,7 +666,7 @@ async function loadCaptures() {
       const went = asked.map(kind => { const state = states.get(kind)?.state || (t.state === 'Failed' ? 'Failed' : 'Waiting'); return `<span class="rec-${esc(state)}"><span class="mark" title="${marks[state]?.[1] || ''}">${marks[state]?.[0] || ''}</span>${esc(kindNames[kind] || kind)}</span>`; }).join('');
       return `<div class="podbox folds${shown ? ' open' : ''}"><button class="pod" data-pod="${esc(key)}" aria-expanded="${shown}">${head}<span class="went">${went}</span><span class="muted">${mine.length ? `${plural(mine.length, 'file')}, ${fileSize(mine.reduce((n, a) => n + a.size, 0))}` : 'no files'}</span></button><div class="podbody">${body}</div></div>`;
     }).join('') || '<div class="muted">No pods were recorded.</div>';
-    const facts = [c.reason && `“${esc(c.reason)}”`, c.durationSeconds ? `time frame ${c.durationSeconds} s` : '', c.watch ? `recorded by <a href="#watches" title="The watches that still wait">a watch</a>${c.on ? ' (' + esc(conditions[c.on] || c.on) + ')' : ''}` : '',
+    const facts = [c.reason && `“${esc(c.reason)}”`, c.durationSeconds ? `time frame ${c.durationSeconds} s` : '', c.watch ? `recorded by ${waiting.has(c.watch) ? '<a href="#watches" title="The watch still waits: go to the watches">a watch</a>' : '<span title="The watch has ended: it made all its recordings, or was deleted.">a watch that has ended</span>'}${c.on ? ' (' + esc(conditions[c.on] || c.on) + ')' : ''}` : '',
       c.approver ? (c.approver === c.requester ? '' : 'approved by ' + esc(c.approver)) : c.sensitive ? (c.state === 'PendingApproval' && approvalsOf(c) || 'needs approval') : '', c.finishedAt && !inProgress(c) && new Date(c.finishedAt) > new Date(c.createdAt) ? `took ${took(c)}` : '',
       c.artifacts.length ? `${plural(c.artifacts.length, 'file')}, ${fileSize(c.artifacts.reduce((n, a) => n + a.size, 0))}, kept until ${new Date(c.expiresAt).toLocaleDateString()}` : ''].filter(Boolean).join(' · ');
     // Its requester and administrators may change a capture; others see one that is shared with them.
@@ -771,7 +780,7 @@ $('captureForm').onsubmit = guard(async () => {
   const request = {cluster: $('cluster').value, namespace: $('namespace').value, workload: $('workload').value, recordings,
     durationSeconds: $('frameBlock').hidden ? 0 : Number($('duration').value || 0), reason: $('reason').value};
   const created = watching ? await call('POST', '/api/watches', {...request, when: condition(), count: Number($('count').value || 1), ...($('beforeSeconds').value > 0 && !$('beforeFields').hidden ? {beforeSeconds: Math.round($('beforeSeconds').value)} : {})}) : await call('POST', '/api/captures', request);
-  await Promise.all([loadCaptures(), loadWatches()]);
+  await loadLists();
   const waits = created.sensitive && !created.approver && created.state !== 'Queued';
   $('done').textContent = watching ? (waits ? 'The watch is awaiting approval.' : `Watching. The capture will appear under Captures ${told(condition())}.`)
     : waits ? 'Requested. It starts once an administrator approves it.' : 'Started. Follow its progress in the first row below.';
@@ -782,7 +791,7 @@ $('captureForm').onsubmit = guard(async () => {
   fresh = {id: created.id, until: Date.now() + 4000};
   captureFilter = 'all';
   for (const b of $('states').children) b.classList.toggle('on', b.dataset.filter === 'all');
-  await Promise.all([loadCaptures(), loadWatches()]);
+  await loadLists();
   location.hash = watching ? '#watches' : '#captures';
   showStep(1);
   document.querySelector(watching ? `tr[data-watch="${created.id}"]` : `.capture[data-capture="${created.id}"]`)?.scrollIntoView({block: 'nearest', behavior: 'smooth'});

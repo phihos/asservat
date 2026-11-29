@@ -144,6 +144,13 @@ cluster are connected (`agents`), and the console writes "Not watching: no
 agent of this cluster is connected" at a watch that has none. Consoles are
 told when an agent comes or goes.
 
+A listed watch also names the captures it has made so far and that are
+still there (`captures`, each with its ID and number), and the console
+shows them in the watch's row as links: a watch that only counted down
+said neither that it had fired nor where its recordings were. A capture
+leads back to the watches while its watch still waits, and says "a watch
+that has ended" once it does not.
+
 | Condition (`when.kind`) | Met when | The capture finds |
 | --- | --- | --- |
 | `crash` (the default) | A container terminates with an exit code other than zero, which includes being killed for exceeding its memory limit | What the crashed container left behind, see below |

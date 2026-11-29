@@ -418,3 +418,33 @@ func TestAWatchThatAwaitsApprovalCanBeRefused(t *testing.T) {
 		t.Fatalf("the refused watch is still there: %s", b)
 	}
 }
+
+// A watch shows what it has recorded so far: the captures it made, by
+// their numbers. A row that only counted down said neither that the watch
+// had fired nor where what it recorded was.
+func TestAWatchListsTheCapturesItMade(t *testing.T) {
+	f, cluster := approving(t, nil)
+	code, b := f.call("alice-token", "POST", "/api/watches", map[string]any{"cluster": cluster, "namespace": "payments", "workload": "Deployment/api", "recordings": []api.Recording{{Kind: api.KindPodState}}, "count": 3})
+	var watch struct{ ID string }
+	if json.Unmarshal(b, &watch) != nil || code != 201 {
+		t.Fatalf("the watch: %d %s", code, b)
+	}
+	listed := func() string {
+		_, b := f.call("alice-token", "GET", "/api/watches", nil)
+		return string(b)
+	}
+	if strings.Contains(listed(), `"captures"`) {
+		t.Fatalf("a watch that has recorded nothing lists captures: %s", listed())
+	}
+	code, b = f.call("alice-token", "POST", "/api/watches/"+watch.ID+"/record", nil)
+	var made struct {
+		ID     string
+		Number int
+	}
+	if json.Unmarshal(b, &made) != nil || code > 299 || made.ID == "" {
+		t.Fatalf("recording now: %d %s", code, b)
+	}
+	if want := fmt.Sprintf(`"captures":[{"id":%q,"number":%d}]`, made.ID, made.Number); !strings.Contains(listed(), want) {
+		t.Fatalf("the watch does not list the capture it made: %s, want %s", listed(), want)
+	}
+}
