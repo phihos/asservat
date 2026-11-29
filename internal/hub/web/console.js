@@ -2,6 +2,8 @@
 // that the page can tell the browser to run no script from its markup.
 const $ = id => document.getElementById(id);
 let me = null;
+// sessionEnded says that a request was refused for want of a session that had been there, until someone signs in again.
+let sessionEnded = false;
 const token = () => sessionStorage.getItem('token') || '';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
@@ -18,8 +20,11 @@ async function call(method, path, body) {
   // What is no JSON is not the hub's answer but that of something before it, as a gateway's page while the hub restarts.
   let data = null, foreign = false;
   try { data = text ? JSON.parse(text) : null; } catch { foreign = true; }
-  if (res.status === 401 && me) {
+  if (res.status === 401 && (me || sessionEnded)) {
     // The session has ended, as a single sign-on session does after its time: back to signing in, which says so.
+    // Requests that were under way together all end here, each with the same word.
+    if (sessionEnded) throw new Error('Your session has ended.');
+    sessionEnded = true;
     me = null;
     $('login').hidden = false; $('app').hidden = true; $('nav').hidden = $('newButton').hidden = $('signout').hidden = true;
     $('loginProblem').textContent = 'Your session has ended. Sign in again.';
@@ -45,7 +50,14 @@ const guard = (f, at = 'error') => async e => {
 async function start() {
   try { me = await call('GET', '/api/me'); } catch { me = null; }
   $('login').hidden = !!me; $('app').hidden = !me; $('signout').hidden = !me;
-  if (!me) { $('sso').hidden = !(await call('GET', '/api/login')).oidc; return; }
+  if (!me) {
+    // Without a hub, as while it restarts, the page still shows, and says so.
+    try { $('sso').hidden = !(await call('GET', '/api/login')).oidc; } catch (err) { $('loginProblem').textContent = err.message; }
+    return;
+  }
+  // Signed in: what an ended session left written is gone.
+  sessionEnded = false;
+  for (const said of document.querySelectorAll('.problem')) said.textContent = '';
   // Downloads and the event stream cannot send a header.
   if (token()) document.cookie = 'asservat_token=' + token() + '; path=/; SameSite=Strict';
   $('me').textContent = me.name + (me.admin ? ' (administrator)' : '');
