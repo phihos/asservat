@@ -680,8 +680,10 @@ async function loadCaptures() {
       c.artifacts.length ? `${plural(c.artifacts.length, 'file')}, ${fileSize(c.artifacts.reduce((n, a) => n + a.size, 0))}, kept until ${new Date(c.expiresAt).toLocaleDateString()}` : ''].filter(Boolean).join(' · ');
     // Its requester and administrators may change a capture; others see one that is shared with them.
     const mine = me.admin || c.requester === me.name;
-    const sharing = c.shared ? `Shared with everyone who may capture in ${esc(c.namespace)}.` : mine ? `Only you${me.admin && c.requester !== me.name ? ', ' + esc(c.requester) : ''} and administrators see this capture.` : '';
-    const share = !mine ? '' : `<button data-act="share" data-id="${c.id}" data-shared="${c.shared ? '' : '1'}" title="${c.shared ? 'Make it visible to you and administrators only again' : `Let everyone who may capture in ${esc(c.namespace)} look at this capture and download its files. They cannot change or delete it.`}">${c.shared ? 'Stop sharing' : 'Share with the namespace'}</button>`;
+    const sharing = c.shared ? `Shared with everyone who may capture in ${esc(c.namespace)}.` : mine && !(!inProgress(c) && !c.artifacts.length) ? `Only you${me.admin && c.requester !== me.name ? ', ' + esc(c.requester) : ''} and administrators see this capture.` : '';
+    // Nothing to share: a request that ended without a file, as a denied one, and that is not shared.
+    const empty = !inProgress(c) && !c.artifacts.length && !c.shared;
+    const share = !mine || empty ? '' : `<button data-act="share" data-id="${c.id}" data-shared="${c.shared ? '' : '1'}" title="${c.shared ? 'Make it visible to you and administrators only again' : `Let everyone who may capture in ${esc(c.namespace)} look at this capture and download its files. They cannot change or delete it.`}">${c.shared ? 'Stop sharing' : 'Share with the namespace'}</button>`;
     // Whom to ask about a request that waits: nobody is told of it but who looks here.
     const whom = c.state !== 'PendingApproval' ? '' : `<div class="whom muted">${whoApproves(c.namespace)}</div>`;
     // The whole capture in one piece, once it has more than one file and has ended.
