@@ -552,6 +552,11 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
     if (/deleted|kept/.test(later)) throw new Error('a capture with a week left says: ' + later);
     const kept = await line({expiresAt: hours(24 * 30), keptBy: 'root', keptReason: 'x'});
     if (!/kept until/.test(kept)) throw new Error('a kept capture says in its line: ' + kept);
+    // How long it took is counted from when its first recording began: not the hours it waited for approval.
+    const waited = {...base, createdAt: hours(-3), finishedAt: hours(-1), expiresAt: hours(150), tasks: [{pod: 'p', state: 'Completed', recordings: [{kind: 'logs', state: 'Completed', startedAt: new Date(new Date(hours(-1)) - 5000).toISOString()}]}]};
+    hostile = [[/^\/api\/captures(\?.*)?$/, [waited]]];
+    const took = await run(`toggled.set(${JSON.stringify(made)}, true); await loadCaptures(); const said = document.querySelector('.capture').innerText; toggled.set(${JSON.stringify(made)}, false); return said`);
+    if (!/took 5 s/.test(took)) throw new Error('a capture that waited two hours and recorded five seconds says: ' + took.replace(/\n+/g, ' | '));
     const empty = await line({expiresAt: hours(5), artifacts: []});
     if (/deleted in/.test(empty)) throw new Error('a capture without files warns of their deletion: ' + empty);
   });
@@ -660,6 +665,21 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
     if (!await run(`return document.getElementById('approvals').hidden`)) throw new Error('an empty list of approvals is shown');
   });
   await send('Fetch.disable');
+  // Who asked for a watch that was refused learns of it: its line says by whom and why, offers nothing but to
+  // remove it, and it is not counted among the watches that wait.
+  await check('desk: a refused watch says by whom and why', async () => {
+    await open(hub + '/#watches');
+    await until('the watches', `return !document.getElementById('app').hidden && !document.querySelector('[data-view=watches]').hidden`);
+    const refused = {id: 'w3', cluster: 'c', namespace: 'payments', workload: 'Deployment/api', requester: 'someone', createdAt: new Date().toISOString(), remaining: 1, sensitive: true, agents: 0,
+      recordings: [{kind: 'coredump'}], when: {kind: 'crash'}, deniedBy: 'carol', deniedReason: 'one pod is enough <b>'};
+    const row = JSON.parse(await run(`const real = window.fetch;
+      window.fetch = (url, options) => String(url).endsWith('/api/watches') ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify([refused]))}, {headers: {'Content-Type': 'application/json'}})) : real(url, options);
+      try { await loadWatches(false); } finally { window.fetch = real; }
+      const out = {said: document.querySelector('#watches tr').innerText, buttons: [...document.querySelectorAll('#watches button')].map(b => b.innerText).join(), count: document.getElementById('watchCount').innerText, bold: !!document.querySelector('#watches b')};
+      await loadWatches(false); return JSON.stringify(out)`));
+    if (!row.said.includes('denied by carol') || !row.said.includes('“one pod is enough <b>”') || row.bold) throw new Error('a refused watch says: ' + row.said);
+    if (/awaits approval|Not watching/.test(row.said) || row.buttons !== 'Remove' || row.count) throw new Error('a refused watch offers ' + row.buttons + ', counts as ' + row.count + ' and says: ' + row.said);
+  });
   // A watch is a line of the table at a desk: when it was made, its target
   // and how often it still records stand on one line each, and what is long,
   // the condition and the reason, takes the room that is left. The page

@@ -253,11 +253,11 @@ func (s *Store) Counts(ctx context.Context) (Counts, error) {
 	}]); err != nil {
 		return c, err
 	}
-	if err = s.db.QueryRow(ctx, `SELECT (SELECT count(*) FROM watches), (SELECT count(*) FROM artifacts), (SELECT coalesce(sum(coalesce(stored, size)), 0) FROM artifacts)`).Scan(&c.Watches, &c.Files, &c.Bytes); err != nil {
+	if err = s.db.QueryRow(ctx, `SELECT (SELECT count(*) FROM watches WHERE denied_by = ''), (SELECT count(*) FROM artifacts), (SELECT coalesce(sum(coalesce(stored, size)), 0) FROM artifacts)`).Scan(&c.Watches, &c.Files, &c.Bytes); err != nil {
 		return c, err
 	}
 	err = s.db.QueryRow(ctx, `SELECT count(*), coalesce(extract(epoch FROM now() - min(created_at)), 0)::bigint FROM (
- SELECT created_at FROM captures WHERE state = 'PendingApproval' UNION ALL SELECT created_at FROM watches WHERE sensitive AND approver = '') waiting`).Scan(&c.Waiting, &c.WaitingSeconds)
+ SELECT created_at FROM captures WHERE state = 'PendingApproval' UNION ALL SELECT created_at FROM watches WHERE sensitive AND approver = '' AND denied_by = '') waiting`).Scan(&c.Waiting, &c.WaitingSeconds)
 	return c, err
 }
 
@@ -606,14 +606,14 @@ func (s *Store) CreateWatch(ctx context.Context, w api.Watch, groups []string) e
 	return err
 }
 
-const watchColumns = `id::text, requester, groups, request, selector, remaining, created_at, sensitive, approver, condition, before_seconds, approvals`
+const watchColumns = `id::text, requester, groups, request, selector, remaining, created_at, sensitive, approver, condition, before_seconds, approvals, denied_by, denied_reason`
 
 // scanWatch also returns the groups of the user who created the watch.
 func scanWatch(r pgx.Row) (api.Watch, []string, error) {
 	var w api.Watch
 	var groups []string
 	var request, g, condition []byte
-	if err := r.Scan(&w.ID, &w.Requester, &g, &request, &w.Selector, &w.Remaining, &w.CreatedAt, &w.Sensitive, &w.Approver, &condition, &w.BeforeSeconds, &w.Approvals); err != nil {
+	if err := r.Scan(&w.ID, &w.Requester, &g, &request, &w.Selector, &w.Remaining, &w.CreatedAt, &w.Sensitive, &w.Approver, &condition, &w.BeforeSeconds, &w.Approvals, &w.DeniedBy, &w.DeniedReason); err != nil {
 		return w, nil, err
 	}
 	if err := json.Unmarshal(condition, &w.When); err != nil {
@@ -686,7 +686,7 @@ func (s *Store) Awaiting(ctx context.Context) ([]api.Capture, []api.Watch, error
 	if err != nil {
 		return nil, nil, err
 	}
-	watches, err := s.watches(ctx, `sensitive AND approver = '' AND $1 = ''`, "")
+	watches, err := s.watches(ctx, `sensitive AND approver = '' AND denied_by = '' AND $1 = ''`, "")
 	return captures, watches, err
 }
 
@@ -734,14 +734,15 @@ func (s *Store) RefundWatch(ctx context.Context, id, key string) error {
 // awaits it, which is approved once it has as many as needed, and reports
 // whether it did: not for a watch that is approved, or by this person.
 func (s *Store) ApproveWatch(ctx context.Context, id, approver string, needed int) (bool, error) {
-	tag, err := s.db.Exec(ctx, `UPDATE watches SET `+approved+` WHERE id = $1::uuid AND sensitive AND approver = '' AND NOT ($2 = ANY(approvals))`, id, approver, needed)
+	tag, err := s.db.Exec(ctx, `UPDATE watches SET `+approved+` WHERE id = $1::uuid AND sensitive AND approver = '' AND denied_by = '' AND NOT ($2 = ANY(approvals))`, id, approver, needed)
 	return tag.RowsAffected() == 1, err
 }
 
-// DenyWatch removes a watch that still awaits approval and says whether
-// it did: one that was approved in the same moment stays.
-func (s *Store) DenyWatch(ctx context.Context, id string) (bool, error) {
-	tag, err := s.db.Exec(ctx, `DELETE FROM watches WHERE id = $1::uuid AND sensitive AND approver = ''`, id)
+// DenyWatch refuses a watch that still awaits approval and says whether
+// it did: one that was approved in the same moment runs. The refused
+// watch stays, with who refused it and why, until it is deleted.
+func (s *Store) DenyWatch(ctx context.Context, id, by, why string) (bool, error) {
+	tag, err := s.db.Exec(ctx, `UPDATE watches SET denied_by = $2, denied_reason = $3 WHERE id = $1::uuid AND sensitive AND approver = '' AND denied_by = ''`, id, by, why)
 	return tag.RowsAffected() == 1, err
 }
 

@@ -678,7 +678,9 @@ unwanted=$(ok "$ALICE" POST /api/watches "$(target edge pcap '{"params":{"payloa
 [ "$(ok "$CAROL" GET /api/approvals | jq -r --arg id "$unwanted" '[.watches[] | select(.id == $id) | .requester + ": " + .reason] | join("")')" = "alice: for carol to refuse" ] || fail "the approver is not shown the watch"
 [ "$(status "$MALLORY" POST "/api/watches/$unwanted/deny")" = 404 ] || fail "someone without the right refused a watch"
 [ "$(status "$CAROL" POST "/api/watches/$unwanted/deny")" = 200 ] || fail "the approver's refusal of a watch"
-[ "$(ok "$ALICE" GET /api/watches | jq -r --arg id "$unwanted" '[.[] | select(.id == $id)] | length')" = 0 ] || fail "the refused watch is still there"
+[ "$(ok "$ALICE" GET /api/watches | jq -r --arg id "$unwanted" '[.[] | select(.id == $id) | .deniedBy] | join("")')" = carol ] || fail "alice is not told who refused her watch"
+[ "$(status "$ALICE" DELETE "/api/watches/$unwanted")" = 200 ] || fail "alice removing her refused watch"
+[ "$(ok "$ALICE" GET /api/watches | jq -r --arg id "$unwanted" '[.[] | select(.id == $id)] | length')" = 0 ] || fail "the removed watch is still there"
 [ "$(ok "$ROOT" GET '/api/audit?limit=20' | jq -r '[.[] | select(.action == "watch.deny") | .actor + " " + .detail.workload] | first')" = "carol Deployment/web" ] || fail "the audit log does not say who refused the watch: $(ok "$ROOT" GET '/api/audit?limit=5')"
 wanted=$(ok "$ALICE" POST /api/watches "$(target edge pcap '{"params":{"payload":"true"}}')" | jq -r .id)
 [ "$(ok "$CAROL" POST "/api/watches/$wanted/approve" | jq -r .approver)" = carol ] || fail "the approver's approval of a watch"

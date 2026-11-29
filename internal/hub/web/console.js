@@ -566,14 +566,15 @@ let waiting = new Set();
 async function loadWatches(redraw = true) {
   const list = await call('GET', '/api/watches');
   const before = [...waiting].join();
-  waiting = new Set(list.map(w => w.id));
+  // A watch that was refused waits for nothing: it is there for who asked for it to learn of it.
+  waiting = new Set(list.filter(w => !w.deniedBy).map(w => w.id));
   // A capture says whether its watch still waits: where that changed and the watches were loaded alone, the captures are written anew.
   if (redraw && before !== [...waiting].join()) guard(loadCaptures, 'capturesProblem')();
   $('watchTable').hidden = !list.length; $('noWatches').hidden = !!list.length;
-  $('watchCount').textContent = list.length || '';
+  $('watchCount').textContent = waiting.size || '';
   $('watches').innerHTML = list.map(w => `<tr class="${freshClass(w.id)}" data-watch="${w.id}"><td>${new Date(w.createdAt).toLocaleString()}<div class="muted">${esc(w.requester)}</div></td>
-    <td>${esc(w.cluster)} / ${esc(w.namespace)}<br>${esc(w.workload)}${w.agents === 0 ? `<div class="unarmed" title="The hub holds no connection to an agent of ${esc(w.cluster)}. The watch is kept and is taken up when an agent returns.">Not watching: no agent of this cluster is connected.</div>` : ''}</td><td>${esc(told(w.when))}</td><td>${describe(w)}</td><td>${w.remaining}${w.captures?.length ? `<div class="made muted">recorded ${w.captures.map(c => `<a href="#capture=${encodeURIComponent(c.id)}" title="Go to the capture">${String(c.number).padStart(4, '0')}</a>`).join(', ')}</div>` : ''}${w.sensitive ? `<div class="muted">${w.approver ? 'approved by ' + esc(w.approver) : `<span class="state PendingApproval" title="${whoApproves(w.namespace)}">awaits approval</span>${approvalsOf(w) ? '<br>' + approvalsOf(w) : ''}`}</div>` : ''}</td>
-    <td>${me.admin && w.sensitive && !w.approver && !approvedByMe(w) ? `<button data-id="${w.id}" data-act="approve">Approve</button><button data-id="${w.id}" data-act="deny" title="Refuse the watch. It is removed, and the audit log says that you refused it.">Deny</button>` : ''}${!w.sensitive || w.approver ? `<button data-id="${w.id}" data-act="record" title="Record all pods of the workload now. This counts as one of the watch's recordings.">Record now</button>` : ''}<button data-id="${w.id}">Delete</button></td></tr>`).join('');
+    <td>${esc(w.cluster)} / ${esc(w.namespace)}<br>${esc(w.workload)}${w.agents === 0 && !w.deniedBy ? `<div class="unarmed" title="The hub holds no connection to an agent of ${esc(w.cluster)}. The watch is kept and is taken up when an agent returns.">Not watching: no agent of this cluster is connected.</div>` : ''}</td><td>${esc(told(w.when))}</td><td>${describe(w)}</td><td>${w.remaining}${w.captures?.length ? `<div class="made muted">recorded ${w.captures.map(c => `<a href="#capture=${encodeURIComponent(c.id)}" title="Go to the capture">${String(c.number).padStart(4, '0')}</a>`).join(', ')}</div>` : ''}${w.sensitive ? `<div class="muted">${w.deniedBy ? `<span class="state Denied">denied by ${esc(w.deniedBy)}</span>${w.deniedReason ? `<br>“${esc(w.deniedReason)}”` : ''}` : w.approver ? 'approved by ' + esc(w.approver) : `<span class="state PendingApproval" title="${whoApproves(w.namespace)}">awaits approval</span>${approvalsOf(w) ? '<br>' + approvalsOf(w) : ''}`}</div>` : ''}</td>
+    <td>${me.admin && w.sensitive && !w.approver && !w.deniedBy && !approvedByMe(w) ? `<button data-id="${w.id}" data-act="approve">Approve</button><button data-id="${w.id}" data-act="deny" title="Refuse the watch. It will not run, and who asked for it is told that you refused it.">Deny</button>` : ''}${!w.sensitive || w.approver ? `<button data-id="${w.id}" data-act="record" title="Record all pods of the workload now. This counts as one of the watch's recordings.">Record now</button>` : ''}<button data-id="${w.id}"${w.deniedBy ? ' title="Remove the refused watch from the list."' : ''}>${w.deniedBy ? 'Remove' : 'Delete'}</button></td></tr>`).join('');
 }
 
 // How a recording gets on, as a mark before its name.
@@ -584,8 +585,10 @@ const whatIs = name => name === 'capture.pcap' ? 'packet capture, for Wireshark'
   : name.endsWith('.analysis.json') ? 'description of the core dump: stacks and variables' : name.endsWith('.files.tar') ? 'program files for a debugger: unpack into a directory, then gdb -iex "set sysroot <directory>" <directory>/<program> <core>'
   : name.startsWith('core.') ? 'core dump, for gdb or Delve' : name.endsWith('.pprof') ? 'profile, for pprof' : name.endsWith('.hprof') ? 'Java heap dump' : name.endsWith('.jfr') ? 'Java flight recording; all of it opens in JDK Mission Control' : name.endsWith('threaddump.txt') ? 'stacks of all threads' : name.endsWith('histogram.txt') ? 'object counts and sizes by class' : name.endsWith('.nettrace') ? '.NET trace'
   : name.endsWith('.gcdump') ? '.NET heap summary' : name.endsWith('.dmp') ? '.NET memory dump' : name === 'trace.out' ? 'Go execution trace' : name === 'goroutines.txt' ? 'stacks of all goroutines' : name === 'threads.txt' ? 'stacks of all threads' : '';
-// How long a capture took.
-const took = c => { const s = Math.round((new Date(c.finishedAt) - new Date(c.createdAt)) / 1000); return s < 1 ? 'under a second' : s < 90 ? `${s} s` : `${Math.round(s / 60)} min`; };
+// How long a capture took: from when its first recording began, where one did. The time
+// it waited for approval or for an agent is not what recording it took.
+const began = c => (c.tasks || []).flatMap(t => t.recordings || []).map(r => r.startedAt).filter(Boolean).sort()[0] || c.createdAt;
+const took = c => { const s = Math.round((new Date(c.finishedAt) - new Date(began(c))) / 1000); return s < 1 ? 'under a second' : s < 90 ? `${s} s` : `${Math.round(s / 60)} min`; };
 const marks = {Waiting: ['○', 'waits'], Running: ['●', 'runs'], Completed: ['✓', 'done'], Failed: ['✗', 'failed']};
 function progressOf(c) {
   if (c.state !== 'Running') return '';
@@ -735,7 +738,7 @@ async function loadCaptures() {
       return `<div class="podbox folds${shown ? ' open' : ''}"><button class="pod" data-pod="${esc(key)}" aria-expanded="${shown}">${head}<span class="went">${went}</span><span class="muted">${mine.length ? `${plural(mine.length, 'file')}, ${fileSize(mine.reduce((n, a) => n + a.size, 0))}` : 'no files'}</span></button><div class="podbody">${body}</div></div>`;
     }).join('') || '<div class="muted">No pods were recorded.</div>';
     const facts = [c.reason && `“${esc(c.reason)}”`, c.durationSeconds ? `time frame ${c.durationSeconds} s` : '', c.watch ? `recorded by ${waiting.has(c.watch) ? '<a href="#watches" title="The watch still waits: go to the watches">a watch</a>' : '<span title="The watch has ended: it made all its recordings, or was deleted.">a watch that has ended</span>'}${c.on ? ' (' + esc(conditions[c.on] || c.on) + ')' : ''}` : '',
-      c.approver ? (c.state === 'Denied' ? 'denied by ' + esc(c.approver) : c.approver === c.requester ? '' : 'approved by ' + esc(c.approver)) : c.sensitive ? (c.state === 'PendingApproval' && approvalsOf(c) || 'needs approval') : '', c.finishedAt && !inProgress(c) && c.state !== 'Denied' && new Date(c.finishedAt) > new Date(c.createdAt) ? `took ${took(c)}` : '',
+      c.approver ? (c.state === 'Denied' ? 'denied by ' + esc(c.approver) : c.approver === c.requester ? '' : 'approved by ' + esc(c.approver)) : c.sensitive ? (c.state === 'PendingApproval' && approvalsOf(c) || 'needs approval') : '', c.finishedAt && !inProgress(c) && c.state !== 'Denied' && new Date(c.finishedAt) > new Date(began(c)) ? `took ${took(c)}` : '',
       c.artifacts.length ? `${plural(c.artifacts.length, 'file')}, ${fileSize(c.artifacts.reduce((n, a) => n + a.size, 0))}, kept until ${new Date(c.expiresAt).toLocaleDateString()}${c.keptBy ? ` by ${esc(c.keptBy)}: “${esc(c.keptReason)}”` : ''}` : ''].filter(Boolean).join(' · ');
     // Its requester and administrators may change a capture; others see one that is shared with them.
     const mine = me.admin || c.requester === me.name;

@@ -652,6 +652,11 @@ type Watch struct {
 	Approver  string `json:"approver,omitempty"`
 	// Approvals names who has approved so far, as a capture's.
 	Approvals []string `json:"approvals,omitempty"`
+	// DeniedBy is who refused the watch, and DeniedReason why, if they
+	// said. A refused watch watches nothing; it stays for its requester
+	// to learn of the refusal, until it is deleted.
+	DeniedBy     string `json:"deniedBy,omitempty"`
+	DeniedReason string `json:"deniedReason,omitempty"`
 	// Selector is the label selector of the workload's pods; empty for Pod/name.
 	Selector  string    `json:"selector,omitempty"`
 	Remaining int       `json:"remaining"`

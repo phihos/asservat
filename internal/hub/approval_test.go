@@ -369,11 +369,6 @@ func TestApprovingIsARightOfItsOwn(t *testing.T) {
 	}
 }
 
-// Who may approve a watch may refuse it too: it was only an administrator
-// who could, by deleting it, and a watch that an approver did not want
-// waited for ever. A refused watch is gone, and the audit log says who
-// refused it and what it was. One that has started is not refused any
-// more, and nobody refuses who may not approve.
 // Where a request needs several approvals, who has given theirs still sees
 // it wait, with the names so far, until it is decided: it is how they know
 // whom else to ask.
@@ -417,6 +412,12 @@ func TestWhoApprovedSeesTheRequestWaitForTheOthers(t *testing.T) {
 	}
 }
 
+// Who may approve a watch may refuse it too: it was only an administrator
+// who could, by deleting it, and a watch that an approver did not want
+// waited for ever. A refused watch stays for who asked for it, with who
+// refused it and why, and the audit log says who refused it and what it
+// was. One that has started is not refused any more, and nobody refuses
+// who may not approve.
 func TestAWatchThatAwaitsApprovalCanBeRefused(t *testing.T) {
 	f, cluster := approving(t, nil)
 	sensitive := api.CaptureRequest{Cluster: cluster, Namespace: "payments", Workload: "Deployment/api", Reason: "when it crashes", Recordings: []api.Recording{{Kind: api.KindCoredump}}}
@@ -442,8 +443,24 @@ func TestAWatchThatAwaitsApprovalCanBeRefused(t *testing.T) {
 	if code, b := f.call("carol-token", "POST", "/api/watches/"+watch+"/deny", map[string]string{"reason": "not on production"}); code != 200 {
 		t.Fatalf("carol's refusal: %d %s", code, b)
 	}
+	// Who asked learns of it: the watch stays in their list, refused, with by whom and why, until they remove it.
+	if _, b := f.call("alice-token", "GET", "/api/watches", nil); !strings.Contains(string(b), watch) || !strings.Contains(string(b), `"deniedBy":"carol"`) || !strings.Contains(string(b), `"deniedReason":"not on production"`) {
+		t.Fatalf("alice is not told that her watch was refused, by whom and why: %s", b)
+	}
+	// It awaits nothing any more, and is not to approve or to refuse again.
+	if _, b := f.call("carol-token", "GET", "/api/approvals", nil); strings.Contains(string(b), watch) {
+		t.Fatalf("a refused watch still awaits carol's word: %s", b)
+	}
+	for _, act := range []string{"approve", "deny"} {
+		if code, _ := f.call("carol-token", "POST", "/api/watches/"+watch+"/"+act, nil); code != 409 {
+			t.Fatalf("%s of a refused watch: %d", act, code)
+		}
+	}
+	if code, _ := f.call("alice-token", "DELETE", "/api/watches/"+watch, nil); code/100 != 2 {
+		t.Fatal("alice removing her refused watch:", code)
+	}
 	if _, b := f.call("alice-token", "GET", "/api/watches", nil); strings.Contains(string(b), watch) {
-		t.Fatalf("the refused watch is still there: %s", b)
+		t.Fatalf("the removed watch is still there: %s", b)
 	}
 	_, b := f.call("root-token", "GET", "/api/audit?limit=20", nil)
 	if !strings.Contains(string(b), `"watch.deny"`) || !strings.Contains(string(b), "Deployment/api") || !strings.Contains(string(b), "not on production") {
@@ -470,8 +487,8 @@ func TestAWatchThatAwaitsApprovalCanBeRefused(t *testing.T) {
 	if code, b := f.call("root-token", "POST", "/api/watches/"+half+"/deny", nil); code != 200 {
 		t.Fatalf("a refusal after one of two approvals: %d %s", code, b)
 	}
-	if _, b := f.call("alice-token", "GET", "/api/watches", nil); strings.Contains(string(b), half) {
-		t.Fatalf("the refused watch is still there: %s", b)
+	if _, b := f.call("alice-token", "GET", "/api/watches", nil); !strings.Contains(string(b), `"deniedBy":"root"`) {
+		t.Fatalf("the watch that was refused after an approval does not say so: %s", b)
 	}
 }
 
