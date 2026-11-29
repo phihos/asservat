@@ -45,6 +45,12 @@
             "number"
           ]
         },
+        "maxKeep": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
         "allowSelfApproval": {
           "type": "boolean"
         },

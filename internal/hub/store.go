@@ -139,14 +139,14 @@ func (s *Store) CreateCapture(ctx context.Context, c api.Capture) error {
 	return tx.Commit(ctx)
 }
 
-const captureColumns = `c.id::text, c.number, c.requester, c.request, c.sensitive, c.state, c.message, c.approver, c.created_at, c.finished_at, c.expires_at, c.stopped_at, c.shared, c.approvals,
+const captureColumns = `c.id::text, c.number, c.requester, c.request, c.sensitive, c.state, c.message, c.approver, c.created_at, c.finished_at, c.expires_at, c.stopped_at, c.shared, c.approvals, c.kept_by, c.kept_reason,
  coalesce((SELECT json_agg(json_build_object('pod', pod, 'node', node, 'state', state, 'message', message, 'recordings', recordings) ORDER BY pod) FROM tasks WHERE capture_id = c.id), '[]'),
  coalesce((SELECT json_agg(json_build_object('name', name, 'size', size, 'sha256', sha256, 'stored', CASE WHEN packed THEN stored ELSE 0 END) ORDER BY name) FROM artifacts WHERE capture_id = c.id), '[]')`
 
 func scanCapture(r pgx.CollectableRow) (api.Capture, error) {
 	var c api.Capture
 	var request, tasks, artifacts []byte
-	if err := r.Scan(&c.ID, &c.Number, &c.Requester, &request, &c.Sensitive, &c.State, &c.Message, &c.Approver, &c.CreatedAt, &c.FinishedAt, &c.ExpiresAt, &c.StoppedAt, &c.Shared, &c.Approvals, &tasks, &artifacts); err != nil {
+	if err := r.Scan(&c.ID, &c.Number, &c.Requester, &request, &c.Sensitive, &c.State, &c.Message, &c.Approver, &c.CreatedAt, &c.FinishedAt, &c.ExpiresAt, &c.StoppedAt, &c.Shared, &c.Approvals, &c.KeptBy, &c.KeptReason, &tasks, &artifacts); err != nil {
 		return c, err
 	}
 	if err := json.Unmarshal(request, &c.CaptureRequest); err != nil {
@@ -271,6 +271,22 @@ func (s *Store) SharedPlaces(ctx context.Context, requester string) ([]Place, er
 func (s *Store) Share(ctx context.Context, id string, shared bool) error {
 	_, err := s.db.Exec(ctx, `UPDATE captures SET shared = $2 WHERE id = $1::uuid`, id, shared)
 	return err
+}
+
+// Keep keeps a capture that has ended until the given time, for the one
+// who keeps it and their reason, and remembers when it would have expired.
+// It says whether there was such a capture.
+func (s *Store) Keep(ctx context.Context, id string, until time.Time, by, reason string) (bool, error) {
+	tag, err := s.db.Exec(ctx, `UPDATE captures SET kept_from = coalesce(kept_from, expires_at), expires_at = $2, kept_by = $3, kept_reason = $4
+ WHERE id = $1::uuid AND state NOT IN ('PendingApproval','Queued','Running')`, id, until, by, reason)
+	return tag.RowsAffected() == 1, err
+}
+
+// Release gives a kept capture back to the retention, with the time it had
+// before it was kept, and says whether it was kept.
+func (s *Store) Release(ctx context.Context, id string) (bool, error) {
+	tag, err := s.db.Exec(ctx, `UPDATE captures SET expires_at = kept_from, kept_from = NULL, kept_by = '', kept_reason = '' WHERE id = $1::uuid AND kept_from IS NOT NULL`, id)
+	return tag.RowsAffected() == 1, err
 }
 
 // names is a list of names as the database takes it: never NULL.

@@ -96,7 +96,16 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
    message then tells how many pods and how many recordings failed, and the
    console shows it in the list.
 6. The requester or an administrator downloads the files. When the retention
-   ends the hub deletes the capture and its files.
+   ends the hub deletes the capture and its files. An investigation can
+   outlast it: an administrator keeps one capture longer
+   (`POST /api/captures/{id}/keep` with `days` and a `reason`), for up to
+   `hub.maxKeep` from that day (90 days unless set; 0 turns it off). The
+   limit is the installation's, since what is kept takes room in the
+   evidence store and is sensitive data held for longer. The capture says
+   who keeps it, until when and why, and the audit log records it. With
+   `days: 0` it is the retention's again, which deletes it at once if its
+   time has passed. Without this, the way to keep evidence was to download
+   it, which takes it out of Asservat's control.
 
 While a capture runs, the agent reports how each recording of each pod gets
 on (waiting, running, completed, failed), and the hub says how much of the
@@ -1162,15 +1171,7 @@ files asks first.
 What use of Asservat shows to be missing goes here, in rough order of
 value.
 
-- Keeping one capture beyond the retention. Every capture expires with the
-  installation's retention (`hub.retention`, seven days by default), and an
-  investigation can outlast it: the only core dump of a rare crash is
-  deleted then unless someone has downloaded it, which takes it out of
-  Asservat's control. Found on 2026-11-29 by using the product; not built,
-  because the retention is also what bounds how long sensitive data is
-  held. Who may keep a capture longer, for how long at most, and whether
-  that needs a second person is the maintainer's to decide; whatever is
-  decided belongs in the audit log.
+No known gaps are listed at present.
 
 ## Decided against (maintainer, 2026-11-25)
 

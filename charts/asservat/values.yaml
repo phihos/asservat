@@ -40,6 +40,12 @@ hub:
   adminGroups: [asservat-admins]
   # How long evidence is kept (Go duration).
   retention: 168h
+  # The longest that an administrator can keep one capture beyond the
+  # retention, with a reason, from the day it is kept: an investigation can
+  # outlast a week. What is kept takes room in the evidence store and is
+  # sensitive data held for longer, so the limit is yours to set. 0: nothing
+  # is kept beyond the retention.
+  maxKeep: 2160h
   # Let an administrator approve their own sensitive capture. Enable it only
   # for installations with a single administrator.
   allowSelfApproval: false
