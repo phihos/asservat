@@ -100,7 +100,7 @@ jobs:
           # The level is BuildKit's highest; the base image's layers are
           # compressed again (force-compression) to be zstd as well.
           docker buildx create --use >/dev/null
-          publish() { docker buildx build "$@" --label "$label" --provenance=false --output type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=19,force-compression=true .; }
+          publish() { docker buildx build "$@" --build-arg VERSION=${{ github.sha }} --label "$label" --provenance=false --output type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=19,force-compression=true .; }
           publish --target agent -t "$image:${{ github.sha }}-agent-${{ matrix.arch }}"
           publish -t "$image:${{ github.sha }}-${{ matrix.arch }}"
   manifest:

@@ -115,8 +115,14 @@ window.onhashchange = () => { route(); if (sought && me) guard(loadCaptures, 'ca
 
 async function loadClusters() {
   const clusters = await call('GET', '/api/clusters');
-  $('clusterList').innerHTML = clusters.map(c => `<tr><td>${esc(c.name)}</td><td>${c.nodes.length ? c.nodes.map(esc).join(', ') : '<span class="muted">None. No agent of this cluster is connected.</span>'}</td></tr>`).join('')
+  // What an agent runs is said where it is not what the hub runs: the hub's
+  // cluster is upgraded first and the others after it, and here it shows
+  // which are done. Versions are commits, shown by their first seven characters.
+  const short = v => (v || '').slice(0, 7);
+  const runs = (c, node) => { const v = c.versions?.[node]; return !me?.version || v === me.version ? '' : ` <span class="behind" title="${v ? `This agent runs ${esc(v)}, the hub ${esc(me.version)}. Upgrade this cluster's agents with the chart of the hub's version.` : 'This agent does not say what it runs: it is older than the hub.'}">${v ? 'runs ' + esc(short(v)) : 'older than the hub'}</span>`; };
+  $('clusterList').innerHTML = clusters.map(c => `<tr><td>${esc(c.name)}</td><td>${c.nodes.length ? c.nodes.map(n => esc(n) + runs(c, n)).join(', ') : '<span class="muted">None. No agent of this cluster is connected.</span>'}</td></tr>`).join('')
     || '<tr><td colspan="2" class="muted">No clusters yet.</td></tr>';
+  $('hubRuns').textContent = me?.version ? `The hub runs ${short(me.version)}.` : '';
   const selected = $('cluster').value;
   $('cluster').innerHTML = choice(clusters.map(c => c.name), 'a cluster');
   if (selected) $('cluster').value = selected;

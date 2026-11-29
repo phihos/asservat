@@ -108,7 +108,7 @@ func runHub(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("master-key-file: %w", err)
 	}
-	c := hub.Config{MasterKey: key, AdminGroups: strings.Split(*adminGroups, ","), Retention: *retention, AllowSelfApproval: *selfApproval, RequireReason: *requireReason, Approvals: *approvals, WorkDir: *workDir, Sharkd: *sharkd, GoTrace: *goTrace, DebuginfodURLs: debuginfodServers(*debuginfod)}
+	c := hub.Config{Version: version, MasterKey: key, AdminGroups: strings.Split(*adminGroups, ","), Retention: *retention, AllowSelfApproval: *selfApproval, RequireReason: *requireReason, Approvals: *approvals, WorkDir: *workDir, Sharkd: *sharkd, GoTrace: *goTrace, DebuginfodURLs: debuginfodServers(*debuginfod)}
 	switch {
 	case *dataDir != "":
 		if err := os.MkdirAll(*dataDir, 0o700); err != nil {
@@ -257,6 +257,11 @@ func runHub(ctx context.Context, args []string) error {
 	return nil
 }
 
+// version is the commit this binary was built from, set when it is built
+// (-ldflags "-X main.version=..."): the hub shows its own next to what each
+// agent says it runs, so that a cluster that was not upgraded yet is seen.
+var version string
+
 // drainTime is how long a hub that is told to stop waits for the files of
 // the captures it ends. Kubernetes gives a container 30 seconds before it
 // kills it (terminationGracePeriodSeconds), and the hub is to be gone
@@ -303,7 +308,7 @@ func runAgent(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	a := &agent.Agent{HubURL: strings.TrimRight(*hubURL, "/"), Token: token, Node: *node, Kube: kube, HTTP: &http.Client{Transport: transport}, Scratch: *scratch, Proc: "/proc"}
+	a := &agent.Agent{Version: version, HubURL: strings.TrimRight(*hubURL, "/"), Token: token, Node: *node, Kube: kube, HTTP: &http.Client{Transport: transport}, Scratch: *scratch, Proc: "/proc"}
 	// A pod's host name is its name, as the agent's pod has its own network.
 	a.Pod, _ = os.Hostname()
 	a.DebuginfodURLs = debuginfodServers(*debuginfod)

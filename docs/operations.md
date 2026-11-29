@@ -111,6 +111,11 @@ Upgrade the hub's cluster first, then the others. Use the chart that belongs
 to the image you install: the chart passes flags to the binary, and an older
 binary rejects flags it does not know.
 
+Which clusters are done shows on the console's **Clusters** page: an agent
+that does not run what the hub runs is marked there with the version it
+runs, or as "older than the hub" if it is from before agents said theirs.
+The versions are the commits the images were built from.
+
 ```sh
 helm upgrade <release> charts/asservat -n <namespace> -f values.yaml
 ```

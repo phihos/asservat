@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -31,18 +32,22 @@ type agents struct {
 	mu      sync.Mutex
 	streams map[string]map[string]chan api.Command // cluster -> node -> stream
 	replies map[string]chan api.Reply              // cluster + query ID -> waiting caller
+	// runs is what each connected agent says it runs: cluster -> node ->
+	// version, empty for an agent that does not say.
+	runs map[string]map[string]string
 }
 
 func newAgents() *agents {
-	return &agents{streams: map[string]map[string]chan api.Command{}, replies: map[string]chan api.Reply{}}
+	return &agents{streams: map[string]map[string]chan api.Command{}, replies: map[string]chan api.Reply{}, runs: map[string]map[string]string{}}
 }
 
-func (a *agents) connect(cluster, node string) chan api.Command {
+func (a *agents) connect(cluster, node, version string) chan api.Command {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.streams[cluster] == nil {
-		a.streams[cluster] = map[string]chan api.Command{}
+		a.streams[cluster], a.runs[cluster] = map[string]chan api.Command{}, map[string]string{}
 	}
+	a.runs[cluster][node] = version
 	if old := a.streams[cluster][node]; old != nil {
 		close(old) // a reconnect replaces the node's previous stream
 	}
@@ -56,7 +61,15 @@ func (a *agents) disconnect(cluster, node string, ch chan api.Command) {
 	defer a.mu.Unlock()
 	if a.streams[cluster][node] == ch {
 		delete(a.streams[cluster], node)
+		delete(a.runs[cluster], node)
 	}
+}
+
+// versions returns what the cluster's connected agents say they run, by node.
+func (a *agents) versions(cluster string) map[string]string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return maps.Clone(a.runs[cluster])
 }
 
 func (a *agents) nodes(cluster string) []string {
@@ -150,7 +163,7 @@ func (h *Hub) agentStream(w http.ResponseWriter, r *http.Request, cluster string
 	}
 	// Register first, so that a task dispatched from now on is not missed;
 	// one that is also in the sync is started once by the agent.
-	ch := h.agents.connect(cluster, node)
+	ch := h.agents.connect(cluster, node, r.URL.Query().Get("version"))
 	// The consoles are told when an agent comes and when it goes: a watch
 	// of its cluster says there whether anything watches.
 	h.hint("agents")
