@@ -87,6 +87,10 @@ ALTER TABLE captures ADD COLUMN IF NOT EXISTS approvals text[] NOT NULL DEFAULT 
 -- well. A denied capture's approver is who refused it, and approved it not.
 UPDATE watches SET approvals = string_to_array(approver, ', ') WHERE approver <> '' AND approvals = '{}';
 UPDATE captures SET approvals = string_to_array(approver, ', ') WHERE approver <> '' AND approvals = '{}' AND state <> 'Denied';
+-- A watch that was refused stays, for who asked for it to learn by whom and
+-- why, until it is removed. It awaits nothing and watches nothing.
+ALTER TABLE watches ADD COLUMN IF NOT EXISTS denied_by text NOT NULL DEFAULT '';
+ALTER TABLE watches ADD COLUMN IF NOT EXISTS denied_reason text NOT NULL DEFAULT '';
 -- What the watch waits for; a watch from before conditions waits for a crash.
 ALTER TABLE watches ADD COLUMN IF NOT EXISTS condition jsonb NOT NULL DEFAULT '{"kind":"crash"}';
 -- How far the watch's running recordings reach back; 0: its time frame.

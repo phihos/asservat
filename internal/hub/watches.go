@@ -185,7 +185,7 @@ func (h *Hub) DenyWatch(ctx context.Context, u User, id, why string) error {
 		return err
 	}
 	// Only while it awaits approval: one that is approved in this moment stays.
-	gone, err := h.Store.DenyWatch(ctx, id)
+	gone, err := h.Store.DenyWatch(ctx, id, u.Name, why)
 	if err != nil {
 		return err
 	}
