@@ -99,9 +99,12 @@ type AuditEntry struct {
 // AuditLog returns up to limit entries older than before, newest first.
 // Of the entries of the moment before itself it returns those with an ID
 // below beforeID, so that a page begins where the last one ended.
-func (s *Store) AuditLog(ctx context.Context, before time.Time, beforeID int64, limit int) ([]AuditEntry, error) {
+//
+// capture and actor narrow it, each where it is not empty: to what was done
+// with one capture, to what one person did.
+func (s *Store) AuditLog(ctx context.Context, before time.Time, beforeID int64, limit int, capture, actor string) ([]AuditEntry, error) {
 	rows, err := s.db.Query(ctx, `SELECT a.id, a.at, a.actor, a.action, a.capture_id::text, c.number, a.detail FROM audit a LEFT JOIN captures c ON c.id = a.capture_id
- WHERE (a.at, a.id) < ($1, $2) ORDER BY a.at DESC, a.id DESC LIMIT $3`, before, beforeID, limit)
+ WHERE (a.at, a.id) < ($1, $2) AND ($4 = '' OR a.capture_id = NULLIF($4, '')::uuid) AND ($5 = '' OR a.actor = $5) ORDER BY a.at DESC, a.id DESC LIMIT $3`, before, beforeID, limit, capture, actor)
 	if err != nil {
 		return nil, err
 	}

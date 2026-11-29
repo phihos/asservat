@@ -132,7 +132,7 @@
   .notice { border: 1px solid var(--custody); padding: 6px 10px; margin: 8px 0 0; background: var(--surface); }
   /* A file, under the recording that made it: its name in full, what it is, its size, and the ways to it. */
   .file { display: grid; grid-template-columns: minmax(12em, 27em) minmax(0, 1fr) 5.5em 3em 5em; gap: 14px; align-items: baseline; padding: 3px 0 3px 22px; border-top: 1px solid var(--soft); font-size: 12px; }
-  .file .name { font: 13px var(--mono); overflow-wrap: anywhere; } .file .name a { color: inherit; text-decoration: none; } .file .name a:hover { text-decoration: underline; } .file .is { color: var(--quiet); } .file .size { font-family: var(--mono); color: var(--quiet); text-align: right; }
+  .file .name { font: 13px var(--mono); overflow-wrap: anywhere; } .file .name a { color: inherit; text-decoration: none; } .file .name a:hover { text-decoration: underline; } #auditTable a.who { color: inherit; text-decoration: none; } #auditTable a.who:hover { text-decoration: underline; } .file .is { color: var(--quiet); } .file .size { font-family: var(--mono); color: var(--quiet); text-align: right; }
   .file.nothing .name, .file.nothing .size { color: var(--quiet); } .file a.open { font-weight: 600; }
   /* On a phone the name has a line to itself, so that it is not broken in the middle of a word; size and links follow below. */
   @media (max-width: 760px) { .file { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 2px; } .file .name { grid-column: 1 / -1; } .file .size { text-align: left; } .file .is { display: none; } }
@@ -407,6 +407,7 @@
   <h2>Audit log</h2>
   <p class="muted lead">Everything people did with evidence: requests, approvals, downloads and files opened in a viewer. Only administrators see this page.</p>
   <p class="problem" id="auditProblem"></p>
+  <p class="muted" id="auditOf" hidden></p>
   <p class="following"><span id="auditState" class="muted"></span><button type="button" id="auditLive" aria-pressed="false">Pause</button></p>
   <table id="auditTable"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Capture</th><th>Details</th></tr></thead><tbody id="auditRows"></tbody></table>
   <p id="auditOlderLine" hidden><button type="button" id="auditOlder">Show older entries</button></p>
