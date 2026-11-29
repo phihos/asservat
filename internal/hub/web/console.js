@@ -617,18 +617,34 @@ const inProgress = c => ['PendingApproval', 'Queued', 'Running'].includes(c.stat
 // Where a request needs several approvals: how far it is, and whether this user has given theirs.
 // keeping asks an administrator for how long to keep a capture and why:
 // what to send, or null where it was called off.
-function keeping() {
-  const days = prompt(`Keep it for how many days from today? At the most ${me.maxKeepDays}.`, String(Math.min(30, me.maxKeepDays)));
-  if (days === null) return null;
-  const reason = prompt('Why is it kept? The audit log records this, and everyone who sees the capture reads it.', '');
-  return reason === null ? null : {days: Number(days), reason: reason.trim()};
+async function keeping() {
+  const said = await ask({title: 'Keep this capture longer', text: `Beyond the retention, for at most ${me.maxKeepDays} days from today. The audit log records it, and everyone who sees the capture reads why.`, ok: 'Keep it',
+    fields: [{name: 'days', label: 'Days from today', type: 'number', min: 1, max: me.maxKeepDays, value: Math.min(30, me.maxKeepDays), required: true},
+      {name: 'reason', label: 'Why it is kept', required: true, placeholder: 'What is it still needed for?'}]});
+  return said && {days: Number(said.days), reason: said.reason.trim()};
 }
 // denial asks who denies a request for the reason, which the requester reads
 // and the audit log keeps: an object to send, with or without one, or null
 // where the denial was called off.
-function denial() {
-  const why = prompt('Why do you deny it? The requester reads this, and the audit log keeps it. You can leave it empty.', '');
-  return why === null ? null : {reason: why.trim()};
+async function denial() {
+  const said = await ask({title: 'Deny this request', text: 'It will not start. The requester reads your reason, and the audit log keeps it.', ok: 'Deny',
+    fields: [{name: 'reason', label: 'Reason (optional)', placeholder: 'What should the requester know?'}]});
+  return said && {reason: said.reason.trim()};
+}
+// ask puts a question in the console's own dialog: a title, what it means,
+// the fields it needs filled, and the word for going on. It answers with
+// the fields' values, or null where the question was called off (Cancel,
+// Escape). Fields that are required or out of their range keep it open.
+function ask({title, text = '', fields = [], ok = 'OK'}) {
+  const dialog = $('ask');
+  dialog.querySelector('h2').textContent = title;
+  dialog.querySelector('p').textContent = text;
+  dialog.querySelector('button[value=ok]').textContent = ok;
+  dialog.querySelector('.fields').innerHTML = fields.map(f => `<label>${esc(f.label)}<input name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" placeholder="${esc(f.placeholder || '')}"${f.min != null ? ` min="${f.min}"` : ''}${f.max != null ? ` max="${f.max}"` : ''}${f.required ? ' required' : ''} autocomplete="off"></label>`).join('');
+  dialog.returnValue = 'cancel';
+  dialog.showModal();
+  (dialog.querySelector('.fields input') || dialog.querySelector('button[value=ok]')).focus();
+  return new Promise(answer => dialog.addEventListener('close', () => answer(dialog.returnValue === 'ok' ? Object.fromEntries(new FormData(dialog.querySelector('form'))) : null), {once: true}));
 }
 // Who may approve a request for a namespace, as far as the hub knows it by name, and that they have to be asked.
 const whoApproves = namespace => `${me.approverGroups?.length ? `Members of ${esc(list(me.approverGroups))}` : 'Administrators'} may approve this, and anyone whom the cluster lets approve in ${esc(namespace)}. Asservat tells nobody that it waits: ask one of them.`;
@@ -959,7 +975,7 @@ function summarize() {
 }
 $('watches').onclick = guard(async e => {
   if (!e.target.dataset.id) return;
-  const why = e.target.dataset.act === 'deny' ? denial() : undefined;
+  const why = e.target.dataset.act === 'deny' ? await denial() : undefined;
   if (why === null) return;
   if (['approve', 'deny'].includes(e.target.dataset.act)) await call('POST', `/api/watches/${e.target.dataset.id}/${e.target.dataset.act}`, why);
   else if (e.target.dataset.act === 'record') await call('POST', `/api/watches/${e.target.dataset.id}/record`);
@@ -985,7 +1001,7 @@ $('states').onclick = guard(async e => {
 $('approvals').onclick = guard(async e => {
   const {path, id, act} = e.target.dataset;
   if (!act) return;
-  const why = act === 'deny' ? denial() : undefined;
+  const why = act === 'deny' ? await denial() : undefined;
   if (why === null) return;
   await call('POST', `/api/${path}/${id}/${act}`, why);
   await loadCaptures();
@@ -1010,14 +1026,14 @@ $('captures').onclick = guard(async e => {
     return;
   }
   const running = card.querySelector('.state.Running');
-  if (act === 'delete' && running && !confirm('Abandon this capture and delete what it has recorded? "Stop and keep" ends it and keeps the files.')) return;
+  if (act === 'delete' && running && !await ask({title: 'Abandon this capture?', text: 'What it has recorded is deleted. "Stop and keep" ends it and keeps the files.', ok: 'Abandon and delete'})) return;
   // Files that are deleted are gone for everyone.
   const number = card.querySelector('.number'), files = card.querySelectorAll('.file').length;
-  if (act === 'delete' && !running && files && !confirm(`Delete capture ${number.textContent} and its ${files === 1 ? 'file' : files + ' files'}? This cannot be undone.`)) return;
-  const why = act === 'deny' ? denial() : undefined;
+  if (act === 'delete' && !running && files && !await ask({title: `Delete capture ${number.textContent}?`, text: `Its ${files === 1 ? 'file is' : files + ' files are'} deleted for everyone. This cannot be undone.`, ok: 'Delete'})) return;
+  const why = act === 'deny' ? await denial() : undefined;
   if (why === null) return;
   if (act === 'keep' || act === 'release') {
-    const kept = act === 'keep' ? keeping() : confirm('Stop keeping this capture? It is the retention\'s again: if its time has passed, it is deleted at once.') ? {days: 0} : null;
+    const kept = act === 'keep' ? await keeping() : await ask({title: 'Stop keeping this capture?', text: 'It is the retention\'s again: if its time has passed, it is deleted at once.', ok: 'Stop keeping it'}) ? {days: 0} : null;
     if (kept) await call('POST', `/api/captures/${id}/keep`, kept);
     return kept ? loadCaptures() : undefined;
   }

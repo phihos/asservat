@@ -147,6 +147,11 @@
   .rec .given { font: 12px var(--mono); color: var(--quiet); overflow-wrap: anywhere; } .rec .said { font-size: 12px; color: var(--quiet); } .rec-Failed .said { color: var(--bad); }
   .facts { font-size: 12px; padding-top: 8px; }
   .whom { padding-top: 6px; }
+  /* The console's own question, in place of the browser's bare boxes. */
+  #ask { width: min(520px, calc(100vw - 32px)); padding: 0; border: 2px solid var(--ink); background: var(--surface); color: var(--ink); }
+  #ask::backdrop { background: #14181A99; }
+  #ask form { display: grid; gap: 12px; padding: 16px; } #ask h2 { margin: 0; } #ask p { margin: 0; } #ask p:empty, #ask .fields:empty { display: none; }
+  #ask .fields { grid-template-columns: 1fr; } #ask .fields input { width: 100%; } #ask .toolbar { justify-content: flex-end; }
   .sharing { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding-top: 6px; } .sharing button { min-height: 28px; padding: 2px 10px; }
   .progress { margin: 4px 0; max-width: 220px; } .track { height: 6px; background: var(--line); overflow: hidden; }
   .track .bar { width: 0; transition: width 1s linear; }
@@ -194,6 +199,10 @@
   <p class="problem" id="loginProblem"></p>
   <p class="muted" id="signedOut" hidden>You are signed out of Asservat. Your single sign-on session goes on: on a shared computer, sign out there as well.</p>
 </section>
+
+<!-- What the console asks before it acts: a question, what it needs to know, and the way out. -->
+<dialog id="ask"><form method="dialog"><h2></h2><p class="muted"></p><div class="fields"></div>
+  <div class="toolbar"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary"></button></div></form></dialog>
 
 <section id="app" hidden>
  <section data-view="new" hidden>
