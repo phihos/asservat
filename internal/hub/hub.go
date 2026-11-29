@@ -1228,7 +1228,8 @@ func (h *Hub) auditLog(w http.ResponseWriter, r *http.Request, _ User) error {
 func (h *Hub) notify(id string) { h.hint("changed") }
 
 // hint tells every open console that something changed: "changed" for
-// captures and watches, "audit" for an entry of the audit log.
+// captures and watches, "audit" for an entry of the audit log, "agents"
+// for an agent that came or went, which only the watches show.
 func (h *Hub) hint(what string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

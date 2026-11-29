@@ -69,7 +69,7 @@ async function start() {
   route();
   await Promise.all([loadClusters().then(restoreForm), loadCaptures(), loadWatches()]);
   comeBack();
-  new EventSource('/api/events').onmessage = guard(e => e.data === 'audit' ? followAudit() : Promise.all([loadCaptures(), loadWatches()]));
+  new EventSource('/api/events').onmessage = guard(e => e.data === 'audit' ? followAudit() : e.data === 'agents' ? loadWatches() : Promise.all([loadCaptures(), loadWatches()]));
 }
 
 // Who comes back with the browser's own way back, as from a file's viewer,

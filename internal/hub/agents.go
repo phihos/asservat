@@ -153,10 +153,10 @@ func (h *Hub) agentStream(w http.ResponseWriter, r *http.Request, cluster string
 	ch := h.agents.connect(cluster, node)
 	// The consoles are told when an agent comes and when it goes: a watch
 	// of its cluster says there whether anything watches.
-	h.hint("changed")
+	h.hint("agents")
 	defer func() {
 		h.agents.disconnect(cluster, node, ch)
-		h.hint("changed")
+		h.hint("agents")
 	}()
 	open, err := h.Store.OpenTasks(r.Context(), cluster, node)
 	if err != nil {
