@@ -540,7 +540,8 @@ func TestAHubThatIsToldToStopKeepsWhatItsCapturesRecorded(t *testing.T) {
 	tell(api.TaskStatus{Pod: "api-1", State: api.StateRunning, Recordings: []api.RecordingStatus{{Kind: api.KindPcap, State: api.StateRunning}, {Kind: api.KindPodState, State: api.StateCompleted}}})
 	tell(api.TaskStatus{Pod: "api-1", State: api.StateFailed, Message: "the node agent restarted during the capture, or its result did not reach the hub"})
 	recs := f.capture("root-token", lost.ID).Tasks[0].Recordings
-	if len(recs) != 2 || recs[0].State != api.StateFailed || recs[0].Message == "" || recs[1].State != api.StateCompleted {
+	// The recording says why it ended, which is what its task was told.
+	if len(recs) != 2 || recs[0].State != api.StateFailed || !strings.Contains(recs[0].Message, "the node agent restarted") || recs[1].State != api.StateCompleted {
 		t.Fatalf("the recordings of a task that was lost: %+v", recs)
 	}
 }

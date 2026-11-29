@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -407,7 +408,9 @@ func (s *Store) SetTask(ctx context.Context, id string, st api.TaskStatus) error
 		ended := false
 		for i, rec := range before {
 			if rec.State == api.StateRunning || rec.State == api.StateWaiting {
-				before[i].State, before[i].Message, ended = api.StateFailed, "ended with its task", true
+				// It says what its task says: that is why it ended, and a
+				// capture shows a pod's own word only where no recording has one.
+				before[i].State, before[i].Message, ended = api.StateFailed, cmp.Or(st.Message, "ended with its task"), true
 			}
 		}
 		if ended {
