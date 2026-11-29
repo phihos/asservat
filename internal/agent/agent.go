@@ -393,6 +393,13 @@ func (a *Agent) ended(key string) {
 	}
 }
 
+// going reports whether this agent was told to stop and is letting its tasks finish.
+func (a *Agent) going() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.draining
+}
+
 // Drain is what an agent does that is told to stop, as every upgrade tells
 // each of them: it ends the time frames of the captures that run on its
 // node, as a user's stop does, so that they finish with what they have,

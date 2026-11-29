@@ -68,6 +68,10 @@ func (a *Agent) capture(ctx, frame context.Context, id string, t api.TaskAssignm
 			}
 			var state, message string
 			state, message, errs[i] = outcome(errs[i], frame.Err() != nil && rec.Timed(r.DurationSeconds > 0))
+			if message == stoppedEarly && a.going() {
+				// Nobody asked for this stop, so it says what did it.
+				message += ": the node's agent was restarted"
+			}
 			report.set(rec.Kind, state, message)
 		})
 	}
@@ -129,6 +133,9 @@ func podState(pod *corev1.Pod, events []corev1.Event) map[string][]byte {
 // failure.
 type nothing struct{ error }
 
+// stoppedEarly is what a recording says that was ended before its time.
+const stoppedEarly = "stopped early"
+
 // outcome is how a recording that has ended is reported: its state, what
 // is said with it, and its failure if it has failed. One that found
 // nothing to record is completed and says what it found; early tells one
@@ -140,7 +147,7 @@ func outcome(err error, early bool) (state, message string, failure error) {
 	case err != nil:
 		return api.StateFailed, err.Error(), err
 	case early:
-		return api.StateCompleted, "stopped early", nil
+		return api.StateCompleted, stoppedEarly, nil
 	}
 	return api.StateCompleted, "", nil
 }
