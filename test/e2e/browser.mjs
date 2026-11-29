@@ -539,6 +539,29 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
     if (!/\|\| .*\bkeep\b/.test(offered) || !offered.includes('Keep longer')) throw new Error('an administrator is not offered to keep a capture: ' + offered.slice(-200));
     if (/\bkeep\b/.test((await said(done, false)).split('||')[1])) throw new Error('someone who is no administrator is offered to keep a capture');
     const kept = await said({...done, keptBy: 'root', keptReason: 'the vendor looks at it next week'}, true);
+    // Keeping asks in a dialog of the console's own, not in the browser's bare boxes: for how long, within what
+    // the installation allows, and why, which it does not go on without. Called off, nothing is sent.
+    hostile = [[/^\/api\/captures(\?.*)?$/, [done]]];
+    const asked = JSON.parse(await run(`const was = [me.admin, me.maxKeepDays]; me.admin = true; me.maxKeepDays = 90; const real = window.fetch, sent = [];
+      window.fetch = (url, options) => /\\/keep$/.test(String(url)) ? (sent.push(options.body), Promise.resolve(new Response('{}', {headers: {'Content-Type': 'application/json'}}))) : real(url, options);
+      const wait = ms => new Promise(r => setTimeout(r, ms)), dialog = document.getElementById('ask'), out = {};
+      try {
+        await loadCaptures();
+        document.querySelector('.capture.open [data-act=keep]').click(); await wait(300);
+        out.open = dialog.open; out.title = dialog.querySelector('h2').innerText; out.most = dialog.querySelector('input[name=days]')?.max; out.must = dialog.querySelector('[name=reason]')?.required;
+        dialog.querySelector('button[value=ok]').click(); await wait(300);
+        out.withoutReason = dialog.open ? 'stays open' : 'closed'; out.sentWithout = sent.length;
+        dialog.querySelector('button[value=cancel]').click(); await wait(300);
+        out.calledOff = dialog.open ? 'stays open' : 'closed'; out.sentCalledOff = sent.length;
+        document.querySelector('.capture.open [data-act=keep]').click(); await wait(300);
+        dialog.querySelector('input[name=days]').value = '14'; dialog.querySelector('[name=reason]').value = 'the vendor looks at it';
+        dialog.querySelector('button[value=ok]').click(); await wait(600);
+        out.sent = sent.join();
+      } finally { window.fetch = real; [me.admin, me.maxKeepDays] = was; if (dialog.open) dialog.close(); }
+      return JSON.stringify(out)`));
+    if (!asked.open || !/keep/i.test(asked.title) || asked.most !== '90' || !asked.must) throw new Error('what keeping asks: ' + JSON.stringify(asked));
+    if (asked.withoutReason !== 'stays open' || asked.sentWithout || asked.calledOff !== 'closed' || asked.sentCalledOff) throw new Error('keeping without a reason, and called off: ' + JSON.stringify(asked));
+    if (asked.sent !== '{"days":14,"reason":"the vendor looks at it"}') throw new Error('what keeping sent: ' + asked.sent);
     if (!kept.includes('by root: “the vendor looks at it next week”') || !/\|\| .*\brelease\b/.test(kept) || kept.includes('Keep longer')) throw new Error('a kept capture says: ' + kept.replace(/\n+/g, ' | ').slice(0, 400));
   });
   // A request that was denied says by whom and why, and nothing about an approval or about how long it took.
