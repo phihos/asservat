@@ -119,7 +119,10 @@ cancelled while it waits or runs, which abandons the recordings in progress,
 and deleted at any time. An agent stops its capture over MCP as well
 (`stop_capture`, with the same rule for whose capture it is). Cancelling,
 deleting and approving are not offered to agents: they lose evidence or
-decide about sensitive data, and stay with people.
+decide about sensitive data, and stay with people. What an agent gets
+wrong it is told so that it can act on it: a required argument that is missing is named, an unknown tool is answered
+with the names of the tools, a list without entries is an empty list, and
+the server says which version of the hub it is.
 
 The recordings of a capture share everything but their kind and parameters:
 

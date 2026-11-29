@@ -521,3 +521,46 @@ func TestAWatchListsTheCapturesItMade(t *testing.T) {
 		t.Fatalf("the watch does not list the capture it made: %s, want %s", listed(), want)
 	}
 }
+
+// An agent that speaks MCP is told what it speaks to: the version that the
+// hub runs, as the console and the clusters page say it.
+func TestMCPSaysWhichVersionTheHubRuns(t *testing.T) {
+	f, _ := approving(t, func(c *hub.Config) { c.Version = "1a2b3c4" })
+	code, b := f.call("alice-token", "POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+	if code != 200 || !strings.Contains(string(b), `"version":"1a2b3c4"`) {
+		t.Fatalf("initialize: %d %s", code, b)
+	}
+}
+
+// What an agent gets wrong it is told in a way it can act on: an argument
+// that is missing is named, and what is not found says that it may also
+// not be the agent's to see.
+func TestMCPNamesWhatACallLacks(t *testing.T) {
+	f, _ := approving(t, nil)
+	tool := func(name string, arguments map[string]any) string {
+		t.Helper()
+		code, b := f.call("alice-token", "POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": arguments}})
+		var said struct {
+			Result struct {
+				Content []struct{ Text string }
+				IsError bool
+			}
+		}
+		if json.Unmarshal(b, &said) != nil || code != 200 || len(said.Result.Content) != 1 || !said.Result.IsError {
+			t.Fatalf("%s: %d %s", name, code, b)
+		}
+		return said.Result.Content[0].Text
+	}
+	if said := tool("get_capture", nil); !strings.Contains(said, `"id"`) || !strings.Contains(said, "required") {
+		t.Errorf("get_capture without an id says: %s", said)
+	}
+	if said := tool("list_workloads", map[string]any{"cluster": "", "namespace": "payments"}); !strings.Contains(said, `"cluster"`) {
+		t.Errorf("list_workloads with an empty cluster says: %s", said)
+	}
+	if said := tool("get_capture", map[string]any{"id": "00000000-0000-4000-8000-000000000000"}); !strings.Contains(said, "not found") || !strings.Contains(said, "may not see") {
+		t.Errorf("a capture that is not there says: %s", said)
+	}
+	if said := tool("no_such_tool", nil); !strings.Contains(said, "list_captures") {
+		t.Errorf("an unknown tool does not name the tools: %s", said)
+	}
+}
