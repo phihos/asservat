@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -38,4 +40,25 @@ func TestTheAgentAsksForManyPodsAtOnce(t *testing.T) {
 		})
 	}
 	all.Wait()
+}
+
+// What is wrong with a hub's settings is said in words an operator can act
+// on at its start, not in those of the library that found it: a setting
+// that is not there by its flag, and a master key that is no key by what
+// one is and how one is made.
+func TestTheHubSaysWhatIsWrongWithItsSettings(t *testing.T) {
+	if _, err := needed("dsn-file", ""); err == nil || !strings.Contains(err.Error(), "--dsn-file") || !strings.Contains(err.Error(), "not set") {
+		t.Errorf("a setting that is not there is said as %v", err)
+	}
+	if _, err := needed("dsn-file", filepath.Join(t.TempDir(), "gone")); err == nil || !strings.Contains(err.Error(), "--dsn-file") || strings.Contains(err.Error(), "not set") {
+		t.Errorf("a file that is not there is said as %v", err)
+	}
+	for _, key := range []string{"U29tZXRoaW5nIGluIGJhc2U2NA==", "abcd", ""} {
+		if _, err := masterKey(key); err == nil || !strings.Contains(err.Error(), "64 hexadecimal") || !strings.Contains(err.Error(), "openssl rand -hex 32") {
+			t.Errorf("the key %q is refused with %v", key, err)
+		}
+	}
+	if key, err := masterKey(strings.Repeat("0a", 32)); err != nil || len(key) != 32 {
+		t.Errorf("a key of 32 bytes: %v %d", err, len(key))
+	}
 }
