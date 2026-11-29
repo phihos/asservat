@@ -521,15 +521,25 @@ func (h *Hub) listContainers(w http.ResponseWriter, r *http.Request, u User) err
 }
 
 func (h *Hub) listWorkloads(w http.ResponseWriter, r *http.Request, u User) error {
-	cluster, namespace := r.PathValue("cluster"), r.PathValue("namespace")
-	if err := h.allowed(r.Context(), u, cluster, namespace); err != nil {
-		return err
-	}
-	res, err := h.agents.query(r.Context(), cluster, "", api.Query{Op: "workloads", Namespace: namespace})
+	workloads, err := h.workloads(r.Context(), u, r.PathValue("cluster"), r.PathValue("namespace"))
 	if err != nil {
 		return err
 	}
-	return reply(w, res.Workloads)
+	return reply(w, workloads)
+}
+
+// workloads lists the workloads of a namespace that the user may capture
+// in. A namespace without any has an empty list: the console's form and an
+// agent read a list.
+func (h *Hub) workloads(ctx context.Context, u User, cluster, namespace string) ([]string, error) {
+	if err := h.allowed(ctx, u, cluster, namespace); err != nil {
+		return nil, err
+	}
+	res, err := h.agents.query(ctx, cluster, "", api.Query{Op: "workloads", Namespace: namespace})
+	if err != nil {
+		return nil, err
+	}
+	return append([]string{}, res.Workloads...), nil
 }
 
 func (h *Hub) createCapture(w http.ResponseWriter, r *http.Request, u User) error {

@@ -218,6 +218,14 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     if (begun.namespaces.filter(Boolean).length > 1 && (begun.namespace || begun.workload)) throw new Error(`with ${begun.namespaces.length} namespaces to choose from, the form began with ${begun.namespace} and ${begun.workload}`);
     if (begun.workload && !begun.summary.includes(begun.workload)) throw new Error(`the form began with ${begun.workload} chosen and its line of choices says "${begun.summary}"`);
     if (begun.gap > 2) throw new Error(`"none needed" stands ${begun.gap} px away from the step it belongs to`);
+    // A namespace in which nothing runs says so in the list of workloads, and nothing goes wrong.
+    const nothing = JSON.parse(await run(`const real = window.fetch, n = document.getElementById('namespace'), was = n.value, first = [...n.options].find(o => o.value)?.value;
+      if (!first) return '{}';
+      window.fetch = (url, options) => /\\/workloads$/.test(String(url)) ? Promise.resolve(new Response('[]', {headers: {'Content-Type': 'application/json'}})) : real(url, options);
+      try { n.value = first; await loadWorkloads(); } finally { window.fetch = real; }
+      const w = document.getElementById('workload'), out = {said: w.options[0]?.text, disabled: w.disabled, problem: document.getElementById('formProblem').innerText};
+      n.value = was; await loadWorkloads(); return JSON.stringify(out)`));
+    if (nothing.said !== undefined && (nothing.said !== 'No workloads in this namespace' || !nothing.disabled || nothing.problem)) throw new Error('a namespace without workloads: ' + JSON.stringify(nothing));
     // The rest is done where this check may: in a namespace of its own.
     if (!await choose()) return;
     await until('the workload in the line of choices', `return document.getElementById('summary').innerText.includes(document.getElementById('workload').value)`, 10);

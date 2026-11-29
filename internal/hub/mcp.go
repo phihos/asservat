@@ -2,6 +2,7 @@ package hub
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,30 @@ type mcpTool struct {
 	Description string          `json:"description"`
 	InputSchema json.RawMessage `json:"inputSchema"`
 	call        func(ctx context.Context, h *Hub, u User, args json.RawMessage) (any, error)
+}
+
+// lacks names the first argument that the tool requires and the call does
+// not give, or gives empty: said by name, it is what an agent can act on.
+func (t mcpTool) lacks(arguments json.RawMessage) string {
+	var schema struct{ Required []string }
+	var given map[string]json.RawMessage
+	if json.Unmarshal(t.InputSchema, &schema) != nil || json.Unmarshal(arguments, &given) != nil {
+		return ""
+	}
+	for _, name := range schema.Required {
+		if v := string(given[name]); v == "" || v == "null" || v == `""` {
+			return name
+		}
+	}
+	return ""
+}
+
+func toolNames() []string {
+	names := make([]string, len(mcpTools))
+	for i, t := range mcpTools {
+		names[i] = t.Name
+	}
+	return names
 }
 
 func object(properties string, required ...string) json.RawMessage {
@@ -73,11 +98,7 @@ var mcpTools = []mcpTool{
 			if err := json.Unmarshal(args, &in); err != nil {
 				return nil, err
 			}
-			if err := h.allowed(ctx, u, in.Cluster, in.Namespace); err != nil {
-				return nil, err
-			}
-			r, err := h.agents.query(ctx, in.Cluster, "", api.Query{Op: "workloads", Namespace: in.Namespace})
-			return r.Workloads, err
+			return h.workloads(ctx, u, in.Cluster, in.Namespace)
 		}},
 	{Name: "list_processes", Description: "List the programs that run in the pods of a workload, per container, with their process counts and memory. Use an executable as the process parameter of a coredump or strace capture to target that program instead of the container's main process.",
 		InputSchema: object(`"cluster":{"type":"string"},"namespace":{"type":"string"},"workload":{"type":"string"}`, "cluster", "namespace", "workload"),
@@ -136,9 +157,9 @@ var mcpTools = []mcpTool{
 			}
 			return h.RecordNow(ctx, u, in.ID, in.Pod)
 		}},
-	{Name: "list_watches", Description: "List your watches that still wait.", InputSchema: object(""),
+	{Name: "list_watches", Description: "List your watches: those that wait for their condition, those that still await approval (sensitive, no approver), and those that were refused (deniedBy, deniedReason), which record nothing and stay until you delete them.", InputSchema: object(""),
 		call: func(ctx context.Context, h *Hub, u User, _ json.RawMessage) (any, error) { return h.watches(ctx, u) }},
-	{Name: "delete_watch", Description: "End a watch.", InputSchema: object(`"id":{"type":"string"}`, "id"),
+	{Name: "delete_watch", Description: "End a watch, or remove one that was refused.", InputSchema: object(`"id":{"type":"string"}`, "id"),
 		call: func(ctx context.Context, h *Hub, u User, args json.RawMessage) (any, error) {
 			var in struct{ ID string }
 			if err := json.Unmarshal(args, &in); err != nil {
@@ -353,24 +374,33 @@ func (h *Hub) mcp(w http.ResponseWriter, r *http.Request, u User) error {
 	var rpcErr any
 	switch req.Method {
 	case "initialize":
-		result = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "asservat", "version": "0"}}
+		result = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "asservat", "version": cmp.Or(h.Version, "unknown")}}
 	case "ping":
 		result = map[string]any{}
 	case "tools/list":
 		result = map[string]any{"tools": mcpTools}
 	case "tools/call":
-		text, isError := "unknown tool "+req.Params.Name, true
+		text, isError := fmt.Sprintf("unknown tool %q: the tools are %s", req.Params.Name, strings.Join(toolNames(), ", ")), true
 		for _, t := range mcpTools {
 			if t.Name != req.Params.Name {
 				continue
 			}
-			if len(req.Params.Arguments) == 0 {
+			if len(req.Params.Arguments) == 0 || string(req.Params.Arguments) == "null" {
 				req.Params.Arguments = json.RawMessage("{}")
 			}
+			if missing := t.lacks(req.Params.Arguments); missing != "" {
+				text = fmt.Sprintf("the argument %q is required", missing)
+				break
+			}
 			out, err := t.call(r.Context(), h, u, req.Params.Arguments)
-			if err != nil {
+			switch {
+			case errors.Is(err, ErrNotFound):
+				// A bare "not found": the hub does not tell what exists from what the caller may
+				// not see. Where a tool says what was not found, that stands.
+				text = "not found: there is no such thing, or you may not see it"
+			case err != nil:
 				text = told(err).msg
-			} else {
+			default:
 				b, _ := json.Marshal(out)
 				text, isError = string(b), false
 			}
