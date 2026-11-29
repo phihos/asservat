@@ -100,3 +100,19 @@ func TestAnAgentSaysWhyItIsNotConnected(t *testing.T) {
 		t.Errorf("a hub that was reached before and is away is said as %q", said)
 	}
 }
+
+// A capture that was deleted or cancelled while it ran wants no result: the
+// hub's "not found" for the last report is what is expected then, and no
+// warning in the log of every node it ran on. Other refusals stay warnings.
+func TestAReportForACaptureThatIsGoneIsNoWarning(t *testing.T) {
+	for err, want := range map[error]bool{
+		refused{errors.New(`POST /agent/captures/x/status: 404 Not Found {"error":"not found"}`)}:            true,
+		refused{errors.New(`POST /agent/captures/x/status: 409 Conflict {"error":"the capture has ended"}`)}: true,
+		refused{errors.New(`POST /agent/captures/x/status: 500 Internal Server Error`)}:                      false,
+		errors.New("dial tcp: connection refused"):                                                           false,
+	} {
+		if gone(err) != want {
+			t.Errorf("gone(%q) = %v, want %v", err, !want, want)
+		}
+	}
+}

@@ -166,6 +166,13 @@ func (a *Agent) post(ctx context.Context, path string, v any) error {
 // coming back does not change.
 type refused struct{ error }
 
+// gone tells the hub's answer for a capture that is there no more (404) or
+// has ended (409), as one that was deleted or cancelled while it ran.
+func gone(err error) bool {
+	var no refused
+	return errors.As(err, &no) && (strings.Contains(err.Error(), ": 404 ") || strings.Contains(err.Error(), ": 409 "))
+}
+
 // reconnected tells what waits for the hub that the stream to it is open.
 func (a *Agent) reconnected() {
 	a.mu.Lock()
@@ -187,7 +194,12 @@ func (a *Agent) report(ctx context.Context, id string, status api.TaskStatus) {
 		err := a.post(ctx, "/agent/captures/"+id+"/status", status)
 		var no refused
 		if err == nil || errors.As(err, &no) || ctx.Err() != nil {
-			if err != nil {
+			switch {
+			case err == nil:
+			case gone(err):
+				// Deleted or cancelled meanwhile: nobody waits for this report, and nothing is wrong.
+				slog.Info("the capture is gone; its task's result is not wanted", "capture", id, "pod", status.Pod)
+			default:
 				slog.Warn("task status", "capture", id, "pod", status.Pod, "error", err)
 			}
 			return
