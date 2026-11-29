@@ -173,15 +173,16 @@ remove the directory, or set the pattern yourself.
 
 ## Sizing
 
-The numbers below were measured on a three-node cluster. The chart requests
-what the components use when idle and sets no limits; set limits that fit
-what you record.
+The numbers below were measured on a three-node cluster; the idle ones are
+the medians of a week there, with some captures a day. The chart requests
+somewhat more than the components use when idle and sets no limits; set
+limits that fit what you record.
 
 | Component | Idle | While working |
 | --- | --- | --- |
 | Node agent (per node) | 1 millicore, 10 MiB | Runs `tcpdump`, `strace` or `gdb` inside its pod while recording. The sampling profiler takes about 100 MiB while a CPU profile or memory growth is recorded, and gives it back afterwards. |
-| Hub | 2 millicores, 36 MiB | Each open packet capture runs a reader of about 150 MiB. Describing a core dump runs `gdb`, and for Python and .NET programs their own tools. |
-| PostgreSQL (chart's own) | 10 millicores, 180 MiB | Grows with the audit log, which is kept after captures are deleted. |
+| Hub | 1 millicore, 15 to 40 MiB | Each open packet capture runs a reader of about 150 MiB. Describing a core dump runs `gdb`, and for Python and .NET programs their own tools. |
+| PostgreSQL (chart's own) | 10 millicores, 30 MiB | Up to 190 MiB after it has worked, which it gives back slowly. Grows with the audit log, which is kept after captures are deleted. |
 
 The hub's idle cost grows with the nodes whose agents are connected, by
 about 30 KiB each: with 1,000 connections held open it used 78 MiB and
