@@ -259,10 +259,12 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     const anew = JSON.parse(await run(`const real = window.fetch;
       window.fetch = (url, options) => /\\/namespaces(\\/|$)/.test(String(url)) ? Promise.resolve(new Response('{"error":"you may not capture here any more"}', {status: 403, headers: {'Content-Type': 'application/json'}})) : real(url, options);
       try { await restoreForm(); } finally { window.fetch = real; }
-      await loadNamespaces();
       return JSON.stringify({kept: sessionStorage.getItem('newCapture') === null || !JSON.parse(sessionStorage.getItem('newCapture')).entered.logPattern, pattern: document.getElementById('logPattern').value,
-        step: document.querySelector('#steps li.on')?.dataset.go, namespaces: [...document.getElementById('namespace').options].filter(o => o.value).length})`));
-    if (!anew.kept || anew.pattern || anew.step !== '1' || !anew.namespaces) throw new Error('after a kept place was refused the form holds ' + JSON.stringify(anew));
+        step: document.querySelector('#steps li.on')?.dataset.go, clusters: [...document.getElementById('cluster').options].filter(o => o.value).length})`));
+    if (!anew.kept || anew.pattern || anew.step !== '1' || !anew.clusters) throw new Error('after a kept place was refused the form holds ' + JSON.stringify(anew));
+    // And it is a form to choose in again: a cluster, a namespace, a workload.
+    await run(`document.getElementById('cluster').dispatchEvent(new Event('change', {bubbles: true}))`);
+    await choose();
     // Sent or put away, it is a form that nobody has filled in again.
     await run(`sessionStorage.removeItem('newCapture')`);
   });
