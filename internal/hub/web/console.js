@@ -53,6 +53,9 @@ async function start() {
   if (!me) {
     // Without a hub, as while it restarts, the page still shows, and says so.
     try { $('sso').hidden = !(await call('GET', '/api/login')).oidc; } catch (err) { $('loginProblem').textContent = err.message; }
+    // After signing out of a single sign-on: what that did and did not end.
+    let out = ''; try { out = sessionStorage.getItem('signedOut'); sessionStorage.removeItem('signedOut'); } catch { /* nothing to say */ }
+    $('signedOut').hidden = out !== 'sso';
     return;
   }
   // Signed in: what an ended session left written is gone.
@@ -770,8 +773,11 @@ const list2 = words => words.length > 3 ? `${words.slice(0, 3).join(', ')} +${wo
 
 $('loginForm').onsubmit = guard(async () => { sessionStorage.setItem('token', $('token').value.trim()); await start(); if (!me) throw new Error('This token was not accepted.'); }, 'loginProblem');
 $('signout').onclick = async () => {
+  const sso = !token(); // signed in at the issuer, not with a token
   sessionStorage.clear(); document.cookie = 'asservat_token=; path=/; max-age=0';
-  await fetch('/auth/logout', {method: 'POST'}).catch(() => {}); // ends a single sign-on session, if any
+  await fetch('/auth/logout', {method: 'POST'}).catch(() => {}); // ends the hub's session of a single sign-on, if any
+  // Said on the sign-in page that follows: the issuer's own session goes on.
+  if (sso) try { sessionStorage.setItem('signedOut', 'sso'); } catch { /* then it is not said */ }
   location.reload();
 };
 $('cluster').onchange = guard(loadNamespaces, 'whereProblem');

@@ -975,7 +975,15 @@ files asks first.
 - A browser signs in at the OIDC issuer (authorization code flow with PKCE).
   The hub verifies the ID token and keeps the name and groups in a session
   cookie that it signs with a key derived from the master key. The session
-  lasts 12 hours, so the groups are at most that old. A watch records
+  lasts 12 hours, so the groups are at most that old. Signing out ends
+  that session and not the one at the issuer: whoever presses the sign-in
+  button again on that browser is signed in without being asked, for as
+  long as the issuer's session lasts. Ending it there as well (OIDC's
+  RP-initiated logout) was looked into on 2026-11-29 and not built: it
+  takes keeping the ID token for the hint and a further address to
+  register at the issuer, and Argo CD and Grafana end theirs only where a
+  logout address is configured. The sign-in page says so after signing
+  out. A watch records
   for its requester for as long as it waits. For a user of the hub's own
   list it does so with the groups the list gives them at that moment, and
   not at all once they are off the list. For a user of an identity
