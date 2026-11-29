@@ -665,6 +665,19 @@ if (adminToken) {
     await open(hub + '/#audit');
   });
 }
+// Who signs in with a token that is not one is told so where they look: at
+// the field, not at the top of the page above the name of the product.
+await check('phone: a token that is not accepted is said at its field', async () => {
+  await send('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
+  await run(`sessionStorage.clear(); document.cookie = 'asservat_token=; path=/; max-age=0'; location.hash = ''; location.reload()`); await sleep(1500);
+  await until('the sign-in', `return !document.getElementById('login').hidden`);
+  await run(`document.getElementById('token').value = 'not-a-token'; document.getElementById('loginForm').requestSubmit()`);
+  await until('word that the token was not accepted', `return [...document.querySelectorAll('.problem, #error')].some(p => p.offsetParent && /not accepted/.test(p.innerText))`, 10);
+  const away = await run(`const said = [...document.querySelectorAll('.problem, #error')].find(p => p.offsetParent && /not accepted/.test(p.innerText)).getBoundingClientRect(), field = document.getElementById('token').getBoundingClientRect();
+    return Math.round(said.top - field.bottom)`);
+  if (away < 0 || away > 60) throw new Error(`the word that the token was not accepted stands ${away} px below its field`);
+  seen = seen.filter(problem => !problem.startsWith('HTTP 401 '));
+});
 ws.close();
 // The browser writes into its profile until it has ended.
 await new Promise(ended => { browser.on('exit', ended); browser.kill(); });

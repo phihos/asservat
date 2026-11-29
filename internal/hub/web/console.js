@@ -677,7 +677,7 @@ async function loadCaptures() {
 }
 const list2 = words => words.length > 3 ? `${words.slice(0, 3).join(', ')} +${words.length - 3}` : words.join(', ');
 
-$('loginForm').onsubmit = guard(async () => { sessionStorage.setItem('token', $('token').value.trim()); await start(); if (!me) throw new Error('This token was not accepted.'); });
+$('loginForm').onsubmit = guard(async () => { sessionStorage.setItem('token', $('token').value.trim()); await start(); if (!me) throw new Error('This token was not accepted.'); }, 'loginProblem');
 $('signout').onclick = async () => {
   sessionStorage.clear(); document.cookie = 'asservat_token=; path=/; max-age=0';
   await fetch('/auth/logout', {method: 'POST'}).catch(() => {}); // ends a single sign-on session, if any
