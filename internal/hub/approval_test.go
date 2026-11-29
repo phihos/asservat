@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -357,8 +358,9 @@ func TestApprovingIsARightOfItsOwn(t *testing.T) {
 	if code, _ := f.call("carol-token", "POST", "/api/captures/"+two.ID+"/approve", nil); code != 200 {
 		t.Fatal("the first of two approvals, carol's:", code)
 	}
-	if captures, _ := waiting("carol-token"); len(captures) != 0 {
-		t.Fatalf("carol is shown a request that has her approval: %+v", captures)
+	// It waits for another, and she sees it wait.
+	if captures, _ := waiting("carol-token"); len(captures) != 1 || captures[0].ID != two.ID {
+		t.Fatalf("carol is not shown the request wait that has her approval: %+v", captures)
 	}
 	code, b = f.call("root-token", "POST", "/api/captures/"+two.ID+"/approve", nil)
 	json.Unmarshal(b, &decided)
@@ -372,6 +374,49 @@ func TestApprovingIsARightOfItsOwn(t *testing.T) {
 // waited for ever. A refused watch is gone, and the audit log says who
 // refused it and what it was. One that has started is not refused any
 // more, and nobody refuses who may not approve.
+// Where a request needs several approvals, who has given theirs still sees
+// it wait, with the names so far, until it is decided: it is how they know
+// whom else to ask.
+func TestWhoApprovedSeesTheRequestWaitForTheOthers(t *testing.T) {
+	f, cluster := approving(t, func(c *hub.Config) { c.Approvals = 2 })
+	code, b := f.call("alice-token", "POST", "/api/captures", api.CaptureRequest{Cluster: cluster, Namespace: "payments", Workload: "Deployment/api", Recordings: []api.Recording{{Kind: api.KindCoredump}}})
+	var asked struct{ ID string }
+	if json.Unmarshal(b, &asked) != nil || code != 201 {
+		t.Fatal(code, string(b))
+	}
+	waiting := func() []string {
+		t.Helper()
+		code, b := f.call("carol-token", "GET", "/api/approvals", nil)
+		var list struct {
+			Captures []struct {
+				ID        string
+				Approvals []string
+			}
+		}
+		if json.Unmarshal(b, &list) != nil || code != 200 {
+			t.Fatal(code, string(b))
+		}
+		for _, c := range list.Captures {
+			if c.ID == asked.ID {
+				return append([]string{"waits"}, c.Approvals...)
+			}
+		}
+		return nil
+	}
+	if code, b := f.call("carol-token", "POST", "/api/captures/"+asked.ID+"/approve", nil); code != 200 {
+		t.Fatal(code, string(b))
+	}
+	if got := waiting(); !slices.Equal(got, []string{"waits", "carol"}) {
+		t.Fatalf("after her approval of two carol is shown: %v", got)
+	}
+	if code, b := f.call("root-token", "POST", "/api/captures/"+asked.ID+"/approve", nil); code != 200 {
+		t.Fatal(code, string(b))
+	}
+	if got := waiting(); got != nil {
+		t.Fatalf("once it is decided carol is still shown: %v", got)
+	}
+}
+
 func TestAWatchThatAwaitsApprovalCanBeRefused(t *testing.T) {
 	f, cluster := approving(t, nil)
 	sensitive := api.CaptureRequest{Cluster: cluster, Namespace: "payments", Workload: "Deployment/api", Reason: "when it crashes", Recordings: []api.Recording{{Kind: api.KindCoredump}}}

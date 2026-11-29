@@ -666,12 +666,15 @@ const pageSize = 50;
 // cluster lets approve in a namespace they are shown here.
 async function loadApprovals() {
   const waiting = me.admin ? {captures: [], watches: []} : await call('GET', '/api/approvals').catch(() => ({captures: [], watches: []}));
-  const asks = [...waiting.captures.map(c => ({...c, path: 'captures', is: `capture ${String(c.number).padStart(4, '0')}`})), ...waiting.watches.map(w => ({...w, path: 'watches', is: `a watch (${told(w.when)})`}))];
+  // What still waits for this user's word comes first; what they have approved and that waits for others after it.
+  const asks = [...waiting.captures.map(c => ({...c, path: 'captures', is: `capture ${String(c.number).padStart(4, '0')}`})), ...waiting.watches.map(w => ({...w, path: 'watches', is: `a watch (${told(w.when)})`}))]
+    .sort((a, b) => approvedByMe(a) - approvedByMe(b));
   $('approvals').hidden = !asks.length;
-  $('approvals').innerHTML = !asks.length ? '' : `<h3>Awaiting your approval</h3>` + asks.map(a => `<div class="ask">
+  $('approvals').innerHTML = !asks.length ? '' : `<h3>${asks.some(a => !approvedByMe(a)) ? 'Awaiting your approval' : 'Awaiting the approval of others'}</h3>` + asks.map(a => `<div class="ask">
     <span class="what"><b>${esc(a.requester)}</b> asks for ${esc(a.is)}: ${esc(list((a.recordings || []).map(r => (kindNames[r.kind] || r.kind) + (settings(r.params) ? ` (${settings(r.params)})` : ''))))} of ${esc(a.workload)} in ${esc(a.cluster)} / ${esc(a.namespace)}
       <div class="muted">${a.reason ? `“${esc(a.reason)}”` : 'No reason given.'}${approvalsOf(a) ? ' · ' + approvalsOf(a) : ''}</div></span>
-    <span class="acts"><button class="primary" data-path="${a.path}" data-id="${a.id}" data-act="approve" title="${me.approvalsNeeded > 1 ? 'Give your approval. It starts with the last one it needs.' : 'Let it start'}">Approve</button><button data-path="${a.path}" data-id="${a.id}" data-act="deny" title="Refuse the request. It will not start.">Deny</button></span></div>`).join('');
+    <span class="acts">${approvedByMe(a) ? `<span class="muted">You approved. It waits for ${plural(me.approvalsNeeded - a.approvals.length, 'more approval')}.</span>`
+      : `<button class="primary" data-path="${a.path}" data-id="${a.id}" data-act="approve" title="${me.approvalsNeeded > 1 ? 'Give your approval. It starts with the last one it needs.' : 'Let it start'}">Approve</button><button data-path="${a.path}" data-id="${a.id}" data-act="deny" title="Refuse the request. It will not start.">Deny</button>`}</span></div>`).join('');
 }
 async function loadCaptures() {
   // Not waited for: the clusters are asked for it, and the captures are not to wait for them.
@@ -766,7 +769,7 @@ async function loadCaptures() {
     return `<div class="capture${open ? ' open' : ''}${freshClass(c.id)}" data-capture="${c.id}">
       <div class="line">
         <span class="number${c.artifacts.length ? ' filed' : ''}" title="Capture ${c.number}${c.artifacts.length ? '' : inProgress(c) ? ': no files yet' : ': no files'}">${String(c.number).padStart(4, '0')}</span>
-        <span><span class="pill state ${c.state}">${state}</span>${c.state === 'Running' ? progressOf(c) : `<div class="muted${c.message && !inProgress(c) ? ' error' : ''}" title="${esc(c.message || '')}">${inProgress(c) ? '' : esc(c.message) || count.slice(3) || 'no files'}</div>`}${fate}</span>
+        <span><span class="pill state ${c.state}">${state}</span>${c.state === 'Running' ? progressOf(c) : `<div class="muted${c.message && !inProgress(c) ? ' error' : ''}" title="${esc(c.message || '')}">${inProgress(c) ? (c.state === 'PendingApproval' ? approvalsOf(c) : '') : esc(c.message) || count.slice(3) || 'no files'}</div>`}${fate}</span>
         <span class="what" title="${esc(c.recordings.map(r => kindNames[r.kind] || r.kind).join(', '))}${why ? '\n' + esc(why) : ''}">${esc(list2(c.recordings.map(r => kindNames[r.kind] || r.kind)))}${why ? `<div class="muted why">${esc(why)}</div>` : ''}</span>
         <span class="where" title="${esc(c.cluster)} / ${esc(c.namespace)} / ${esc(c.workload)}">${esc(c.workload)}<div class="muted">${esc(c.cluster)} / ${esc(c.namespace)}</div></span>
         <span class="when muted">${new Date(c.createdAt).toLocaleString()}<div>${esc(c.requester)}</div></span>
