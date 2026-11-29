@@ -609,6 +609,30 @@ func (s *Store) Watches(ctx context.Context, requester string) ([]api.Watch, err
 	return s.watches(ctx, `($1 = '' OR requester = $1)`, requester)
 }
 
+// CapturesOf returns the captures that each of the watches has made, by
+// the watch's ID, oldest first. It reads the captures that are there:
+// their number is bounded by the retention.
+func (s *Store) CapturesOf(ctx context.Context, watches []string) (map[string][]api.WatchCapture, error) {
+	made := map[string][]api.WatchCapture{}
+	if len(watches) == 0 {
+		return made, nil
+	}
+	rows, err := s.db.Query(ctx, `SELECT request->>'watch', id::text, number FROM captures WHERE request->>'watch' = ANY($1) ORDER BY number`, watches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var watch string
+		var c api.WatchCapture
+		if err := rows.Scan(&watch, &c.ID, &c.Number); err != nil {
+			return nil, err
+		}
+		made[watch] = append(made[watch], c)
+	}
+	return made, rows.Err()
+}
+
 // ActiveWatches lists the watches that a cluster's agents observe: those
 // that need no approval or have it.
 func (s *Store) ActiveWatches(ctx context.Context, cluster string) ([]api.Watch, error) {

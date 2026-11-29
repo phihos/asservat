@@ -88,9 +88,20 @@ func (h *Hub) watches(ctx context.Context, u User) ([]api.Watch, error) {
 	}
 	// Whether a watch is armed is not seen from the watch: the hub says how
 	// many agents of its cluster it holds a stream to.
+	ids := make([]string, len(list))
 	for i := range list {
 		agents := len(h.agents.nodes(list[i].Cluster))
 		list[i].Agents = &agents
+		ids[i] = list[i].ID
+	}
+	if err != nil {
+		return list, err
+	}
+	// And what it has recorded so far: a watch that only counts down says
+	// neither that it fired nor where its captures are.
+	made, err := h.Store.CapturesOf(ctx, ids)
+	for i := range list {
+		list[i].Captures = made[list[i].ID]
 	}
 	return list, err
 }

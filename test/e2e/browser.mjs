@@ -596,6 +596,12 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
       try { await loadWatches(); } finally { window.fetch = real; }
       const said = [...document.querySelectorAll('#watches tr')].map(row => row.querySelector('.unarmed')?.innerText || '').join('|'); await loadWatches(); return said`);
     if (!/^Not watching: no agent of this cluster is connected\.\|$/.test(armed)) throw new Error('what two watches say about being watched: ' + armed);
+    // A watch that has recorded leads to what it recorded.
+    const made1 = await run(`const real = window.fetch;
+      window.fetch = (url, options) => String(url).endsWith('/api/watches') ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify([{...watch, captures: [{id: 'c-1', number: 7}, {id: 'c-2', number: 12}]}]))}, {headers: {'Content-Type': 'application/json'}})) : real(url, options);
+      try { await loadWatches(); } finally { window.fetch = real; }
+      const said = [...document.querySelectorAll('#watches .made a')].map(a => a.innerText + ' ' + a.getAttribute('href')).join(', '); await loadWatches(); return said`);
+    if (made1 !== '0007 #capture=c-1, 0012 #capture=c-2') throw new Error('the captures that a watch made: ' + made1);
     if (lines.link !== '#captures') throw new Error(`the page says the captures appear under Captures and leads to "${lines.link}"`);
   });
   hostile = [];

@@ -656,6 +656,15 @@ type Watch struct {
 	// to the hub, where the hub lists watches for people: with none, nothing
 	// is watched until one returns.
 	Agents *int `json:"agents,omitempty"`
+	// Captures are the captures that the watch has made so far and that
+	// are still there, oldest first, where the hub lists watches for people.
+	Captures []WatchCapture `json:"captures,omitempty"`
+}
+
+// WatchCapture names a capture that a watch made.
+type WatchCapture struct {
+	ID     string `json:"id"`
+	Number int64  `json:"number"`
 }
 
 // Before is how far the watch's running recordings reach back.
