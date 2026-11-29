@@ -34,8 +34,13 @@ func (h *Hub) Metrics() http.Handler {
 		for _, state := range counts.States {
 			fmt.Fprintf(&b, "asservat_captures{state=%q} %d\n", state.State, state.Count)
 		}
-		metric("asservat_watches", "Watches that wait for their condition.")
+		metric("asservat_watches", "Watches that the hub holds: those that wait for their condition and those that await approval.")
 		fmt.Fprintf(&b, "asservat_watches %d\n", counts.Watches)
+		// The hub tells nobody outside itself that a request waits: an alert on these two does.
+		metric("asservat_approvals_waiting", "Requests, captures and watches, that await approval.")
+		fmt.Fprintf(&b, "asservat_approvals_waiting %d\n", counts.Waiting)
+		metric("asservat_approvals_waiting_oldest_seconds", "For how long the oldest request that awaits approval has waited; 0 with none.")
+		fmt.Fprintf(&b, "asservat_approvals_waiting_oldest_seconds %d\n", counts.WaitingSeconds)
 		metric("asservat_evidence_files", "Files of evidence that the hub stores.")
 		fmt.Fprintf(&b, "asservat_evidence_files %d\n", counts.Files)
 		metric("asservat_evidence_bytes", "What the stored evidence takes of the store, before encryption: a core dump without its holes.")

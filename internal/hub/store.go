@@ -235,9 +235,12 @@ type Counts struct {
 		Count int64
 	}
 	Watches, Files, Bytes int64
+	// Waiting is how many requests, captures and watches, await approval,
+	// and WaitingSeconds for how long the oldest of them has.
+	Waiting, WaitingSeconds int64
 }
 
-// Counts counts captures by state, watches and stored files.
+// Counts counts captures by state, watches, stored files and what awaits approval.
 func (s *Store) Counts(ctx context.Context) (Counts, error) {
 	var c Counts
 	rows, err := s.db.Query(ctx, `SELECT state, count(*) FROM captures GROUP BY state ORDER BY state`)
@@ -250,7 +253,11 @@ func (s *Store) Counts(ctx context.Context) (Counts, error) {
 	}]); err != nil {
 		return c, err
 	}
-	err = s.db.QueryRow(ctx, `SELECT (SELECT count(*) FROM watches), (SELECT count(*) FROM artifacts), (SELECT coalesce(sum(coalesce(stored, size)), 0) FROM artifacts)`).Scan(&c.Watches, &c.Files, &c.Bytes)
+	if err = s.db.QueryRow(ctx, `SELECT (SELECT count(*) FROM watches), (SELECT count(*) FROM artifacts), (SELECT coalesce(sum(coalesce(stored, size)), 0) FROM artifacts)`).Scan(&c.Watches, &c.Files, &c.Bytes); err != nil {
+		return c, err
+	}
+	err = s.db.QueryRow(ctx, `SELECT count(*), coalesce(extract(epoch FROM now() - min(created_at)), 0)::bigint FROM (
+ SELECT created_at FROM captures WHERE state = 'PendingApproval' UNION ALL SELECT created_at FROM watches WHERE sensitive AND approver = '') waiting`).Scan(&c.Waiting, &c.WaitingSeconds)
 	return c, err
 }
 

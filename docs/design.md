@@ -1037,7 +1037,10 @@ files asks first.
   itself that one waits (no mail, no chat), so the console names who may
   approve it as far as the hub knows them by name: the administrator
   groups (`approverGroups` of `/api/me`), and whoever the cluster lets
-  approve in the namespace.
+  approve in the namespace. The hub's figures say how many requests
+  wait and for how long the oldest has (`asservat_approvals_waiting`,
+  `asservat_approvals_waiting_oldest_seconds`), so the installation's own
+  alerting can tell those who approve.
 - Who denies a request may say why (`{"reason": "..."}` with the denial of
   a capture or a watch; the console asks for it). The requester reads it
   with the denied request, next to who denied it, and the audit log keeps

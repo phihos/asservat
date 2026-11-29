@@ -284,12 +284,16 @@ clusters and states, no workload, namespace or person. Agents serve nothing.
 | --- | --- |
 | `asservat_cluster_agents_connected{cluster}` | Node agents of a cluster whose stream to the hub is open. |
 | `asservat_captures{state}` | Captures that the hub holds, by state. It falls when captures expire or are deleted. |
-| `asservat_watches` | Watches that wait for their condition. |
+| `asservat_watches` | Watches that the hub holds: those that wait for their condition and those that await approval. |
+| `asservat_approvals_waiting` | Requests, captures and watches, that await approval. |
+| `asservat_approvals_waiting_oldest_seconds` | For how long the oldest of them has waited; 0 with none. |
 | `asservat_evidence_files`, `asservat_evidence_bytes` | Stored evidence, before encryption. |
 | `asservat_views_open` | Files that are open in a viewer and held by a program in the hub's pod. |
 
-Two things are worth an alert, because they show otherwise only when
-evidence is wanted:
+Three things are worth an alert. Two show otherwise only when evidence is
+wanted. The third is how those who approve are told: the hub sends no mail
+and no chat message, so a request waits until someone opens the console,
+unless your alerting tells them:
 
 ```yaml
 groups:
@@ -305,6 +309,10 @@ groups:
       - alert: AsservatHubAway
         expr: absent(asservat_cluster_agents_connected)
         for: 10m
+      # A request has waited for approval for more than an hour. Route it to
+      # those who approve; the figures name no person and no workload.
+      - alert: AsservatApprovalWaits
+        expr: asservat_approvals_waiting_oldest_seconds > 3600
 ```
 
 Ten minutes pass over an upgrade, during which the hub and every agent
