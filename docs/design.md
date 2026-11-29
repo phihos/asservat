@@ -1102,8 +1102,18 @@ files asks first.
 
 ## Not built yet
 
-No known gaps are listed at present. What use of Asservat shows to be
-missing goes here, in rough order of value.
+What use of Asservat shows to be missing goes here, in rough order of
+value.
+
+- Keeping one capture beyond the retention. Every capture expires with the
+  installation's retention (`hub.retention`, seven days by default), and an
+  investigation can outlast it: the only core dump of a rare crash is
+  deleted then unless someone has downloaded it, which takes it out of
+  Asservat's control. Found on 2026-11-29 by using the product; not built,
+  because the retention is also what bounds how long sensitive data is
+  held. Who may keep a capture longer, for how long at most, and whether
+  that needs a second person is the maintainer's to decide; whatever is
+  decided belongs in the audit log.
 
 ## Decided against (maintainer, 2026-11-25)
 
