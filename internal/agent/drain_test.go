@@ -77,10 +77,10 @@ func TestAnAgentSaysWhyItIsNotConnected(t *testing.T) {
 		connected bool
 		want      string
 	}{
-		{refused{errors.New(`GET /agent/stream?node=n: 401 Unauthorized {"error":"unknown cluster token"}`)}, false, "join token"},
+		{refused{errors.New(`GET /agent/stream?node=n: 401 Unauthorized {"error":"unknown cluster token"}`), 401}, false, "join token"},
 		{errors.New(`Get "http://10.0.0.9:30080/agent/stream": dial tcp 10.0.0.9:30080: i/o timeout`), false, "cannot be reached"},
 		{errors.New("unexpected EOF"), true, "ended"},
-		{refused{errors.New("GET /agent/stream?node=n: 404 Not Found <html>")}, false, "does not take this agent"},
+		{refused{errors.New("GET /agent/stream?node=n: 404 Not Found <html>"), 404}, false, "does not take this agent"},
 		{errors.New(`Get "https://hub.example/agent/stream": tls: failed to verify certificate: x509: certificate signed by unknown authority`), false, "agent.caCert"},
 	} {
 		said := whyNotConnected(c.err, c.connected, false, "http://hub.example")
@@ -89,7 +89,7 @@ func TestAnAgentSaysWhyItIsNotConnected(t *testing.T) {
 		}
 	}
 	// The token's line says where the token has to be known, and the address's line names the address.
-	if said := whyNotConnected(errors.New("x: 401 Unauthorized"), false, false, "http://hub.example"); !strings.Contains(said, "hub.clusters") {
+	if said := whyNotConnected(refused{errors.New("x: 401 Unauthorized"), 401}, false, false, "http://hub.example"); !strings.Contains(said, "hub.clusters") {
 		t.Errorf("a refused token is said as %q", said)
 	}
 	if said := whyNotConnected(errors.New("dial tcp: i/o timeout"), false, false, "http://hub.example"); !strings.Contains(said, "http://hub.example") {
@@ -98,5 +98,21 @@ func TestAnAgentSaysWhyItIsNotConnected(t *testing.T) {
 	// A hub that this agent reached before is not said to be at a wrong address: it restarts with every upgrade.
 	if said := whyNotConnected(errors.New("dial tcp: connection refused"), false, true, "http://hub.example"); strings.Contains(said, "agent.hubURL") || !strings.Contains(said, "restarting") {
 		t.Errorf("a hub that was reached before and is away is said as %q", said)
+	}
+}
+
+// A capture that was deleted or cancelled while it ran wants no result: the
+// hub's "not found" for the last report is what is expected then, and no
+// warning in the log of every node it ran on. Other refusals stay warnings.
+func TestAReportForACaptureThatIsGoneIsNoWarning(t *testing.T) {
+	for err, want := range map[error]bool{
+		refused{errors.New("not found"), 404}:                                   true,
+		refused{errors.New("the capture has ended"), 409}:                       false,
+		refused{errors.New("a body that reads x: 404 y"), 500}:                  false,
+		errors.New("dial tcp: connection refused, POST /status: 404 Not Found"): false,
+	} {
+		if gone(err) != want {
+			t.Errorf("gone(%q) = %v, want %v", err, !want, want)
+		}
 	}
 }
