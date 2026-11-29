@@ -369,11 +369,6 @@ func TestApprovingIsARightOfItsOwn(t *testing.T) {
 	}
 }
 
-// Who may approve a watch may refuse it too: it was only an administrator
-// who could, by deleting it, and a watch that an approver did not want
-// waited for ever. A refused watch is gone, and the audit log says who
-// refused it and what it was. One that has started is not refused any
-// more, and nobody refuses who may not approve.
 // Where a request needs several approvals, who has given theirs still sees
 // it wait, with the names so far, until it is decided: it is how they know
 // whom else to ask.
@@ -417,6 +412,12 @@ func TestWhoApprovedSeesTheRequestWaitForTheOthers(t *testing.T) {
 	}
 }
 
+// Who may approve a watch may refuse it too: it was only an administrator
+// who could, by deleting it, and a watch that an approver did not want
+// waited for ever. A refused watch stays for who asked for it, with who
+// refused it and why, and the audit log says who refused it and what it
+// was. One that has started is not refused any more, and nobody refuses
+// who may not approve.
 func TestAWatchThatAwaitsApprovalCanBeRefused(t *testing.T) {
 	f, cluster := approving(t, nil)
 	sensitive := api.CaptureRequest{Cluster: cluster, Namespace: "payments", Workload: "Deployment/api", Reason: "when it crashes", Recordings: []api.Recording{{Kind: api.KindCoredump}}}

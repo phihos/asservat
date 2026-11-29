@@ -166,10 +166,11 @@ func (h *Hub) ApproveWatch(ctx context.Context, u User, id string) (api.Watch, e
 	return w, err
 }
 
-// DenyWatch refuses a sensitive watch that awaits approval: it is deleted,
-// and the audit log says who refused it and what it was. Who may approve
-// it may refuse it; once it is approved it runs, and ends by being deleted
-// by its requester or an administrator.
+// DenyWatch refuses a sensitive watch that awaits approval: it watches
+// nothing and stays in its requester's list with who refused it and why,
+// until it is deleted, and the audit log says who refused it and what it
+// was. Who may approve it may refuse it; once it is approved it runs, and
+// ends by being deleted by its requester or an administrator.
 func (h *Hub) DenyWatch(ctx context.Context, u User, id, why string) error {
 	if uuid.Validate(id) != nil {
 		return ErrNotFound
