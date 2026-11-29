@@ -202,6 +202,13 @@ func TestCaptureFlow(t *testing.T) {
 	if code, b := f.call("alice-token", "GET", "/api/clusters/"+cluster+"/namespaces/payments/workloads", nil); code != 200 || string(b) != `["Deployment/api","Pod/api-1","Pod/api-2","Pod/api-3","Pod/api-4"]`+"\n" {
 		t.Fatal("workloads", code, string(b))
 	}
+	// A namespace without workloads has an empty list of them, not none: the console's form and an agent read a list.
+	if code, b := f.call("root-token", "GET", "/api/clusters/"+cluster+"/namespaces/nothing-runs-here/workloads", nil); code != 200 || string(b) != "[]\n" {
+		t.Fatal("the workloads of a namespace without any:", code, string(b))
+	}
+	if code, b := f.call("root-token", "POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "list_workloads", "arguments": map[string]string{"cluster": cluster, "namespace": "nothing-runs-here"}}}); code != 200 || !strings.Contains(string(b), `"text":"[]"`) {
+		t.Fatal("list_workloads of a namespace without any:", code, string(b))
+	}
 
 	// The console offers what the user may choose: the namespaces they may
 	// capture in, and the containers of a workload there.

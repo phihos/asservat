@@ -98,11 +98,7 @@ var mcpTools = []mcpTool{
 			if err := json.Unmarshal(args, &in); err != nil {
 				return nil, err
 			}
-			if err := h.allowed(ctx, u, in.Cluster, in.Namespace); err != nil {
-				return nil, err
-			}
-			r, err := h.agents.query(ctx, in.Cluster, "", api.Query{Op: "workloads", Namespace: in.Namespace})
-			return r.Workloads, err
+			return h.workloads(ctx, u, in.Cluster, in.Namespace)
 		}},
 	{Name: "list_processes", Description: "List the programs that run in the pods of a workload, per container, with their process counts and memory. Use an executable as the process parameter of a coredump or strace capture to target that program instead of the container's main process.",
 		InputSchema: object(`"cluster":{"type":"string"},"namespace":{"type":"string"},"workload":{"type":"string"}`, "cluster", "namespace", "workload"),
@@ -399,16 +395,13 @@ func (h *Hub) mcp(w http.ResponseWriter, r *http.Request, u User) error {
 			out, err := t.call(r.Context(), h, u, req.Params.Arguments)
 			switch {
 			case errors.Is(err, ErrNotFound):
-				// The hub does not tell what exists from what the caller may not see.
+				// A bare "not found": the hub does not tell what exists from what the caller may
+				// not see. Where a tool says what was not found, that stands.
 				text = "not found: there is no such thing, or you may not see it"
 			case err != nil:
 				text = told(err).msg
 			default:
 				b, _ := json.Marshal(out)
-				// A list without entries is an empty list, not nothing.
-				if string(b) == "null" && strings.HasPrefix(t.Name, "list_") {
-					b = []byte("[]")
-				}
 				text, isError = string(b), false
 			}
 		}

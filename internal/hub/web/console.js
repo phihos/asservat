@@ -174,7 +174,10 @@ async function loadNamespaces() {
 async function loadWorkloads() {
   $('workload').innerHTML = '';
   waitsFor($('workload'), $('namespace').value ? '' : 'a namespace');
-  if ($('namespace').value) $('workload').innerHTML = choice(await call('GET', namespacePath() + '/workloads'), 'a workload');
+  const workloads = $('namespace').value ? await call('GET', namespacePath() + '/workloads') : [];
+  if ($('namespace').value) $('workload').innerHTML = choice(workloads, 'a workload');
+  // A namespace in which nothing runs: the list says so and cannot be opened.
+  if ($('namespace').value && !workloads.length) { $('workload').disabled = true; $('workload').innerHTML = '<option value="">No workloads in this namespace</option>'; }
   await workloadChanged();
 }
 
