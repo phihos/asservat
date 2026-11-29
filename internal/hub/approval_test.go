@@ -328,8 +328,15 @@ func TestApprovingIsARightOfItsOwn(t *testing.T) {
 	}
 	// She may refuse as well.
 	refused := make1("alice-token", "/api/captures", sensitive("payments", "once more"))
-	if code, b := f.call("carol-token", "POST", "/api/captures/"+refused.ID+"/deny", nil); code != 200 || !strings.Contains(string(b), api.StateDenied) {
+	// And she says why, for the requester to read and the audit log to keep.
+	if code, b := f.call("carol-token", "POST", "/api/captures/"+refused.ID+"/deny", map[string]string{"reason": "ask the data owner first"}); code != 200 || !strings.Contains(string(b), api.StateDenied) {
 		t.Fatalf("carol's refusal: %d %s", code, b)
+	}
+	if _, b := f.call("alice-token", "GET", "/api/captures/"+refused.ID, nil); !strings.Contains(string(b), `"message":"ask the data owner first"`) || !strings.Contains(string(b), `"approver":"carol"`) {
+		t.Fatalf("the requester is not told why and by whom: %s", b)
+	}
+	if _, b := f.call("root-token", "GET", "/api/audit?limit=3", nil); !strings.Contains(string(b), "ask the data owner first") {
+		t.Fatalf("the audit log does not keep why the request was denied: %s", b)
 	}
 	// Nobody approves their own request, also not who may approve there.
 	own := make1("bob-token", "/api/captures", sensitive("payments", "bob's own"))
@@ -387,14 +394,14 @@ func TestAWatchThatAwaitsApprovalCanBeRefused(t *testing.T) {
 			t.Fatalf("%s refused a watch", token)
 		}
 	}
-	if code, b := f.call("carol-token", "POST", "/api/watches/"+watch+"/deny", nil); code != 200 {
+	if code, b := f.call("carol-token", "POST", "/api/watches/"+watch+"/deny", map[string]string{"reason": "not on production"}); code != 200 {
 		t.Fatalf("carol's refusal: %d %s", code, b)
 	}
 	if _, b := f.call("alice-token", "GET", "/api/watches", nil); strings.Contains(string(b), watch) {
 		t.Fatalf("the refused watch is still there: %s", b)
 	}
 	_, b := f.call("root-token", "GET", "/api/audit?limit=20", nil)
-	if !strings.Contains(string(b), `"watch.deny"`) || !strings.Contains(string(b), "Deployment/api") {
+	if !strings.Contains(string(b), `"watch.deny"`) || !strings.Contains(string(b), "Deployment/api") || !strings.Contains(string(b), "not on production") {
 		t.Fatalf("the audit log does not say that the watch was refused, and which: %s", b)
 	}
 	// Approved, it is no longer to refuse: it runs, and ends by being deleted.

@@ -288,7 +288,7 @@ const approved = `approvals = approvals || ARRAY[$2::text],
 // refusal denies it, an approval starts it once it has as many as needed.
 // It reports false when the capture was already decided, or approved by
 // this person.
-func (s *Store) Decide(ctx context.Context, id, approver, state string, needed int) (bool, error) {
+func (s *Store) Decide(ctx context.Context, id, approver, state string, needed int, why string) (bool, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -296,7 +296,7 @@ func (s *Store) Decide(ctx context.Context, id, approver, state string, needed i
 	defer tx.Rollback(ctx)
 	var tag pgconn.CommandTag
 	if state == api.StateDenied {
-		tag, err = tx.Exec(ctx, `UPDATE captures SET state = 'Denied', approver = $2, finished_at = now() WHERE id = $1::uuid AND state = 'PendingApproval'`, id, approver)
+		tag, err = tx.Exec(ctx, `UPDATE captures SET state = 'Denied', approver = $2, message = $3, finished_at = now() WHERE id = $1::uuid AND state = 'PendingApproval'`, id, approver, why)
 	} else {
 		tag, err = tx.Exec(ctx, `UPDATE captures SET `+approved+`,
  state = CASE WHEN cardinality(approvals) + 1 >= $3 THEN $4 ELSE state END

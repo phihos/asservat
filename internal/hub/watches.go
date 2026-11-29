@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -169,7 +170,7 @@ func (h *Hub) ApproveWatch(ctx context.Context, u User, id string) (api.Watch, e
 // and the audit log says who refused it and what it was. Who may approve
 // it may refuse it; once it is approved it runs, and ends by being deleted
 // by its requester or an administrator.
-func (h *Hub) DenyWatch(ctx context.Context, u User, id string) error {
+func (h *Hub) DenyWatch(ctx context.Context, u User, id, why string) error {
 	if uuid.Validate(id) != nil {
 		return ErrNotFound
 	}
@@ -192,7 +193,7 @@ func (h *Hub) DenyWatch(ctx context.Context, u User, id string) error {
 		return errStatus{http.StatusConflict, "the watch is not awaiting approval"}
 	}
 	h.pushWatches(ctx, w.Cluster)
-	return h.Store.Audit(ctx, u.Name, "watch.deny", "", map[string]string{"id": id, "requester": w.Requester, "cluster": w.Cluster, "namespace": w.Namespace, "workload": w.Workload, "reason": w.Reason})
+	return h.Store.Audit(ctx, u.Name, "watch.deny", "", map[string]string{"id": id, "requester": w.Requester, "cluster": w.Cluster, "namespace": w.Namespace, "workload": w.Workload, "reason": w.Reason, "why": why})
 }
 
 // pushWatches sends the cluster's watches to its connected agents and tells
@@ -244,7 +245,21 @@ func (h *Hub) approveWatch(w http.ResponseWriter, r *http.Request, u User) error
 }
 
 func (h *Hub) denyWatch(w http.ResponseWriter, r *http.Request, u User) error {
-	return h.DenyWatch(r.Context(), u, r.PathValue("id"))
+	why, err := denialReason(r)
+	if err != nil {
+		return err
+	}
+	return h.DenyWatch(r.Context(), u, r.PathValue("id"), why)
+}
+
+// denialReason reads why a request is denied, which who denies may say for
+// the requester to read: {"reason": "..."}. A body is not needed.
+func denialReason(r *http.Request) (string, error) {
+	var said struct{ Reason string }
+	if err := json.NewDecoder(r.Body).Decode(&said); err != nil && !errors.Is(err, io.EOF) {
+		return "", errStatus{http.StatusBadRequest, "the reason of a denial is sent as {\"reason\": \"...\"}"}
+	}
+	return strings.TrimSpace(said.Reason), nil
 }
 
 func (h *Hub) deleteWatch(w http.ResponseWriter, r *http.Request, u User) error {
