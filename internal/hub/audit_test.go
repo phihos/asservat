@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"strings"
@@ -208,5 +211,23 @@ func TestTheAuditLogIsNarrowedByCaptureAndByActor(t *testing.T) {
 	rest, err := store.AuditLog(ctx, first[1].At, first[1].ID, 50, one, "")
 	if err != nil || len(rest) != 1 || rest[0].Action != "capture.request" {
 		t.Fatalf("the next page: %+v %v", rest, err)
+	}
+}
+
+// A client that goes away while its request is answered, as a browser that
+// closes a page, is no failure of the hub: it is not written into the log
+// as an error, where an operator would look into it. What does fail is.
+func TestAClientThatGoesAwayIsNoError(t *testing.T) {
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(before)
+	told(fmt.Errorf("the captures: %w", context.Canceled))
+	if strings.Contains(log.String(), "level=ERROR") {
+		t.Errorf("a client that went away is logged as %s", log.String())
+	}
+	log.Reset()
+	if s := told(errors.New("the database is gone")); s.code != 500 || !strings.Contains(log.String(), "level=ERROR") {
+		t.Errorf("a failure is answered with %d and logged as %q", s.code, log.String())
 	}
 }
