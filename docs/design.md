@@ -941,7 +941,10 @@ its page says how the name is read (point at the box) and how the box is
 made wide (click it), which pprof itself does not say.
 
 The list of captures shows one line per capture: its number, state, what
-was recorded and why, where, when and by whom. It lists the newest 50 and
+was recorded and why, where, when and by whom. Within two days of the
+end of its retention the line says when its files are deleted, which is a
+working day's notice to download them or have the capture kept; a kept
+capture's line says until when. It lists the newest 50 and
 more on request, and a find box narrows it by any of those words. An open
 capture shows each pod with its recordings in the order they were asked
 for, each with what it was asked with in words ("CPU profile and Heap on
