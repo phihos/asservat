@@ -256,6 +256,48 @@ A proxy in front of the hub must allow long-lived connections. The hub
 writes a line into every idle stream every 20 seconds, so the usual idle
 timeouts of 50 to 60 seconds do not cut them.
 
+## Monitoring
+
+The hub serves its own figures for Prometheus when you set
+`hub.metrics.enabled`, at `/metrics` on a port of its own (`9090`) that the
+ingress does not reach. With the Prometheus operator,
+`hub.metrics.serviceMonitor.enabled` installs a ServiceMonitor; give it the
+labels that your Prometheus selects ServiceMonitors by. The figures name
+clusters and states, no workload, namespace or person. Agents serve nothing.
+
+| Metric | What it tells |
+| --- | --- |
+| `asservat_cluster_agents_connected{cluster}` | Node agents of a cluster whose stream to the hub is open. |
+| `asservat_captures{state}` | Captures that the hub holds, by state. It falls when captures expire or are deleted. |
+| `asservat_watches` | Watches that wait for their condition. |
+| `asservat_evidence_files`, `asservat_evidence_bytes` | Stored evidence, before encryption. |
+| `asservat_views_open` | Files that are open in a viewer and held by a program in the hub's pod. |
+
+Two things are worth an alert, because they show otherwise only when
+evidence is wanted:
+
+```yaml
+groups:
+  - name: asservat
+    rules:
+      # A node without its agent records nothing. In the hub's own cluster
+      # kube-state-metrics knows the number of nodes; for another cluster
+      # write its number in place of the count.
+      - alert: AsservatAgentsMissing
+        expr: asservat_cluster_agents_connected{cluster="<cluster>"} < on() count(kube_node_info)
+        for: 10m
+      # No figures at all: the hub is away, or Prometheus does not reach it.
+      - alert: AsservatHubAway
+        expr: absent(asservat_cluster_agents_connected)
+        for: 10m
+```
+
+Ten minutes pass over an upgrade, during which the hub and every agent
+restart once. Watch the space of the evidence store with what you already
+have for volumes or buckets, for example
+`kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes` for
+the hub's volume: a full store refuses new files, and the console says so.
+
 ## Troubleshooting
 
 ### A cluster shows no connected agents
@@ -277,9 +319,12 @@ kubectl -n <namespace> logs ds/<release>-agent --tail=20
 ### A capture stays in "Awaiting approval"
 
 Core dumps, packet captures with payload, system call traces with data and
-memory dumps need an administrator's approval. An administrator cannot
-approve their own request unless `hub.allowSelfApproval` is set, which is
-meant for installations with a single administrator.
+memory dumps need approval: an administrator's, or that of someone whom
+the cluster lets approve in the namespace (see "Who may approve" in the
+[README](../README.md) for the role). Nobody approves their own request unless
+`hub.allowSelfApproval` is set, which is meant for installations with a
+single administrator. With `hub.approvals` above 1 the capture waits until
+that many people have approved; it shows who has so far.
 
 ### A recording failed
 
@@ -297,6 +342,18 @@ Common causes:
   the volume is full, or the S3 bucket is not there or refuses the hub's
   credentials. The hub's log has the store's own words, and says when it
   starts if the server did not confirm the bucket.
+
+### A recording is done but has no file, or says "stopped early"
+
+- **"No sample fell on the pod's processes"** on a CPU profile, or "took no
+  new memory" on memory growth: the recording ran and found nothing, which
+  is not a failure. A pod that is nearly idle uses a few milliseconds of
+  CPU time in half a minute, and the profile looks at a CPU 99 times a
+  second. Record for longer, or while the pod is busy.
+- **"Stopped early"** without anyone having stopped the capture: the hub or
+  the node's agent was restarted while it ran, as during an upgrade. The
+  recording kept what it had. The audit log names the hub's stop; an
+  agent's says so in the recording itself.
 
 ### A crash left no core dump
 
