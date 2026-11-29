@@ -652,6 +652,10 @@ type Watch struct {
 	Selector  string    `json:"selector,omitempty"`
 	Remaining int       `json:"remaining"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Agents is how many node agents of the watch's cluster are connected
+	// to the hub, where the hub lists watches for people: with none, nothing
+	// is watched until one returns.
+	Agents *int `json:"agents,omitempty"`
 }
 
 // Before is how far the watch's running recordings reach back.

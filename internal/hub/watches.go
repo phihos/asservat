@@ -86,6 +86,12 @@ func (h *Hub) watches(ctx context.Context, u User) ([]api.Watch, error) {
 	if list == nil {
 		list = []api.Watch{}
 	}
+	// Whether a watch is armed is not seen from the watch: the hub says how
+	// many agents of its cluster it holds a stream to.
+	for i := range list {
+		agents := len(h.agents.nodes(list[i].Cluster))
+		list[i].Agents = &agents
+	}
 	return list, err
 }
 

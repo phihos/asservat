@@ -590,6 +590,12 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
       try { await loadWatches(); } finally { window.fetch = real; }
       const wide = document.documentElement.scrollWidth > innerWidth + 1; await loadWatches(); return wide`);
     if (wide) throw new Error('a watch with long names makes the page wider than the window');
+    // A watch whose cluster has no agent connected says that nothing is watched; one that has, says nothing of it.
+    const armed = await run(`const real = window.fetch;
+      window.fetch = (url, options) => String(url).endsWith('/api/watches') ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify([{...watch, agents: 0}, {...watch, id: 'w3', agents: 3}]))}, {headers: {'Content-Type': 'application/json'}})) : real(url, options);
+      try { await loadWatches(); } finally { window.fetch = real; }
+      const said = [...document.querySelectorAll('#watches tr')].map(row => row.querySelector('.unarmed')?.innerText || '').join('|'); await loadWatches(); return said`);
+    if (!/^Not watching: no agent of this cluster is connected\.\|$/.test(armed)) throw new Error('what two watches say about being watched: ' + armed);
     if (lines.link !== '#captures') throw new Error(`the page says the captures appear under Captures and leads to "${lines.link}"`);
   });
   hostile = [];

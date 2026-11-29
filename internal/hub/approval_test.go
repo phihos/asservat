@@ -374,6 +374,10 @@ func TestAWatchThatAwaitsApprovalCanBeRefused(t *testing.T) {
 		return w.ID
 	}
 	watch := create()
+	// A watch says how many agents of its cluster are connected: with none it would watch nothing.
+	if _, b := f.call("alice-token", "GET", "/api/watches", nil); !strings.Contains(string(b), `"agents":1`) {
+		t.Fatalf("the watch does not say that an agent of its cluster is connected: %s", b)
+	}
 	for _, token := range []string{"dave-token", "alice-token"} {
 		if code, _ := f.call(token, "POST", "/api/watches/"+watch+"/deny", nil); code == 200 {
 			t.Fatalf("%s refused a watch", token)
