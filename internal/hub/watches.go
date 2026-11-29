@@ -245,7 +245,7 @@ func (h *Hub) approveWatch(w http.ResponseWriter, r *http.Request, u User) error
 }
 
 func (h *Hub) denyWatch(w http.ResponseWriter, r *http.Request, u User) error {
-	why, err := denialReason(w, r)
+	why, err := denialReason(r)
 	if err != nil {
 		return err
 	}
@@ -254,9 +254,9 @@ func (h *Hub) denyWatch(w http.ResponseWriter, r *http.Request, u User) error {
 
 // denialReason reads why a request is denied, which who denies may say for
 // the requester to read: {"reason": "..."}. A body is not needed.
-func denialReason(w http.ResponseWriter, r *http.Request) (string, error) {
+func denialReason(r *http.Request) (string, error) {
 	var said struct{ Reason string }
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&said); err != nil && !errors.Is(err, io.EOF) {
+	if err := json.NewDecoder(r.Body).Decode(&said); err != nil && !errors.Is(err, io.EOF) {
 		return "", errStatus{http.StatusBadRequest, "the reason of a denial is sent as {\"reason\": \"...\"}"}
 	}
 	return strings.TrimSpace(said.Reason), nil

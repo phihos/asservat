@@ -781,7 +781,7 @@ func (h *Hub) decide(state string) func(http.ResponseWriter, *http.Request, User
 		var why string
 		if state == api.StateDenied {
 			var err error
-			if why, err = denialReason(w, r); err != nil {
+			if why, err = denialReason(r); err != nil {
 				return err
 			}
 		}
