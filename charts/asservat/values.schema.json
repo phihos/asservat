@@ -1,0 +1,416 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "tag": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "pullPolicy": {
+          "type": [
+            "string",
+            "number"
+          ]
+        }
+      }
+    },
+    "debuginfodURLs": {
+      "type": "array"
+    },
+    "hub": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "adminGroups": {
+          "type": "array"
+        },
+        "retention": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "allowSelfApproval": {
+          "type": "boolean"
+        },
+        "approvals": {
+          "type": "integer"
+        },
+        "requireReason": {
+          "type": "boolean"
+        },
+        "auditToLog": {
+          "type": "boolean"
+        },
+        "localCluster": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "clusters": {
+          "type": "array"
+        },
+        "alertToken": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "alertmanagerConfig": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "labels": {
+              "type": "object"
+            }
+          }
+        },
+        "users": {
+          "type": "array"
+        },
+        "oidc": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "issuer": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "clientID": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "clientSecret": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "scopes": {
+              "type": "array"
+            },
+            "redirectURL": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "usernameClaim": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "groupsClaim": {
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          }
+        },
+        "database": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          }
+        },
+        "storage": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "size": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "storageClassName": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "s3": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "endpoint": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "bucket": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "insecure": {
+                  "type": "boolean"
+                },
+                "existingSecret": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "port": {
+              "type": "integer"
+            },
+            "nodePort": {}
+          }
+        },
+        "ingress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "className": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "annotations": {
+              "type": "object"
+            },
+            "host": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "tlsSecretName": {
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "port": {
+              "type": "integer"
+            },
+            "serviceMonitor": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "labels": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requests": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "cpu": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "memory": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "postgres": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "size": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "storageClassName": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requests": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "cpu": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "memory": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "hubURL": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "token": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "existingSecret": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "caCert": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "coreHandler": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "hostPath": {
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          }
+        },
+        "tolerations": {
+          "type": "array"
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requests": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "cpu": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "memory": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "global": {
+      "type": "object"
+    }
+  },
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}

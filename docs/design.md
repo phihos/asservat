@@ -1105,6 +1105,12 @@ files asks first.
   clusters and states, no workload, namespace or person. A cluster with
   fewer agents connected than it has nodes is what to alert on: it shows
   otherwise only when evidence is wanted. Agents serve nothing.
+- **Values.** The chart has a schema of its values
+  (`values.schema.json`): a key it does not know, as one that is
+  misspelled, and a value of the wrong kind are refused by `helm install`
+  and `helm upgrade`, where they were ignored or failed only when the hub
+  started. A new value gets its entry there with its default; `helm lint`
+  fails without it.
 - **Versions.** The binary knows the commit it was built from. An agent
   tells the hub when it connects, the hub lists it with the cluster's
   nodes (`versions` of `GET /api/clusters`) and says its own (`version` of
