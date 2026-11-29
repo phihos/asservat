@@ -659,7 +659,7 @@ async function loadCaptures() {
         return `<div class="rec rec-${esc(r.state)}"><div class="of"><span class="mark" title="${marks[r.state]?.[1] || ''}">${marks[r.state]?.[0] || ''}</span><b>${esc(kindNames[kind] || kind)}</b>${given ? `<span class="given">${esc(given)}</span>` : ''}${r.message ? `<span class="said">${esc(r.message)}</span>` : ''}</div>${of(kind).map(fileLine).join('')}</div>`;
       }).join('');
       const others = of('').map(fileLine).join('');
-      const head = `<span>${esc(t.pod)}</span><span class="muted">on ${esc(t.node || 'no node')}${t.recordings?.length ? '' : ' · ' + esc(t.state)}</span>`;
+      const head = `<span>${esc(t.pod)}</span><span class="muted">on ${esc(t.node || 'no node')}${t.recordings?.length ? '' : ' · ' + (c.state === 'PendingApproval' ? 'waits for the approval' : esc(t.state))}</span>`;
       const body = `${groups}${others ? `<div class="rec"><div class="of"><b>Other files</b></div>${others}</div>` : ''}`
         + (t.message && !t.recordings?.some(r => r.message) ? `<div class="muted">${esc(t.message)}</div>` : '');
       if (!folds) return `<div class="podbox open"><div class="pod">${head}</div>${body}</div>`;
