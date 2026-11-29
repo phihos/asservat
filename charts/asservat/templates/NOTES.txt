@@ -1,14 +1,27 @@
 {{- if .Values.hub.enabled }}
+{{- if and .Values.hub.ingress.enabled .Values.hub.ingress.host }}
+The hub serves the console and API at http{{ if .Values.hub.ingress.tlsSecretName }}s{{ end }}://{{ .Values.hub.ingress.host }}
+{{- else }}
 The hub serves the console and API on service {{ .Release.Name }}-hub, port {{ .Values.hub.service.port }}:
 
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-hub 8080:{{ .Values.hub.service.port }}
-
-Sign in with a token from hub.users{{ if .Values.hub.oidc.issuer }} or an ID token of {{ .Values.hub.oidc.issuer }}{{ end }}.
+{{- end }}
+{{ if or .Values.hub.users .Values.hub.oidc.issuer }}
+Sign in {{ if .Values.hub.users }}with a token from hub.users{{ end }}{{ if and .Values.hub.users .Values.hub.oidc.issuer }}, or {{ end }}{{ if .Values.hub.oidc.issuer }}with single sign-on at {{ .Values.hub.oidc.issuer }}{{ end }}.
+{{- else }}
+Nobody can sign in yet: hub.users is empty and hub.oidc.issuer is not set.
+Give at least one user a name, a token of 32 or more characters and a
+group, and name the administrators' groups in hub.adminGroups.
+{{- end }}
 To join another cluster, list it under hub.clusters with a join token and
 install this chart there with hub.enabled=false, agent.hubURL and the same
 agent.token.
 {{- else }}
 The node agents connect to {{ .Values.agent.hubURL }}.
+Their nodes appear on the Clusters page of the hub's console. If they do
+not, an agent's log says why:
+
+  kubectl -n {{ .Release.Namespace }} logs ds/{{ .Release.Name }}-agent --tail=20
 {{- end }}
 {{- if eq (toString .Values.image.tag) "main" }}
 
