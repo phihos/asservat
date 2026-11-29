@@ -949,8 +949,9 @@ func (h *Hub) decides(ctx context.Context, u User, cluster, namespace, requester
 const approvalsWait = 5 * time.Second
 
 // listApprovals lists the requests that wait for this user's word: those
-// of others, in namespaces where the user may approve, which the user has
-// not approved yet.
+// of others, in namespaces where the user may approve. Where several
+// approvals are needed, one that the user has approved stays in the list,
+// with the names so far, until it is decided: they see whom else to ask.
 func (h *Hub) listApprovals(w http.ResponseWriter, r *http.Request, u User) error {
 	captures, watches, err := h.Store.Awaiting(r.Context())
 	if err != nil {
@@ -961,16 +962,13 @@ func (h *Hub) listApprovals(w http.ResponseWriter, r *http.Request, u User) erro
 	// with every change, and a cluster that is slow to answer must not hold
 	// it up. Such a cluster lets nobody approve this time.
 	asked := map[Place]bool{}
-	wants := func(requester string, approvals []string) bool {
-		return requester != u.Name && !slices.Contains(approvals, u.Name)
-	}
 	for _, c := range captures {
-		if wants(c.Requester, c.Approvals) {
+		if c.Requester != u.Name {
 			asked[Place{c.Cluster, c.Namespace}] = false
 		}
 	}
 	for _, watch := range watches {
-		if wants(watch.Requester, watch.Approvals) {
+		if watch.Requester != u.Name {
 			asked[Place{watch.Cluster, watch.Namespace}] = false
 		}
 	}
@@ -988,20 +986,17 @@ func (h *Hub) listApprovals(w http.ResponseWriter, r *http.Request, u User) erro
 		})
 	}
 	answers.Wait()
-	mine := func(cluster, namespace, requester string, approvals []string) bool {
-		return wants(requester, approvals) && asked[Place{cluster, namespace}]
-	}
 	list := struct {
 		Captures []api.Capture `json:"captures"`
 		Watches  []api.Watch   `json:"watches"`
 	}{[]api.Capture{}, []api.Watch{}}
 	for _, c := range captures {
-		if mine(c.Cluster, c.Namespace, c.Requester, c.Approvals) {
+		if asked[Place{c.Cluster, c.Namespace}] {
 			list.Captures = append(list.Captures, c)
 		}
 	}
 	for _, watch := range watches {
-		if mine(watch.Cluster, watch.Namespace, watch.Requester, watch.Approvals) {
+		if asked[Place{watch.Cluster, watch.Namespace}] {
 			list.Watches = append(list.Watches, watch)
 		}
 	}

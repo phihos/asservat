@@ -646,6 +646,14 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
     }
     const buttons = await run(`return [...document.querySelectorAll('#approvals button')].map(b => b.dataset.act + ' ' + b.dataset.path).join(', ')`);
     if (buttons !== 'approve captures, deny captures, approve watches, deny watches') throw new Error('the decisions offered: ' + buttons);
+    // Where two approvals are needed, what has this user's stays, without a decision to make, and says whose is there;
+    // the requester's own line says how far it is as well.
+    const mine = await run(`return me.name`);
+    hostile = [[/^\/api\/approvals$/, {captures: [{...waiting.captures[0], approvals: [mine]}], watches: []}], [/^\/api\/captures(\?.*)?$/, [{...captureOf(podsOf(1)), state: 'PendingApproval', sensitive: true, artifacts: [], approvals: ['carol']}]]];
+    const given = JSON.parse(await run(`const needed = me.approvalsNeeded; me.approvalsNeeded = 2; await loadCaptures(); await new Promise(r => setTimeout(r, 400)); me.approvalsNeeded = needed;
+      const a = document.getElementById('approvals'); return JSON.stringify({said: a.innerText, buttons: a.querySelectorAll('button').length, line: document.querySelector('.capture .line').innerText})`));
+    if (!/approval of others/i.test(given.said) || !/You approved\. It waits for 1 more approval\./.test(given.said) || !given.said.includes('1 of 2 approvals: ' + mine) || given.buttons) throw new Error('a request that has this user\'s approval: ' + JSON.stringify(given));
+    if (!given.line.includes('1 of 2 approvals: carol')) throw new Error('the line of a capture that awaits its second approval says: ' + given.line);
     // With nothing to decide there is nothing of it.
     hostile = [[/^\/api\/approvals$/, {captures: [], watches: []}], [/^\/api\/captures(\?.*)?$/, []]];
     await run(`loadCaptures()`); await sleep(400);

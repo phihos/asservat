@@ -1063,6 +1063,9 @@ files asks first.
   many, each of another person and none of the requester. It stays
   `PendingApproval`, with the names of those who approved so far
   (`approvals`), until the last approves; `approver` then names them all.
+  The requester's line in the list says how far it is ("1 of 2 approvals:
+  carol"), and who has approved keeps seeing it wait among what awaits
+  them, without a decision left to make, so that both know whom to ask.
   One refusal denies it. Where an administrator may approve their own
   requests, theirs counts as the first, and the request waits for the
   others. A watch is approved the same way, once, for all its captures,
