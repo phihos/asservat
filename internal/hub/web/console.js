@@ -70,7 +70,13 @@ async function start() {
   $('nav').hidden = $('newButton').hidden = false;
   $('auditNav').hidden = !me.admin;
   route();
-  await Promise.all([loadClusters().then(restoreForm), loadLists()]);
+  try {
+    await Promise.all([loadClusters().then(restoreForm), loadLists()]);
+  } catch (err) {
+    // The session ended while the page was loading: the sign-in page is shown and says so. Anything else is said at the top.
+    if (!sessionEnded) $('error').textContent = err.message;
+    return;
+  }
   comeBack();
   new EventSource('/api/events').onmessage = guard(e => e.data === 'audit' ? followAudit() : e.data === 'agents' ? loadWatches() : loadLists());
 }

@@ -814,6 +814,12 @@ await check('desk: trouble on the way to the hub is said in plain words', async 
     try { await start(); } finally { window.fetch = real; }
     return JSON.stringify({login: !document.getElementById('login').hidden, said: document.getElementById('loginProblem').innerText})`).then(JSON.parse);
   if (!opened.login || !/cannot be reached/.test(opened.said)) throw new Error('a page opened without a hub shows ' + JSON.stringify(opened));
+  // A session that ends while the page is loading leads to the sign-in page as well, and throws nothing into the browser's console.
+  const loading = await run(`const real = window.fetch; let n = 0;
+    window.fetch = (url, options) => /\\/api\\/me$/.test(String(url)) && !n++ ? real(url, options) : /\\/api\\/login$/.test(String(url)) ? real(url, options) : Promise.resolve(new Response('{"error":"sign in with a bearer token"}', {status: 401, headers: {'Content-Type': 'application/json'}}));
+    let thrown = ''; try { await start(); } catch (err) { thrown = err.message; } finally { window.fetch = real; }
+    return JSON.stringify({thrown, login: !document.getElementById('login').hidden, said: document.getElementById('loginProblem').innerText})`).then(JSON.parse);
+  if (loading.thrown || !loading.login || !/session has ended/.test(loading.said)) throw new Error('a session that ends while the page loads: ' + JSON.stringify(loading));
   // Signed in again, as its user would be.
   await run(`location.reload()`); await sleep(1500);
   await until('the list again', `return !document.getElementById('app').hidden`);
