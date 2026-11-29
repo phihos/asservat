@@ -484,7 +484,10 @@ function followAudit() {
   return auditAsking;
 }
 async function takeAudit() {
-  const page = await call('GET', `/api/audit?limit=${auditPage}${auditNarrow()}`);
+  // An answer belongs to the narrowing it was asked for: one that comes after that changed is dropped.
+  const of = auditNarrow();
+  const page = await call('GET', `/api/audit?limit=${auditPage}${of}`);
+  if (of !== auditNarrow()) return;
   const known = new Set(auditEntries.map(e => e.id));
   const news = page.filter(e => !known.has(e.id));
   // A whole page of new entries reaches none that is shown: more may lie between.
@@ -507,7 +510,9 @@ function showAuditLive() {
 async function loadAudit(fresh) {
   // A page begins where the last one ended: at its moment, below its entry.
   const last = auditEntries.at(-1), before = fresh || !last ? '' : `&before=${encodeURIComponent(last.at)}&beforeId=${last.id}`;
-  const page = await call('GET', `/api/audit?limit=${auditPage}${auditNarrow()}${before}`);
+  const of = auditNarrow();
+  const page = await call('GET', `/api/audit?limit=${auditPage}${of}${before}`);
+  if (of !== auditNarrow()) return; // asked for another narrowing than the one that is shown now
   auditEntries = fresh ? page : auditEntries.concat(page);
   if (fresh) { auditHeld = 0; auditNew = new Set(); }
   $('auditOlderLine').hidden = page.length < auditPage;
