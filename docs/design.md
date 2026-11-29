@@ -137,6 +137,13 @@ what the condition needs under `when.params`, every value as a string:
 `"when": {"kind": "log", "params": {"pattern": "timeout"}}`. Without
 `when` the watch waits for a crash.
 
+A watch is carried out by the agents of its cluster and waits with the hub
+while none is connected. That it then watches nothing is not seen from the
+watch, so the hub says with every watch it lists how many agents of its
+cluster are connected (`agents`), and the console writes "Not watching: no
+agent of this cluster is connected" at a watch that has none. Consoles are
+told when an agent comes or goes.
+
 | Condition (`when.kind`) | Met when | The capture finds |
 | --- | --- | --- |
 | `crash` (the default) | A container terminates with an exit code other than zero, which includes being killed for exceeding its memory limit | What the crashed container left behind, see below |

@@ -151,7 +151,13 @@ func (h *Hub) agentStream(w http.ResponseWriter, r *http.Request, cluster string
 	// Register first, so that a task dispatched from now on is not missed;
 	// one that is also in the sync is started once by the agent.
 	ch := h.agents.connect(cluster, node)
-	defer h.agents.disconnect(cluster, node, ch)
+	// The consoles are told when an agent comes and when it goes: a watch
+	// of its cluster says there whether anything watches.
+	h.hint("changed")
+	defer func() {
+		h.agents.disconnect(cluster, node, ch)
+		h.hint("changed")
+	}()
 	open, err := h.Store.OpenTasks(r.Context(), cluster, node)
 	if err != nil {
 		return err
