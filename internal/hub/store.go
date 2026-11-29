@@ -610,14 +610,14 @@ func (s *Store) Watches(ctx context.Context, requester string) ([]api.Watch, err
 }
 
 // CapturesOf returns the captures that each of the watches has made, by
-// the watch's ID, oldest first. It reads the captures that are there:
-// their number is bounded by the retention.
+// the watch's ID, oldest first, found by the index on the captures that a
+// watch made (captures_watch).
 func (s *Store) CapturesOf(ctx context.Context, watches []string) (map[string][]api.WatchCapture, error) {
 	made := map[string][]api.WatchCapture{}
 	if len(watches) == 0 {
 		return made, nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT request->>'watch', id::text, number FROM captures WHERE request->>'watch' = ANY($1) ORDER BY number`, watches)
+	rows, err := s.db.Query(ctx, `SELECT request->>'watch', id::text, number FROM captures WHERE request ? 'watch' AND request->>'watch' = ANY($1) ORDER BY number`, watches)
 	if err != nil {
 		return nil, err
 	}

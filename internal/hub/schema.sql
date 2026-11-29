@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS captures (
 ALTER TABLE captures ADD COLUMN IF NOT EXISTS number bigserial;
 CREATE INDEX IF NOT EXISTS captures_created ON captures (created_at DESC);
 CREATE INDEX IF NOT EXISTS captures_expires ON captures (expires_at);
+-- The captures that a watch made, for the list of watches, which names them.
+CREATE INDEX IF NOT EXISTS captures_watch ON captures ((request->>'watch')) WHERE request ? 'watch';
 
 CREATE TABLE IF NOT EXISTS tasks (
   capture_id uuid NOT NULL REFERENCES captures ON DELETE CASCADE,

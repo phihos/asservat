@@ -99,11 +99,17 @@ func (h *Hub) watches(ctx context.Context, u User) ([]api.Watch, error) {
 	}
 	// And what it has recorded so far: a watch that only counts down says
 	// neither that it fired nor where its captures are.
+	// Without them a watch is listed all the same: they are a way to its
+	// captures, not what the list is for.
 	made, err := h.Store.CapturesOf(ctx, ids)
+	if err != nil {
+		slog.Warn("the captures that watches made were not read", "error", err)
+		return list, nil
+	}
 	for i := range list {
 		list[i].Captures = made[list[i].ID]
 	}
-	return list, err
+	return list, nil
 }
 
 // Unwatch ends a watch of the user, or any for an administrator.

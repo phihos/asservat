@@ -528,12 +528,16 @@ function drawAudit() {
 }
 
 // The watches first: a capture says whether its watch still waits.
-const loadLists = async () => { await loadWatches(); await loadCaptures(); };
+const loadLists = async () => { await loadWatches(false); await loadCaptures(); };
 // waiting holds the watches that still wait, by ID: a capture leads to its watch only while there is one.
 let waiting = new Set();
-async function loadWatches() {
+// redraw is false where the captures are loaded right after anyway.
+async function loadWatches(redraw = true) {
   const list = await call('GET', '/api/watches');
+  const before = [...waiting].join();
   waiting = new Set(list.map(w => w.id));
+  // A capture says whether its watch still waits: where that changed and the watches were loaded alone, the captures are written anew.
+  if (redraw && before !== [...waiting].join()) guard(loadCaptures, 'capturesProblem')();
   $('watchTable').hidden = !list.length; $('noWatches').hidden = !!list.length;
   $('watchCount').textContent = list.length || '';
   $('watches').innerHTML = list.map(w => `<tr class="${freshClass(w.id)}" data-watch="${w.id}"><td>${new Date(w.createdAt).toLocaleString()}<div class="muted">${esc(w.requester)}</div></td>
