@@ -671,6 +671,19 @@ id=$(capture "$ALICE" "$(target edge pcap '{"durationSeconds":3,"params":{"paylo
 [ "$(ok "$CAROL" POST "/api/captures/$id/approve" | jq -r .approver)" = carol ] || fail "the approver's approval"
 completed "$ALICE" "$id"
 [ "$(status "$CAROL" GET "/api/captures/$id")" = 404 ] || fail "the approver sees what was recorded"
+# A watch that she does not want she refuses: it is gone, and the audit log
+# says who refused it and for which workload. Nobody else refuses it, and
+# one that she approved runs and is no longer hers to refuse.
+unwanted=$(ok "$ALICE" POST /api/watches "$(target edge pcap '{"params":{"payload":"true"},"reason":"for carol to refuse"}')" | jq -r .id)
+[ "$(ok "$CAROL" GET /api/approvals | jq -r --arg id "$unwanted" '[.watches[] | select(.id == $id) | .requester + ": " + .reason] | join("")')" = "alice: for carol to refuse" ] || fail "the approver is not shown the watch"
+[ "$(status "$MALLORY" POST "/api/watches/$unwanted/deny")" = 404 ] || fail "someone without the right refused a watch"
+[ "$(status "$CAROL" POST "/api/watches/$unwanted/deny")" = 200 ] || fail "the approver's refusal of a watch"
+[ "$(ok "$ALICE" GET /api/watches | jq -r --arg id "$unwanted" '[.[] | select(.id == $id)] | length')" = 0 ] || fail "the refused watch is still there"
+[ "$(ok "$ROOT" GET '/api/audit?limit=20' | jq -r '[.[] | select(.action == "watch.deny") | .actor + " " + .detail.workload] | first')" = "carol Deployment/web" ] || fail "the audit log does not say who refused the watch: $(ok "$ROOT" GET '/api/audit?limit=5')"
+wanted=$(ok "$ALICE" POST /api/watches "$(target edge pcap '{"params":{"payload":"true"}}')" | jq -r .id)
+[ "$(ok "$CAROL" POST "/api/watches/$wanted/approve" | jq -r .approver)" = carol ] || fail "the approver's approval of a watch"
+[ "$(status "$CAROL" POST "/api/watches/$wanted/deny")" = 409 ] || fail "a watch that runs was refused"
+ok "$ALICE" DELETE "/api/watches/$wanted" >/dev/null
 
 log "a crash watch records the crashed pod (edge): packets from before the crash and the crashed instance's logs"
 [ "$(status "$MALLORY" POST /api/watches "$(target edge pod-state)")" = 403 ] || fail "mallory watched"
