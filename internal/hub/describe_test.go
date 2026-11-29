@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -441,5 +442,56 @@ func TestMetrics(t *testing.T) {
 	}
 	if said.Code != 200 || strings.Contains(text, "alice") || strings.Contains(text, "payments") {
 		t.Fatal("the metrics name a person or a namespace, or failed:", said.Code)
+	}
+}
+
+// The hub tells nobody that a request waits for approval, so its figures
+// say how many do, captures and watches alike: an alert on them is how
+// approvers are told.
+func TestMetricsCountRequestsThatAwaitApproval(t *testing.T) {
+	dsn := os.Getenv("ASSERVAT_TEST_DSN")
+	if dsn == "" {
+		t.Skip("ASSERVAT_TEST_DSN is not set")
+	}
+	ctx := context.Background()
+	store, err := OpenStore(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	h, err := New(Config{Store: store, Blobs: DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, WorkDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := func() int {
+		said := httptest.NewRecorder()
+		h.Metrics().ServeHTTP(said, httptest.NewRequest("GET", "/metrics", nil))
+		found := regexp.MustCompile(`(?m)^asservat_approvals_waiting (\d+)$`).FindStringSubmatch(said.Body.String())
+		if found == nil || !regexp.MustCompile(`(?m)^asservat_approvals_waiting_oldest_seconds \d+$`).MatchString(said.Body.String()) {
+			t.Fatalf("the metrics do not say how many requests await approval and for how long:\n%s", said.Body.String())
+		}
+		n, _ := strconv.Atoi(found[1])
+		return n
+	}
+	before := waiting()
+	c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StatePendingApproval, ExpiresAt: time.Now().Add(time.Hour)}
+	c.Cluster, c.Namespace, c.Workload = "m"+c.ID[:8], "payments", "Deployment/api"
+	if err := store.CreateCapture(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	defer h.remove(ctx, c.ID)
+	asked := api.Watch{ID: uuid.NewString(), Requester: "alice", Sensitive: true, Remaining: 1, When: api.Condition{Kind: "crash"}}
+	asked.Cluster, asked.Namespace, asked.Workload = c.Cluster, "payments", "Deployment/api"
+	approved := asked
+	approved.ID, approved.Approver = uuid.NewString(), "root"
+	for _, w := range []api.Watch{asked, approved} {
+		if err := store.CreateWatch(ctx, w, nil); err != nil {
+			t.Fatal(err)
+		}
+		defer store.DeleteWatch(ctx, w.ID)
+	}
+	// Other tests share the database, so what counts is that these two are among them.
+	if after := waiting(); after < before+2 {
+		t.Fatalf("a capture and a watch that await approval raised the figure from %d to %d", before, after)
 	}
 }
