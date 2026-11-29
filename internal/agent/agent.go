@@ -148,7 +148,7 @@ func (a *Agent) request(ctx context.Context, method, path string, body io.Reader
 		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 			return nil, err
 		}
-		return nil, refused{err}
+		return nil, refused{err, res.StatusCode}
 	}
 	return res, nil
 }
@@ -164,13 +164,16 @@ func (a *Agent) post(ctx context.Context, path string, v any) error {
 
 // refused is the hub's own answer that a request failed, which the hub's
 // coming back does not change.
-type refused struct{ error }
+type refused struct {
+	error
+	status int // the HTTP status it was refused with
+}
 
-// gone tells the hub's answer for a capture that is there no more (404) or
-// has ended (409), as one that was deleted or cancelled while it ran.
+// gone tells the hub's answer for a task whose capture is there no more or
+// has ended (404), as one that was deleted or cancelled while it ran.
 func gone(err error) bool {
 	var no refused
-	return errors.As(err, &no) && (strings.Contains(err.Error(), ": 404 ") || strings.Contains(err.Error(), ": 409 "))
+	return errors.As(err, &no) && no.status == http.StatusNotFound
 }
 
 // reconnected tells what waits for the hub that the stream to it is open.
@@ -245,12 +248,13 @@ func (a *Agent) stream(ctx context.Context) (connected bool, err error) {
 // then and does not reach now is more likely away, as while it restarts,
 // than at another address.
 func whyNotConnected(err error, connected, before bool, hubURL string) string {
+	var no refused
 	switch {
 	case connected:
 		return "the connection to the hub ended"
-	case err != nil && strings.Contains(err.Error(), " 401 "):
+	case errors.As(err, &no) && no.status == http.StatusUnauthorized:
 		return "the hub does not know this agent's join token: it has to be the token of a cluster in the hub's values (hub.clusters), and agent.token here"
-	case errors.As(err, &refused{}):
+	case errors.As(err, &no):
 		// Something answered, and not as a hub lets an agent in: another
 		// server at this address, or a hub that failed.
 		return "what answers at " + hubURL + " does not take this agent: check that agent.hubURL is the hub's own address; the error says what it answered"
