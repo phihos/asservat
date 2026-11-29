@@ -804,7 +804,12 @@ async function restoreKept() {
 async function restoreForm() {
   try { await restoreKept(); } catch {
     try { sessionStorage.removeItem('newCapture'); } catch { /* nothing was kept */ }
+    // From the clusters on, with none chosen: what follows is loaded for the choice that is made then.
+    $('cluster').innerHTML = '';
     await loadClusters().catch(() => {});
+    $('captureForm').reset();
+    showParams();
+    showStep(1);
   }
   formRestored = true;
 }

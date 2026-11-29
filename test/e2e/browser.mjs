@@ -255,11 +255,14 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       pattern: document.getElementById('logPattern').value, logs: document.querySelector('[data-of=logs][data-param=tailLines]').value + ' ' + document.querySelector('[data-of=logs][data-param=previous]').value, reason: document.getElementById('reason').value, step: document.querySelector('#steps li.on')?.dataset.go, shown: !!document.getElementById('logPattern').offsetParent})`));
     if (back.place !== entered || back.kinds !== 'pod-state,logs,cpu' || back.logs !== '200 true' || back.when !== 'log' || back.pattern !== 'timeout|refused' || back.reason !== 'why it hangs' || back.step !== '4' || !back.shown)
       throw new Error('after a reload the form holds ' + JSON.stringify(back) + ', entered was ' + entered);
-    // A place that is gone meanwhile does not keep the page from starting: the form starts anew and the page follows what happens.
-    await run(`const kept = JSON.parse(sessionStorage.getItem('newCapture')); kept.entered.cluster = 'a-cluster-that-is-gone'; kept.entered.namespace = 'gone'; sessionStorage.setItem('newCapture', JSON.stringify(kept)); location.reload()`);
-    await sleep(1500);
-    await until('the page with a place that is gone', `return !document.getElementById('app').hidden && document.getElementById('cluster').options.length > 0`, 20);
-    await sleep(600);
+    // A place that is refused meanwhile does not keep the page from starting: what was kept is dropped and the form starts anew, with its lists to choose from.
+    const anew = JSON.parse(await run(`const real = window.fetch;
+      window.fetch = (url, options) => /\\/namespaces(\\/|$)/.test(String(url)) ? Promise.resolve(new Response('{"error":"you may not capture here any more"}', {status: 403, headers: {'Content-Type': 'application/json'}})) : real(url, options);
+      try { await restoreForm(); } finally { window.fetch = real; }
+      await loadNamespaces();
+      return JSON.stringify({kept: sessionStorage.getItem('newCapture') === null || !JSON.parse(sessionStorage.getItem('newCapture')).entered.logPattern, pattern: document.getElementById('logPattern').value,
+        step: document.querySelector('#steps li.on')?.dataset.go, namespaces: [...document.getElementById('namespace').options].filter(o => o.value).length})`));
+    if (!anew.kept || anew.pattern || anew.step !== '1' || !anew.namespaces) throw new Error('after a kept place was refused the form holds ' + JSON.stringify(anew));
     // Sent or put away, it is a form that nobody has filled in again.
     await run(`sessionStorage.removeItem('newCapture')`);
   });
