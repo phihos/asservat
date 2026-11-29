@@ -525,6 +525,17 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
     for (const want of ['platform-admins and sre', 'approve in payments', 'ask one of them'])
       if (!said.includes(want)) throw new Error(`a request that waits says "${said}", without "${want}"`);
   });
+  // A request that was denied says by whom and why, and nothing about an approval or about how long it took.
+  await check('desk: a denied request says by whom and why', async () => {
+    await send('Emulation.setDeviceMetricsOverride', {width: 1400, height: 900, deviceScaleFactor: 1, mobile: false});
+    const denied = {id: made, number: 9, cluster: 'c', namespace: 'payments', workload: 'Deployment/w', requester: 'alice', state: 'Denied', approver: 'carol', message: 'ask the data owner first', sensitive: true,
+      createdAt: new Date(Date.now() - 120000).toISOString(), finishedAt: new Date().toISOString(), recordings: [{kind: 'coredump'}], tasks: [], artifacts: []};
+    hostile = [[/^\/api\/captures(\?.*)?$/, [denied]]];
+    await run(`toggled.set(${JSON.stringify(made)}, true); await loadCaptures()`); await sleep(400);
+    const said = await run(`return document.querySelector('.capture.open').innerText`);
+    if (!said.includes('denied by carol') || !said.includes('ask the data owner first')) throw new Error('a denied request says: ' + said.replace(/\n+/g, ' | ').slice(0, 300));
+    if (/approved by|took /.test(said)) throw new Error('a denied request speaks of an approval or of its duration: ' + said.replace(/\n+/g, ' | ').slice(0, 300));
+  });
   // The button of a capture's line that is the thing to do, as "Stop and
   // keep", is filled like every such button: without its ground, its dark
   // words stood on the dark page of a dark system and were hardly read.

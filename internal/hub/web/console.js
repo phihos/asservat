@@ -590,6 +590,13 @@ const podsOpen = 5, podsToggled = kept('openPods');
 let captureFilter = 'all';
 const inProgress = c => ['PendingApproval', 'Queued', 'Running'].includes(c.state);
 // Where a request needs several approvals: how far it is, and whether this user has given theirs.
+// denial asks who denies a request for the reason, which the requester reads
+// and the audit log keeps: an object to send, with or without one, or null
+// where the denial was called off.
+function denial() {
+  const why = prompt('Why do you deny it? The requester reads this, and the audit log keeps it. You can leave it empty.', '');
+  return why === null ? null : {reason: why.trim()};
+}
 // Who may approve a request for a namespace, as far as the hub knows it by name, and that they have to be asked.
 const whoApproves = namespace => `${me.approverGroups?.length ? `Members of ${esc(list(me.approverGroups))}` : 'Administrators'} may approve this, and anyone whom the cluster lets approve in ${esc(namespace)}. Asservat tells nobody that it waits: ask one of them.`;
 const approvalsOf = r => me.approvalsNeeded > 1 ? `${(r.approvals || []).length} of ${me.approvalsNeeded} approvals${(r.approvals || []).length ? ': ' + esc(r.approvals.join(', ')) : ''}` : '';
@@ -669,7 +676,7 @@ async function loadCaptures() {
       return `<div class="podbox folds${shown ? ' open' : ''}"><button class="pod" data-pod="${esc(key)}" aria-expanded="${shown}">${head}<span class="went">${went}</span><span class="muted">${mine.length ? `${plural(mine.length, 'file')}, ${fileSize(mine.reduce((n, a) => n + a.size, 0))}` : 'no files'}</span></button><div class="podbody">${body}</div></div>`;
     }).join('') || '<div class="muted">No pods were recorded.</div>';
     const facts = [c.reason && `“${esc(c.reason)}”`, c.durationSeconds ? `time frame ${c.durationSeconds} s` : '', c.watch ? `recorded by ${waiting.has(c.watch) ? '<a href="#watches" title="The watch still waits: go to the watches">a watch</a>' : '<span title="The watch has ended: it made all its recordings, or was deleted.">a watch that has ended</span>'}${c.on ? ' (' + esc(conditions[c.on] || c.on) + ')' : ''}` : '',
-      c.approver ? (c.approver === c.requester ? '' : 'approved by ' + esc(c.approver)) : c.sensitive ? (c.state === 'PendingApproval' && approvalsOf(c) || 'needs approval') : '', c.finishedAt && !inProgress(c) && new Date(c.finishedAt) > new Date(c.createdAt) ? `took ${took(c)}` : '',
+      c.approver ? (c.state === 'Denied' ? 'denied by ' + esc(c.approver) : c.approver === c.requester ? '' : 'approved by ' + esc(c.approver)) : c.sensitive ? (c.state === 'PendingApproval' && approvalsOf(c) || 'needs approval') : '', c.finishedAt && !inProgress(c) && c.state !== 'Denied' && new Date(c.finishedAt) > new Date(c.createdAt) ? `took ${took(c)}` : '',
       c.artifacts.length ? `${plural(c.artifacts.length, 'file')}, ${fileSize(c.artifacts.reduce((n, a) => n + a.size, 0))}, kept until ${new Date(c.expiresAt).toLocaleDateString()}` : ''].filter(Boolean).join(' · ');
     // Its requester and administrators may change a capture; others see one that is shared with them.
     const mine = me.admin || c.requester === me.name;
@@ -908,7 +915,9 @@ function summarize() {
 }
 $('watches').onclick = guard(async e => {
   if (!e.target.dataset.id) return;
-  if (['approve', 'deny'].includes(e.target.dataset.act)) await call('POST', `/api/watches/${e.target.dataset.id}/${e.target.dataset.act}`);
+  const why = e.target.dataset.act === 'deny' ? denial() : undefined;
+  if (why === null) return;
+  if (['approve', 'deny'].includes(e.target.dataset.act)) await call('POST', `/api/watches/${e.target.dataset.id}/${e.target.dataset.act}`, why);
   else if (e.target.dataset.act === 'record') await call('POST', `/api/watches/${e.target.dataset.id}/record`);
   else await call('DELETE', `/api/watches/${e.target.dataset.id}`);
   await loadWatches();
@@ -932,7 +941,9 @@ $('states').onclick = guard(async e => {
 $('approvals').onclick = guard(async e => {
   const {path, id, act} = e.target.dataset;
   if (!act) return;
-  await call('POST', `/api/${path}/${id}/${act}`);
+  const why = act === 'deny' ? denial() : undefined;
+  if (why === null) return;
+  await call('POST', `/api/${path}/${id}/${act}`, why);
   await loadCaptures();
 }, 'capturesProblem');
 $('captures').onclick = guard(async e => {
@@ -959,8 +970,10 @@ $('captures').onclick = guard(async e => {
   // Files that are deleted are gone for everyone.
   const number = card.querySelector('.number'), files = card.querySelectorAll('.file').length;
   if (act === 'delete' && !running && files && !confirm(`Delete capture ${number.textContent} and its ${files === 1 ? 'file' : files + ' files'}? This cannot be undone.`)) return;
+  const why = act === 'deny' ? denial() : undefined;
+  if (why === null) return;
   if (act === 'share') await call('POST', `/api/captures/${id}/share`, {shared: !!e.target.dataset.shared});
-  else await call(act === 'delete' ? 'DELETE' : 'POST', `/api/captures/${id}` + (act === 'delete' ? '' : '/' + act));
+  else await call(act === 'delete' ? 'DELETE' : 'POST', `/api/captures/${id}` + (act === 'delete' ? '' : '/' + act), why);
   await loadCaptures();
 }, 'capturesProblem');
 showParams();

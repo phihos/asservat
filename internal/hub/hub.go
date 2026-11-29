@@ -778,7 +778,14 @@ func (h *Hub) getCapture(w http.ResponseWriter, r *http.Request, u User) error {
 
 func (h *Hub) decide(state string) func(http.ResponseWriter, *http.Request, User) error {
 	return func(w http.ResponseWriter, r *http.Request, u User) error {
-		c, err := h.Decide(r.Context(), u, r.PathValue("id"), state)
+		var why string
+		if state == api.StateDenied {
+			var err error
+			if why, err = denialReason(w, r); err != nil {
+				return err
+			}
+		}
+		c, err := h.Decide(r.Context(), u, r.PathValue("id"), state, why)
 		if err != nil {
 			return err
 		}
@@ -909,7 +916,7 @@ func (h *Hub) listApprovals(w http.ResponseWriter, r *http.Request, u User) erro
 }
 
 // Decide approves (Queued) or denies a capture that awaits approval.
-func (h *Hub) Decide(ctx context.Context, u User, id, state string) (api.Capture, error) {
+func (h *Hub) Decide(ctx context.Context, u User, id, state, why string) (api.Capture, error) {
 	if uuid.Validate(id) != nil {
 		return api.Capture{}, ErrNotFound
 	}
@@ -928,7 +935,7 @@ func (h *Hub) Decide(ctx context.Context, u User, id, state string) (api.Capture
 	if state == api.StateQueued && slices.Contains(c.Approvals, u.Name) {
 		return c, errStatus{http.StatusConflict, "you have approved this request; it needs another person's approval"}
 	}
-	ok, err := h.Store.Decide(ctx, id, u.Name, state, h.needed())
+	ok, err := h.Store.Decide(ctx, id, u.Name, state, h.needed(), why)
 	if err != nil {
 		return c, err
 	}
@@ -939,7 +946,11 @@ func (h *Hub) Decide(ctx context.Context, u User, id, state string) (api.Capture
 	if state == api.StateDenied {
 		action = "capture.deny"
 	}
-	if err := h.Store.Audit(ctx, u.Name, action, id, nil); err != nil {
+	var detail any
+	if state == api.StateDenied && why != "" {
+		detail = map[string]string{"why": why}
+	}
+	if err := h.Store.Audit(ctx, u.Name, action, id, detail); err != nil {
 		return c, err
 	}
 	h.notify(id)

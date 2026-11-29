@@ -1018,6 +1018,11 @@ files asks first.
   approve it as far as the hub knows them by name: the administrator
   groups (`approverGroups` of `/api/me`), and whoever the cluster lets
   approve in the namespace.
+- Who denies a request may say why (`{"reason": "..."}` with the denial of
+  a capture or a watch; the console asks for it). The requester reads it
+  with the denied request, next to who denied it, and the audit log keeps
+  it. Without it a requester learned that the answer was no and nothing
+  more.
 - Nobody approves their own request, unless the installation allows it to
   its administrators (`hub.allowSelfApproval`, for a single administrator). Where it
   does, an administrator's sensitive requests and watches start without a
