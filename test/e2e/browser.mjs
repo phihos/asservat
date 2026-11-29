@@ -690,6 +690,29 @@ if (adminToken) {
     const rows = await run(`return [...document.querySelectorAll('#auditRows tr')].map(row => row.dataset.entry)`);
     if (new Set(rows).size !== rows.length || rows.length !== before + 2) throw new Error(`two entries at once made ${rows.length - before} rows, ${rows.length - new Set(rows).size} of them twice`);
   });
+  // An auditor asks what was done with one capture, or by one person: the log
+  // is narrowed to that from the capture and from a name, says so, and
+  // leads back to all of it.
+  await check('desk: the audit log is narrowed to a capture and to a person', async () => {
+    await send('Emulation.setDeviceMetricsOverride', {width: 1400, height: 900, deviceScaleFactor: 1, mobile: false});
+    await open(hub + '/#audit');
+    await until('entries of the audit log', `return document.querySelectorAll('#auditRows tr').length > 0`);
+    const first = JSON.parse(await run(`const row = [...document.querySelectorAll('#auditRows tr')].find(r => r.querySelector('a[href^="#capture="]') && r.querySelector('a.who'));
+      return JSON.stringify(row ? {capture: row.querySelector('a[href^="#capture="]').getAttribute('href').slice(9), number: row.querySelector('a[href^="#capture="]').innerText, who: row.querySelector('a.who').innerText} : {})`));
+    if (!first.capture) throw new Error('no entry of the audit log names a capture and a person');
+    await run(`location.hash = '#audit=capture:' + ${JSON.stringify(first.capture)}`);
+    await until('the log of one capture', `return /Only what was done with capture/.test(document.getElementById('auditOf').innerText)`, 10);
+    await sleep(500);
+    const ofOne = JSON.parse(await run(`return JSON.stringify({numbers: [...new Set([...document.querySelectorAll('#auditRows tr')].map(r => r.querySelector('a[href^="#capture="]')?.innerText || 'none'))], rows: document.querySelectorAll('#auditRows tr').length, said: document.getElementById('auditOf').innerText})`));
+    if (ofOne.numbers.length !== 1 || ofOne.numbers[0] !== first.number || !ofOne.rows) throw new Error('narrowed to capture ' + first.number + ' the log shows ' + JSON.stringify(ofOne));
+    await run(`document.querySelector('#auditRows a.who').click()`);
+    await until('the log of one person', `return /^Only what .* did\\./.test(document.getElementById('auditOf').innerText)`, 10);
+    await sleep(500);
+    const ofWho = await run(`return [...new Set([...document.querySelectorAll('#auditRows tr')].map(r => r.children[1].innerText))].join()`);
+    if (!ofWho || ofWho.includes(',')) throw new Error('narrowed to one person the log shows: ' + ofWho);
+    await run(`document.querySelector('#auditOf a[href="#audit"]').click()`); await sleep(600);
+    if (!await run(`return document.getElementById('auditOf').hidden`)) throw new Error('the way back to the whole log still says that it is narrowed');
+  });
   // What the audit log names is a link to it: the capture, and the file
   // that was opened or downloaded. The capture's link leads to the capture
   // itself, open and in sight, also where it is far down the list.

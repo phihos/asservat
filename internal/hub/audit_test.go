@@ -103,7 +103,7 @@ func TestAuditEntriesAreAlsoWrittenAsLines(t *testing.T) {
 	store.AuditTo(&out)
 
 	// The line is the entry of the log: the same number and moment.
-	log, err := store.AuditLog(ctx, time.Now().Add(time.Hour), math.MaxInt64, 200)
+	log, err := store.AuditLog(ctx, time.Now().Add(time.Hour), math.MaxInt64, 200, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,5 +156,57 @@ func TestAnAuditEntryIsHintedAt(t *testing.T) {
 	h.notify("")
 	if hint := <-hints; hint != "changed" {
 		t.Fatalf("a change is hinted at as %q", hint)
+	}
+}
+
+// An auditor asks who did what with one capture, or what one person did:
+// the log answers that without being read from its newest entry down. It
+// is narrowed by capture and by actor, and paged as before.
+func TestTheAuditLogIsNarrowedByCaptureAndByActor(t *testing.T) {
+	dsn := os.Getenv("ASSERVAT_TEST_DSN")
+	if dsn == "" {
+		t.Skip("ASSERVAT_TEST_DSN is not set")
+	}
+	ctx := context.Background()
+	store, err := OpenStore(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	one, other := uuid.NewString(), uuid.NewString()
+	who := "auditor-" + one[:8]
+	for _, e := range []struct{ actor, action, capture string }{
+		{who, "capture.request", one}, {"someone-else", "artifact.download", one}, {who, "artifact.view", other}, {who, "artifact.download", one},
+	} {
+		if err := store.Audit(ctx, e.actor, e.action, e.capture, map[string]string{"name": "api-1/app.log"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := time.Now().Add(time.Hour)
+	of := func(capture, actor string, limit int) []AuditEntry {
+		t.Helper()
+		list, err := store.AuditLog(ctx, all, math.MaxInt64, limit, capture, actor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	if list := of(one, "", 50); len(list) != 3 || list[0].Action != "artifact.download" || list[0].Actor != who || list[2].Action != "capture.request" {
+		t.Fatalf("the entries of one capture, newest first: %+v", list)
+	}
+	if list := of(one, who, 50); len(list) != 2 {
+		t.Fatalf("what one person did with one capture: %+v", list)
+	}
+	if list := of("", who, 50); len(list) != 3 {
+		t.Fatalf("what one person did: %+v", list)
+	}
+	// Paged as the whole log is: the second page begins below the first.
+	first := of(one, "", 2)
+	if len(first) != 2 {
+		t.Fatalf("a page of two: %+v", first)
+	}
+	rest, err := store.AuditLog(ctx, first[1].At, first[1].ID, 50, one, "")
+	if err != nil || len(rest) != 1 || rest[0].Action != "capture.request" {
+		t.Fatalf("the next page: %+v %v", rest, err)
 	}
 }

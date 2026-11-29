@@ -94,7 +94,10 @@ function route() {
   const views = [...document.querySelectorAll('[data-view]')].map(v => v.dataset.view);
   const named = location.hash.startsWith('#capture=') ? decodeURIComponent(location.hash.slice(9)) : '';
   // The audit log is the administrators': its address leads anyone else to their captures, not to an empty table.
-  const asked = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'captures';
+  // The audit log narrowed has an address too: #audit=capture:<id>, #audit=who:<name>.
+  const narrowed = location.hash.startsWith('#audit=') ? decodeURIComponent(location.hash.slice(7)) : '';
+  auditOf = narrowed.startsWith('capture:') ? {capture: narrowed.slice(8)} : narrowed.startsWith('who:') ? {actor: narrowed.slice(4)} : {};
+  const asked = narrowed ? 'audit' : views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'captures';
   const view = asked === 'audit' && me && !me.admin ? 'captures' : asked;
   if (named) {
     sought = named;
@@ -465,6 +468,9 @@ let auditEntries = [];
 // The audit log follows what happens while it is shown and not paused: the
 // hub hints at every entry, and the entries that are new go on top. Paused,
 // it stands still to be read, and says how many it holds back.
+// auditOf is what the log is narrowed to: one capture, or one person.
+let auditOf = {};
+const auditNarrow = () => (auditOf.capture ? `&capture=${encodeURIComponent(auditOf.capture)}` : '') + (auditOf.actor ? `&actor=${encodeURIComponent(auditOf.actor)}` : '');
 let auditLive = true, auditHeld = 0, auditNew = new Set(), auditAsking = null, auditAgain = false;
 // One request at a time: a hint that comes while the entries are asked for
 // has them asked for once more after that, so that two answers never put
@@ -478,7 +484,10 @@ function followAudit() {
   return auditAsking;
 }
 async function takeAudit() {
-  const page = await call('GET', `/api/audit?limit=${auditPage}`);
+  // An answer belongs to the narrowing it was asked for: one that comes after that changed is dropped.
+  const of = auditNarrow();
+  const page = await call('GET', `/api/audit?limit=${auditPage}${of}`);
+  if (of !== auditNarrow()) return;
   const known = new Set(auditEntries.map(e => e.id));
   const news = page.filter(e => !known.has(e.id));
   // A whole page of new entries reaches none that is shown: more may lie between.
@@ -501,7 +510,9 @@ function showAuditLive() {
 async function loadAudit(fresh) {
   // A page begins where the last one ended: at its moment, below its entry.
   const last = auditEntries.at(-1), before = fresh || !last ? '' : `&before=${encodeURIComponent(last.at)}&beforeId=${last.id}`;
-  const page = await call('GET', `/api/audit?limit=${auditPage}${before}`);
+  const of = auditNarrow();
+  const page = await call('GET', `/api/audit?limit=${auditPage}${of}${before}`);
+  if (of !== auditNarrow()) return; // asked for another narrowing than the one that is shown now
   auditEntries = fresh ? page : auditEntries.concat(page);
   if (fresh) { auditHeld = 0; auditNew = new Set(); }
   $('auditOlderLine').hidden = page.length < auditPage;
@@ -509,6 +520,11 @@ async function loadAudit(fresh) {
   drawAudit();
 }
 function drawAudit() {
+  // What the log is narrowed to, and the way back to all of it.
+  const number = auditOf.capture && auditEntries.find(e => e.number)?.number;
+  $('auditOf').hidden = !auditOf.capture && !auditOf.actor;
+  $('auditOf').innerHTML = auditOf.capture ? `Only what was done with ${number ? `capture <a href="#capture=${encodeURIComponent(auditOf.capture)}">${String(number).padStart(4, '0')}</a>` : 'one capture, which is deleted or expired'}. <a href="#audit">Show everything</a>`
+    : auditOf.actor ? `Only what ${esc(auditOf.actor)} did. <a href="#audit">Show everything</a>` : '';
   // What an entry names is a link to it while it is there: the capture, its file, the watches.
   const linked = (e, k, v) => (k === 'name' || k === 'file') && e.number && typeof v === 'string' ? `<a href="/view?capture=${encodeURIComponent(e.capture)}&file=${encodeURIComponent(v)}" title="Look at the file">${esc(v)}</a>`
     : k === 'id' && e.action.startsWith('watch.') && !['watch.delete', 'watch.deny'].includes(e.action) ? `<a href="#watches" title="The watches">${esc(v)}</a>` : esc(typeof v === 'object' ? JSON.stringify(v) : v);
@@ -528,7 +544,7 @@ function drawAudit() {
     ];
     return said.filter(Boolean).join(' · ');
   };
-  $('auditRows').innerHTML = auditEntries.map(e => `<tr${auditNew.has(e.id) ? ' class="fresh"' : ''} data-entry="${e.id}"><td class="when">${new Date(e.at).toLocaleString()}</td><td>${esc(e.actor || 'Asservat')}</td><td>${esc(auditActions[e.action] || e.action)}</td>
+  $('auditRows').innerHTML = auditEntries.map(e => `<tr${auditNew.has(e.id) ? ' class="fresh"' : ''} data-entry="${e.id}"><td class="when">${new Date(e.at).toLocaleString()}</td><td>${e.actor ? `<a class="who" href="#audit=who:${encodeURIComponent(e.actor)}" title="Only what ${esc(e.actor)} did">${esc(e.actor)}</a>` : 'Asservat'}</td><td>${esc(auditActions[e.action] || e.action)}</td>
     <td>${e.capture ? (e.number ? `<a class="number" href="#capture=${encodeURIComponent(e.capture)}" title="Go to the capture"><b>${String(e.number).padStart(4, '0')}</b></a>` : `<span class="muted" title="${esc(e.capture)}">deleted or expired</span>`) : ''}</td><td class="muted">${detail(e.detail, e)}</td></tr>`).join('');
   $('auditTable').hidden = !auditEntries.length; $('noAudit').hidden = !!auditEntries.length;
 }
@@ -690,6 +706,8 @@ async function loadCaptures() {
     // Nothing to share: a request that ended without a file, as a denied one, and that is not shared.
     const empty = !inProgress(c) && !c.artifacts.length && !c.shared;
     const share = !mine || empty ? '' : `<button data-act="share" data-id="${c.id}" data-shared="${c.shared ? '' : '1'}" title="${c.shared ? 'Make it visible to you and administrators only again' : `Let everyone who may capture in ${esc(c.namespace)} look at this capture and download its files. They cannot change or delete it.`}">${c.shared ? 'Stop sharing' : 'Share with the namespace'}</button>`;
+    // For an administrator, the way to what was done with this capture.
+    const audited = me.admin ? `<a class="audited" href="#audit=capture:${encodeURIComponent(c.id)}" title="Who requested, approved, opened and downloaded: the audit log, narrowed to this capture">Audit log of this capture</a>` : '';
     // Whom to ask about a request that waits: nobody is told of it but who looks here.
     const whom = c.state !== 'PendingApproval' ? '' : `<div class="whom muted">${whoApproves(c.namespace)}</div>`;
     // The whole capture in one piece, once it has more than one file and has ended.
@@ -714,7 +732,7 @@ async function loadCaptures() {
       </div>
       <div class="more">
         <div class="facts muted">${facts}</div>
-        ${whom}${sharing || share || all ? `<div class="sharing muted">${sharing} ${share}${all}</div>` : ''}
+        ${whom}${sharing || share || all || audited ? `<div class="sharing muted">${sharing} ${share}${all}${audited}</div>` : ''}
         ${pods}
       </div></div>`;
   }).join('');

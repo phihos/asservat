@@ -1237,7 +1237,12 @@ func (h *Hub) auditLog(w http.ResponseWriter, r *http.Request, _ User) error {
 	} else if r.URL.Query().Get("before") != "" {
 		beforeID = 0 // as before: everything older than the moment
 	}
-	list, err := h.Store.AuditLog(r.Context(), before, beforeID, limit)
+	// Narrowed to one capture or one person, where the request names them.
+	capture, actor := r.URL.Query().Get("capture"), r.URL.Query().Get("actor")
+	if capture != "" && uuid.Validate(capture) != nil {
+		return errStatus{http.StatusBadRequest, "capture must be a capture's ID"}
+	}
+	list, err := h.Store.AuditLog(r.Context(), before, beforeID, limit, capture, actor)
 	if err != nil {
 		return err
 	}

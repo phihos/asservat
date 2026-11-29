@@ -1068,7 +1068,11 @@ files asks first.
   trigger, approvals, denials, stops, cancellations, deletions, expiries and
   every download and every file opened in a viewer are recorded with the
   actor. Administrators read the log on the console's audit log page,
-  newest first, or from `GET /api/audit`. The page follows what happens:
+  newest first, or from `GET /api/audit`. An auditor's questions are about
+  one capture or one person: the log is narrowed to either (`capture` and
+  `actor` of the request; on the page from an open capture's "Audit log of
+  this capture" and from a name in the log), and says what it is narrowed
+  to. The page follows what happens:
   the hub hints at every entry on the console's stream of events, and the
   new entries go on top, until **Pause** holds the list still to be read;
   it then says how many wait. With `hub.auditToLog`

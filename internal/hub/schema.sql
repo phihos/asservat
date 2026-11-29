@@ -99,3 +99,6 @@ CREATE TABLE IF NOT EXISTS audit (
   detail     jsonb
 );
 CREATE INDEX IF NOT EXISTS audit_at ON audit (at DESC);
+-- What was done with one capture, and what one person did: the log narrowed.
+CREATE INDEX IF NOT EXISTS audit_capture ON audit (capture_id, at DESC) WHERE capture_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS audit_actor ON audit (actor, at DESC);
