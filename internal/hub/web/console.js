@@ -765,7 +765,7 @@ function problemAt(id, message) {
 // every change, and put back when the page starts. What depends on the
 // cluster's answer (a container, a process, the endpoints found) is asked
 // for anew and falls back to its first choice where it is gone.
-const formKey = el => el.type === 'radio' || el.name === 'kind' ? `${el.name}=${el.value}` : el.id;
+const formKey = el => el.type === 'radio' || el.name === 'kind' ? `${el.name}=${el.value}` : el.id || (el.dataset.param ? `${el.dataset.of}.${el.dataset.param}` : '');
 const ticks = el => el.type === 'radio' || el.type === 'checkbox';
 // Nothing is kept before what was kept is put back: the empty form of a page that starts would take its place.
 let formRestored = false;
@@ -775,7 +775,7 @@ function keepForm() {
   for (const el of $('captureForm').elements) if (formKey(el)) entered[formKey(el)] = ticks(el) ? el.checked : el.value;
   try { sessionStorage.setItem('newCapture', JSON.stringify({step, entered})); } catch { /* then a reload starts the form anew */ }
 }
-async function restoreForm() {
+async function restoreKept() {
   let kept = null;
   try { kept = JSON.parse(sessionStorage.getItem('newCapture')); } catch { /* nothing was kept */ }
   if (!kept?.entered) { formRestored = true; return; }
@@ -798,6 +798,15 @@ async function restoreForm() {
   formRestored = true;
   showStep(at);
   await Promise.all([loadProcesses(), loadProfiles()]);
+}
+// What was kept may name a place that is gone or no longer this user's: the
+// form then starts anew, and nothing of that keeps the page from starting.
+async function restoreForm() {
+  try { await restoreKept(); } catch {
+    try { sessionStorage.removeItem('newCapture'); } catch { /* nothing was kept */ }
+    await loadClusters().catch(() => {});
+  }
+  formRestored = true;
 }
 $('captureForm').addEventListener('input', keepForm);
 // The form is filled one step at a time. A step without anything to choose is passed over.

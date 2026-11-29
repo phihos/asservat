@@ -242,16 +242,24 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     if (!/pattern/.test(missing.said) || missing.at !== 'logPattern') throw new Error(`without a pattern the form says "${missing.said}" and the cursor is in "${missing.at}"`);
     // What is entered outlives a reload, as when a phone puts the page away and brings it back: the place, what to record, the condition and what it asks for, at the step it was at.
     await run(`const p = document.getElementById('logPattern'); p.value = 'timeout|refused'; p.dispatchEvent(new Event('input', {bubbles: true}));
-      const r = document.getElementById('reason'); r.value = 'why it hangs'; r.dispatchEvent(new Event('input', {bubbles: true}))`);
+      const r = document.getElementById('reason'); r.value = 'why it hangs'; r.dispatchEvent(new Event('input', {bubbles: true}));
+      document.querySelector('input[name=kind][value=logs]').click();
+      const lines = document.querySelector('[data-of=logs][data-param=tailLines]'); lines.value = '200'; lines.dispatchEvent(new Event('input', {bubbles: true}));
+      const instance = document.querySelector('[data-of=logs][data-param=previous]'); instance.value = 'true'; instance.dispatchEvent(new Event('input', {bubbles: true}))`);
     const entered = await run(`return JSON.stringify([document.getElementById('namespace').value, document.getElementById('workload').value])`);
     await run(`location.reload()`); await sleep(1500);
     await until('the form again', `return !document.getElementById('app').hidden && !!document.getElementById('workload').value`, 20).catch(() => {});
     await sleep(800);
     const back = JSON.parse(await run(`return JSON.stringify({place: JSON.stringify([document.getElementById('namespace').value, document.getElementById('workload').value]),
       kinds: [...document.querySelectorAll('input[name=kind]:checked')].map(b => b.value).join(), when: document.querySelector('input[name=when]:checked').value,
-      pattern: document.getElementById('logPattern').value, reason: document.getElementById('reason').value, step: document.querySelector('#steps li.on')?.dataset.go, shown: !!document.getElementById('logPattern').offsetParent})`));
-    if (back.place !== entered || back.kinds !== 'pod-state,cpu' || back.when !== 'log' || back.pattern !== 'timeout|refused' || back.reason !== 'why it hangs' || back.step !== '4' || !back.shown)
+      pattern: document.getElementById('logPattern').value, logs: document.querySelector('[data-of=logs][data-param=tailLines]').value + ' ' + document.querySelector('[data-of=logs][data-param=previous]').value, reason: document.getElementById('reason').value, step: document.querySelector('#steps li.on')?.dataset.go, shown: !!document.getElementById('logPattern').offsetParent})`));
+    if (back.place !== entered || back.kinds !== 'pod-state,logs,cpu' || back.logs !== '200 true' || back.when !== 'log' || back.pattern !== 'timeout|refused' || back.reason !== 'why it hangs' || back.step !== '4' || !back.shown)
       throw new Error('after a reload the form holds ' + JSON.stringify(back) + ', entered was ' + entered);
+    // A place that is gone meanwhile does not keep the page from starting: the form starts anew and the page follows what happens.
+    await run(`const kept = JSON.parse(sessionStorage.getItem('newCapture')); kept.entered.cluster = 'a-cluster-that-is-gone'; kept.entered.namespace = 'gone'; sessionStorage.setItem('newCapture', JSON.stringify(kept)); location.reload()`);
+    await sleep(1500);
+    await until('the page with a place that is gone', `return !document.getElementById('app').hidden && document.getElementById('cluster').options.length > 0`, 20);
+    await sleep(600);
     // Sent or put away, it is a form that nobody has filled in again.
     await run(`sessionStorage.removeItem('newCapture')`);
   });
