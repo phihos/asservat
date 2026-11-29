@@ -104,6 +104,7 @@ func runHub(ctx context.Context, args []string) error {
 	usersFile := f.String("users-file", "", "YAML list of static users: name, token, groups")
 	adminGroups := f.String("admin-groups", "asservat-admins", "comma-separated groups whose members are administrators")
 	retention := f.Duration("retention", 7*24*time.Hour, "how long evidence is kept")
+	maxKeep := f.Duration("max-keep", 90*24*time.Hour, "the longest that an administrator can keep one capture beyond the retention, from the day it is kept; 0: not at all")
 	selfApproval := f.Bool("allow-self-approval", false, "let an administrator approve their own sensitive capture")
 	approvals := f.Int("approvals", 1, "how many people must approve a request that needs approval, each of them another")
 	requireReason := f.Bool("require-reason", false, "refuse a request that needs approval and gives no reason")
@@ -133,7 +134,7 @@ func runHub(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("--master-key-file: %w", err)
 	}
-	c := hub.Config{Version: version, MasterKey: key, AdminGroups: strings.Split(*adminGroups, ","), Retention: *retention, AllowSelfApproval: *selfApproval, RequireReason: *requireReason, Approvals: *approvals, WorkDir: *workDir, Sharkd: *sharkd, GoTrace: *goTrace, DebuginfodURLs: debuginfodServers(*debuginfod)}
+	c := hub.Config{Version: version, MasterKey: key, AdminGroups: strings.Split(*adminGroups, ","), Retention: *retention, MaxKeep: *maxKeep, AllowSelfApproval: *selfApproval, RequireReason: *requireReason, Approvals: *approvals, WorkDir: *workDir, Sharkd: *sharkd, GoTrace: *goTrace, DebuginfodURLs: debuginfodServers(*debuginfod)}
 	switch {
 	case *dataDir != "":
 		if err := os.MkdirAll(*dataDir, 0o700); err != nil {

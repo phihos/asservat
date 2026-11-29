@@ -74,6 +74,11 @@ type Config struct {
 	Version string
 	// Retention is how long evidence is kept after the request.
 	Retention time.Duration
+	// MaxKeep is the longest that an administrator can keep one capture
+	// beyond the retention, counted from the day it is kept; 0: not at
+	// all. The limit is the installation's: what is kept takes room in the
+	// evidence store and is sensitive data held for longer.
+	MaxKeep time.Duration
 	// AllowSelfApproval lets an administrator approve their own request, for
 	// installations with a single administrator.
 	AllowSelfApproval bool
@@ -260,7 +265,9 @@ func (h *Hub) Handler() http.Handler {
 			ApproverGroups []string `json:"approverGroups"`
 			// Version is what the hub runs, to hold the agents' against.
 			Version string `json:"version,omitempty"`
-		}{u, h.startsOwn(u), h.RequireReason, h.needed(), api.ProfileNames(), slices.Clone(h.AdminGroups), h.Version})
+			// MaxKeepDays is for how long an administrator can keep a capture beyond the retention; 0: not at all.
+			MaxKeepDays int `json:"maxKeepDays,omitempty"`
+		}{u, h.startsOwn(u), h.RequireReason, h.needed(), api.ProfileNames(), slices.Clone(h.AdminGroups), h.Version, int(h.MaxKeep / (24 * time.Hour))})
 	})
 	user("GET /api/clusters", h.listClusters)
 	user("GET /api/clusters/{cluster}/namespaces", h.listNamespaces)
@@ -279,6 +286,7 @@ func (h *Hub) Handler() http.Handler {
 	user("POST /api/captures/{id}/stop", h.stopCapture)
 	user("POST /api/captures/{id}/cancel", h.cancelCapture)
 	user("POST /api/captures/{id}/share", h.shareCapture)
+	user("POST /api/captures/{id}/keep", h.keepCapture)
 	user("GET /api/captures/{id}/artifacts/{name...}", h.download)
 	user("GET /api/captures/{id}/archive", h.downloadAll)
 	user("GET /api/captures/{id}/summaries/{name...}", h.summary)
@@ -658,6 +666,55 @@ func (h *Hub) own(ctx context.Context, u User, id string) (api.Capture, error) {
 
 // shareCapture shares a capture with everyone who may capture in its
 // namespace, or takes that back.
+// keepCapture keeps one capture beyond the retention, for an administrator:
+// {"days": 30, "reason": "..."} keeps it for that many days from now, at
+// the most what the installation allows; {"days": 0} gives it back to the
+// retention, which deletes it at once if its time has passed. An
+// investigation can outlast a week; the alternative was a download, which
+// takes the evidence out of Asservat's control.
+func (h *Hub) keepCapture(w http.ResponseWriter, r *http.Request, u User) error {
+	var in struct {
+		Days   int
+		Reason string
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		return errStatus{http.StatusBadRequest, "invalid JSON"}
+	}
+	c, err := h.visible(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	if !u.Admin {
+		return errStatus{http.StatusForbidden, "only administrators keep a capture beyond the retention"}
+	}
+	most, reason := int(h.MaxKeep/(24*time.Hour)), strings.TrimSpace(in.Reason)
+	var until time.Time
+	action, by, detail := "capture.keep", u.Name, map[string]any{}
+	switch {
+	case in.Days == 0:
+		until, action, by, reason = c.CreatedAt.Add(h.Retention), "capture.release", "", ""
+	case most == 0:
+		return errStatus{http.StatusBadRequest, "this installation keeps nothing beyond its retention (hub.maxKeep)"}
+	case in.Days < 0 || in.Days > most:
+		return errStatus{http.StatusBadRequest, fmt.Sprintf("a capture can be kept for 1 to %d days from today (hub.maxKeep)", most)}
+	case reason == "":
+		return errStatus{http.StatusBadRequest, "give a reason: the audit log keeps why evidence is held for longer"}
+	default:
+		until = time.Now().Add(time.Duration(in.Days) * 24 * time.Hour)
+		detail["reason"], detail["until"] = reason, until.UTC().Format(time.RFC3339)
+	}
+	if err := h.Store.Keep(r.Context(), c.ID, until, by, reason); err != nil {
+		return err
+	}
+	if err := h.Store.Audit(r.Context(), u.Name, action, c.ID, detail); err != nil {
+		return err
+	}
+	h.Wake() // what was released may be due
+	h.notify(c.ID)
+	c.ExpiresAt, c.KeptBy, c.KeptReason = until, by, reason
+	return reply(w, c)
+}
+
 func (h *Hub) shareCapture(w http.ResponseWriter, r *http.Request, u User) error {
 	var in struct{ Shared bool }
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {

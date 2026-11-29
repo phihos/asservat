@@ -114,7 +114,8 @@ flowchart LR
 - **Evidence is encrypted** by the hub before it is stored, each file with its
   own key. Only the requester, administrators and, once the requester shares it, the people who may capture in its namespace can download it, every
   download is recorded in the audit log, and evidence is deleted when its
-  retention ends (7 days by default).
+  retention ends (7 days by default). An administrator can keep one capture
+  longer, with a reason, for up to `hub.maxKeep` (90 days by default).
 
 Read more in the [design](docs/design.md). For backups, upgrades, sizing and
 troubleshooting, see [operating Asservat](docs/operations.md).

@@ -528,6 +528,19 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
     const pod = await run(`return document.querySelector('.capture.open .podbox, .capture.open .pods')?.innerText || document.querySelector('.capture.open').innerText`);
     if (/Queued/.test(pod) || !/waits for the approval/.test(pod)) throw new Error('a pod of a request that waits says: ' + pod.replace(/\n+/g, ' | ').slice(0, 200));
   });
+  // An administrator keeps a finished capture beyond the retention; a kept one says by whom and why, and can be given back.
+  await check('desk: a capture is kept beyond the retention, and says so', async () => {
+    await send('Emulation.setDeviceMetricsOverride', {width: 1400, height: 900, deviceScaleFactor: 1, mobile: false});
+    const done = captureOf(podsOf(1));
+    const said = async (capture, admin) => { hostile = [[/^\/api\/captures(\?.*)?$/, [capture]]];
+      return run(`const was = [me.admin, me.maxKeepDays]; me.admin = ${admin}; me.maxKeepDays = 90; toggled.set(${JSON.stringify(made)}, true);
+        try { await loadCaptures(); return document.querySelector('.capture.open').innerText + ' || ' + [...document.querySelectorAll('.capture.open [data-act]')].map(b => b.dataset.act).join(); } finally { [me.admin, me.maxKeepDays] = was; }`); };
+    const offered = await said(done, true);
+    if (!/\|\| .*\bkeep\b/.test(offered) || !offered.includes('Keep longer')) throw new Error('an administrator is not offered to keep a capture: ' + offered.slice(-200));
+    if (/\bkeep\b/.test((await said(done, false)).split('||')[1])) throw new Error('someone who is no administrator is offered to keep a capture');
+    const kept = await said({...done, keptBy: 'root', keptReason: 'the vendor looks at it next week'}, true);
+    if (!kept.includes('by root: “the vendor looks at it next week”') || !/\|\| .*\brelease\b/.test(kept) || kept.includes('Keep longer')) throw new Error('a kept capture says: ' + kept.replace(/\n+/g, ' | ').slice(0, 400));
+  });
   // A request that was denied says by whom and why, and nothing about an approval or about how long it took.
   await check('desk: a denied request says by whom and why', async () => {
     await send('Emulation.setDeviceMetricsOverride', {width: 1400, height: 900, deviceScaleFactor: 1, mobile: false});

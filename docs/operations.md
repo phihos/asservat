@@ -103,7 +103,11 @@ kubectl -n <namespace> exec -i deploy/<release>-hub -- tar -C /data -xf - < evid
 Evidence is deleted when its retention ends (`hub.retention`, 7 days by
 default), so a backup of the evidence is only worth as much as its age
 allows. If you record evidence for an incident you must keep, download it:
-a local copy is outside Asservat's control and its retention.
+a local copy is outside Asservat's control and its retention. To hold
+evidence for longer inside Asservat, an administrator keeps the capture
+(**Keep longer** in the open capture, with a reason) for up to
+`hub.maxKeep`, 90 days unless you set it; `0` turns that off. Plan the
+evidence store for what is kept.
 
 ## Upgrading
 

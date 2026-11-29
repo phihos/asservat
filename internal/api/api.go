@@ -280,11 +280,15 @@ type Capture struct {
 	CaptureRequest
 	Requester string `json:"requester"`
 	// Shared: also there, to look at, for everyone who may capture in its namespace.
-	Shared    bool   `json:"shared,omitempty"`
-	Sensitive bool   `json:"sensitive"`
-	State     string `json:"state"`
-	Message   string `json:"message,omitempty"`
-	Approver  string `json:"approver,omitempty"`
+	Shared bool `json:"shared,omitempty"`
+	// KeptBy and KeptReason say who keeps the capture beyond the retention
+	// and why; ExpiresAt is then the day it is kept until.
+	KeptBy     string `json:"keptBy,omitempty"`
+	KeptReason string `json:"keptReason,omitempty"`
+	Sensitive  bool   `json:"sensitive"`
+	State      string `json:"state"`
+	Message    string `json:"message,omitempty"`
+	Approver   string `json:"approver,omitempty"`
 	// Approvals names who has approved so far, where a request needs more
 	// than one approval. Approver names them all once it is approved.
 	Approvals  []string   `json:"approvals,omitempty"`

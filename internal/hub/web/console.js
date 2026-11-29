@@ -461,7 +461,7 @@ const describe = c => (c.recordings || []).map(r => `<div>${esc(kindNames[r.kind
 const auditActions = {'capture.request': 'requested a capture', 'capture.approve': 'approved a capture', 'capture.deny': 'denied a capture', 'capture.cancel': 'withdrew a capture',
   'capture.stop': 'stopped a capture', 'capture.share': 'shared a capture', 'capture.unshare': 'stopped sharing a capture', 'capture.delete': 'deleted a capture', 'capture.expire': 'capture expired', 'capture.trigger': 'a watch recorded',
   'watch.create': 'created a watch', 'watch.approve': 'approved a watch', 'watch.delete': 'deleted a watch', 'watch.deny': 'refused a watch',
-  'artifact.download': 'downloaded a file', 'capture.download': 'downloaded all files of a capture', 'artifact.view': 'opened a file in a viewer', 'artifact.read': 'read a file over MCP', 'artifact.describe': 'had a core dump described again',
+  'artifact.download': 'downloaded a file', 'capture.download': 'downloaded all files of a capture', 'capture.keep': 'kept a capture beyond the retention', 'capture.release': 'stopped keeping a capture', 'artifact.view': 'opened a file in a viewer', 'artifact.read': 'read a file over MCP', 'artifact.describe': 'had a core dump described again',
   'profile.discover': 'looked for profile endpoints', 'traffic.sample': 'sampled live traffic'};
 const auditPage = 100;
 let auditEntries = [];
@@ -612,6 +612,14 @@ const podsOpen = 5, podsToggled = kept('openPods');
 let captureFilter = 'all';
 const inProgress = c => ['PendingApproval', 'Queued', 'Running'].includes(c.state);
 // Where a request needs several approvals: how far it is, and whether this user has given theirs.
+// keeping asks an administrator for how long to keep a capture and why:
+// what to send, or null where it was called off.
+function keeping() {
+  const days = prompt(`Keep it for how many days from today? At the most ${me.maxKeepDays}.`, String(Math.min(30, me.maxKeepDays)));
+  if (days === null) return null;
+  const reason = prompt('Why is it kept? The audit log records this, and everyone who sees the capture reads it.', '');
+  return reason === null ? null : {days: Number(days), reason: reason.trim()};
+}
 // denial asks who denies a request for the reason, which the requester reads
 // and the audit log keeps: an object to send, with or without one, or null
 // where the denial was called off.
@@ -699,13 +707,17 @@ async function loadCaptures() {
     }).join('') || '<div class="muted">No pods were recorded.</div>';
     const facts = [c.reason && `“${esc(c.reason)}”`, c.durationSeconds ? `time frame ${c.durationSeconds} s` : '', c.watch ? `recorded by ${waiting.has(c.watch) ? '<a href="#watches" title="The watch still waits: go to the watches">a watch</a>' : '<span title="The watch has ended: it made all its recordings, or was deleted.">a watch that has ended</span>'}${c.on ? ' (' + esc(conditions[c.on] || c.on) + ')' : ''}` : '',
       c.approver ? (c.state === 'Denied' ? 'denied by ' + esc(c.approver) : c.approver === c.requester ? '' : 'approved by ' + esc(c.approver)) : c.sensitive ? (c.state === 'PendingApproval' && approvalsOf(c) || 'needs approval') : '', c.finishedAt && !inProgress(c) && c.state !== 'Denied' && new Date(c.finishedAt) > new Date(c.createdAt) ? `took ${took(c)}` : '',
-      c.artifacts.length ? `${plural(c.artifacts.length, 'file')}, ${fileSize(c.artifacts.reduce((n, a) => n + a.size, 0))}, kept until ${new Date(c.expiresAt).toLocaleDateString()}` : ''].filter(Boolean).join(' · ');
+      c.artifacts.length ? `${plural(c.artifacts.length, 'file')}, ${fileSize(c.artifacts.reduce((n, a) => n + a.size, 0))}, kept until ${new Date(c.expiresAt).toLocaleDateString()}${c.keptBy ? ` by ${esc(c.keptBy)}: “${esc(c.keptReason)}”` : ''}` : ''].filter(Boolean).join(' · ');
     // Its requester and administrators may change a capture; others see one that is shared with them.
     const mine = me.admin || c.requester === me.name;
     const sharing = c.shared ? `Shared with everyone who may capture in ${esc(c.namespace)}.` : mine && !(!inProgress(c) && !c.artifacts.length) ? `Only you${me.admin && c.requester !== me.name ? ', ' + esc(c.requester) : ''} and administrators see this capture.` : '';
     // Nothing to share: a request that ended without a file, as a denied one, and that is not shared.
     const empty = !inProgress(c) && !c.artifacts.length && !c.shared;
     const share = !mine || empty ? '' : `<button data-act="share" data-id="${c.id}" data-shared="${c.shared ? '' : '1'}" title="${c.shared ? 'Make it visible to you and administrators only again' : `Let everyone who may capture in ${esc(c.namespace)} look at this capture and download its files. They cannot change or delete it.`}">${c.shared ? 'Stop sharing' : 'Share with the namespace'}</button>`;
+    // An administrator keeps a finished capture beyond the retention, or gives it back to it.
+    const keeping = !me.admin || !me.maxKeepDays || inProgress(c) || !c.artifacts.length ? ''
+      : c.keptBy ? `<button data-act="release" data-id="${c.id}" title="Give it back to the retention. If its time has passed, it is deleted at once.">Stop keeping it</button>`
+      : `<button data-act="keep" data-id="${c.id}" title="Keep this capture beyond the retention, for up to ${me.maxKeepDays} days, with a reason that the audit log records.">Keep longer</button>`;
     // For an administrator, the way to what was done with this capture.
     const audited = me.admin ? `<a class="audited" href="#audit=capture:${encodeURIComponent(c.id)}" title="Who requested, approved, opened and downloaded: the audit log, narrowed to this capture">Audit log of this capture</a>` : '';
     // Whom to ask about a request that waits: nobody is told of it but who looks here.
@@ -732,7 +744,7 @@ async function loadCaptures() {
       </div>
       <div class="more">
         <div class="facts muted">${facts}</div>
-        ${whom}${sharing || share || all || audited ? `<div class="sharing muted">${sharing} ${share}${all}${audited}</div>` : ''}
+        ${whom}${sharing || share || all || audited || keeping ? `<div class="sharing muted">${sharing} ${share}${keeping}${all}${audited}</div>` : ''}
         ${pods}
       </div></div>`;
   }).join('');
@@ -998,6 +1010,11 @@ $('captures').onclick = guard(async e => {
   if (act === 'delete' && !running && files && !confirm(`Delete capture ${number.textContent} and its ${files === 1 ? 'file' : files + ' files'}? This cannot be undone.`)) return;
   const why = act === 'deny' ? denial() : undefined;
   if (why === null) return;
+  if (act === 'keep' || act === 'release') {
+    const kept = act === 'keep' ? keeping() : confirm('Stop keeping this capture? It is the retention\'s again: if its time has passed, it is deleted at once.') ? {days: 0} : null;
+    if (kept) await call('POST', `/api/captures/${id}/keep`, kept);
+    return kept ? loadCaptures() : undefined;
+  }
   if (act === 'share') await call('POST', `/api/captures/${id}/share`, {shared: !!e.target.dataset.shared});
   else await call(act === 'delete' ? 'DELETE' : 'POST', `/api/captures/${id}` + (act === 'delete' ? '' : '/' + act), why);
   await loadCaptures();
