@@ -361,6 +361,12 @@ func told(err error) errStatus {
 		s = errStatus{http.StatusServiceUnavailable, err.Error()}
 	case errors.As(err, &syntax), errors.As(err, &mistyped):
 		s = errStatus{http.StatusBadRequest, "invalid arguments: " + err.Error()}
+	case errors.Is(err, context.Canceled):
+		// The client went away while it was answered, as a browser that
+		// closes a page: nobody reads the answer, and nothing failed. 499 is
+		// what proxies call it; it reaches no one.
+		slog.Debug("the client went away before its answer", "error", err)
+		s = errStatus{499, "the client went away"}
 	default:
 		slog.Error("request failed", "error", err)
 		s = errStatus{http.StatusInternalServerError, "internal error"}
