@@ -802,7 +802,10 @@ agent holds it open, not to its path. The tools that read Python and
 the agent's image and run at the hub only, on the files as they were
 unpacked there, which no container can exchange.
 Unpacked, they are what a debugger needs to open the core where
-it is downloaded to (`gdb -ex 'set sysroot <dir>' <dir>/<program> <core>`).
+it is downloaded to (`gdb -iex 'set sysroot <dir>' <dir>/<program> <core>`;
+with `-iex` gdb knows the directory before it reads the core, and does
+not first warn of every library it misses). The console says so at the
+archive, and the README where it shows the downloads.
 The hub unpacks such an archive, which a cluster's agent sent and is not
 trusted, with every name followed within the directory it unpacks into
 (Go's `os.Root`): links of the archive cannot lead a later entry out of

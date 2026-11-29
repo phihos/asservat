@@ -541,7 +541,7 @@ async function loadWatches() {
 const whatIs = name => name === 'capture.pcap' ? 'packet capture, for Wireshark' : name === 'pod.json' ? 'the pod object from Kubernetes' : name === 'events.json' ? 'the pod\'s events'
   : name.endsWith('.previous.log') ? 'container log from before the last restart' : name.endsWith('.log') ? 'container log' : name.endsWith('.strace') ? 'system call trace, in strace format'
   : name === 'sampled-cpu.pprof' ? 'CPU profile, for pprof' : name === 'sampled-memory.pprof' ? 'memory growth profile, for pprof'
-  : name.endsWith('.analysis.json') ? 'description of the core dump: stacks and variables' : name.endsWith('.files.tar') ? 'program files a debugger needs alongside the core dump'
+  : name.endsWith('.analysis.json') ? 'description of the core dump: stacks and variables' : name.endsWith('.files.tar') ? 'program files for a debugger: unpack into a directory, then gdb -iex "set sysroot <directory>" <directory>/<program> <core>'
   : name.startsWith('core.') ? 'core dump, for gdb or Delve' : name.endsWith('.pprof') ? 'profile, for pprof' : name.endsWith('.hprof') ? 'Java heap dump' : name.endsWith('.jfr') ? 'Java flight recording; all of it opens in JDK Mission Control' : name.endsWith('threaddump.txt') ? 'stacks of all threads' : name.endsWith('histogram.txt') ? 'object counts and sizes by class' : name.endsWith('.nettrace') ? '.NET trace'
   : name.endsWith('.gcdump') ? '.NET heap summary' : name.endsWith('.dmp') ? '.NET memory dump' : name === 'trace.out' ? 'Go execution trace' : name === 'goroutines.txt' ? 'stacks of all goroutines' : name === 'threads.txt' ? 'stacks of all threads' : '';
 // How long a capture took.

@@ -226,6 +226,20 @@ until an administrator approves it in the console or with their own token:
 curl -H "Authorization: Bearer $ADMIN_TOKEN" -X POST https://<hub-host>/api/captures/<id>/approve
 ```
 
+Every file downloads in its own format, for the tools you already have:
+
+```sh
+wireshark capture.pcap                    # or: tshark -r capture.pcap
+go tool pprof -http=: sampled-cpu.pprof   # any *.pprof
+# A core dump comes with the program files it maps (<core>.files.tar).
+# Unpacked, they stand for the container's root:
+mkdir files && tar -xf core.<program>.files.tar -C files
+gdb -iex "set sysroot $PWD/files" files/<path-of-the-program> core.<program>
+```
+
+A flight recording (`*.jfr`) opens in JDK Mission Control, a heap dump
+(`*.hprof`) in any Java heap analyzer.
+
 You do not need to know process names or filter syntax. The console lists
 the programs that run in the workload's pods for a core dump or trace, and
 **Sample live traffic** shows whom the pods talk to right now; ticking
