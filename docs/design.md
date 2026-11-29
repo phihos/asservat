@@ -922,7 +922,12 @@ for, each with what it was asked with in words ("CPU profile and Heap on
 port 6060", "full packets", "the last 200 lines") and not as the request
 names it, and under each recording the files it made, with their full names,
 what each file is, its size, and the ways to it: **Open** where a viewer
-exists, and **Download**; a file's name leads to the file as well. A capture
+exists, and **Download**; a file's name leads to the file as well. A
+capture with several files also goes home in one piece
+(`GET /api/captures/{id}/archive`): a tar of the files as they are, in a
+directory that names the capture, with the list of their checksums
+(`sha256sum -c SHA256SUMS`), for whoever may download each of them and
+recorded once in the audit log. A capture
 has an address of its own, `/#capture=<id>`, under which the list opens it
 and brings it into sight, also from an older page; the number of a file's
 capture in its viewer leads there. The audit log's page names what an

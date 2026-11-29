@@ -215,6 +215,8 @@ curl -H "Authorization: Bearer $TOKEN" -X POST https://<hub-host>/api/captures -
 }'
 curl -H "Authorization: Bearer $TOKEN" https://<hub-host>/api/captures/<id>
 curl -H "Authorization: Bearer $TOKEN" -O https://<hub-host>/api/captures/<id>/artifacts/<pod>/capture.pcap
+# or all files of the capture in one tar, with their checksums
+curl -H "Authorization: Bearer $TOKEN" -OJ https://<hub-host>/api/captures/<id>/archive
 ```
 
 This request asks for a core dump, so it waits (`"state": "PendingApproval"`)

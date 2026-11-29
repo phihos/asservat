@@ -4,6 +4,7 @@
 package hub
 
 import (
+	"archive/tar"
 	"context"
 	"crypto/subtle"
 	"embed"
@@ -271,6 +272,7 @@ func (h *Hub) Handler() http.Handler {
 	user("POST /api/captures/{id}/cancel", h.cancelCapture)
 	user("POST /api/captures/{id}/share", h.shareCapture)
 	user("GET /api/captures/{id}/artifacts/{name...}", h.download)
+	user("GET /api/captures/{id}/archive", h.downloadAll)
 	user("GET /api/captures/{id}/summaries/{name...}", h.summary)
 	user("POST /api/captures/{id}/describe", h.describe)
 	user("GET /api/captures/{id}/views/{name...}", h.openView)
@@ -1133,6 +1135,67 @@ func (h *Hub) download(w http.ResponseWriter, r *http.Request, u User) error {
 	if err := unpacked(w, blob, key, a.Packed); err != nil {
 		// The headers are sent; aborting the response tells the client.
 		panic(http.ErrAbortHandler)
+	}
+	return nil
+}
+
+// downloadAll sends a capture's files in one piece: a tar of the files as
+// they are, in their own formats, in a directory that names the capture,
+// with the list of their checksums ("sha256sum -c SHA256SUMS" checks them).
+// It is for whoever may download each of them, and recorded once.
+func (h *Hub) downloadAll(w http.ResponseWriter, r *http.Request, u User) error {
+	c, err := h.visible(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	if len(c.Artifacts) == 0 {
+		return errStatus{http.StatusNotFound, "the capture has no files"}
+	}
+	if err := h.Store.Audit(r.Context(), u.Name, "capture.download", c.ID, map[string]int{"files": len(c.Artifacts)}); err != nil {
+		return err
+	}
+	dir := fmt.Sprintf("capture-%04d", c.Number)
+	w.Header().Set("Content-Type", "application/x-tar")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", dir+".tar"))
+	out := tar.NewWriter(w)
+	// The headers are sent: what fails from here on ends the response, which tells the client.
+	abort := func(err error) error {
+		slog.Warn("a capture's archive was not sent to its end", "capture", c.ID, "error", err)
+		panic(http.ErrAbortHandler)
+	}
+	var sums strings.Builder
+	for _, listed := range c.Artifacts {
+		a, err := h.Store.Artifact(r.Context(), c.ID, listed.Name)
+		if err != nil {
+			return abort(err)
+		}
+		key, err := unwrapKey(h.MasterKey, a.Key)
+		if err != nil {
+			return abort(err)
+		}
+		blob, err := h.Blobs.Get(r.Context(), a.Blob)
+		if err != nil {
+			return abort(err)
+		}
+		err = out.WriteHeader(&tar.Header{Name: dir + "/" + a.Name, Size: a.Size, Mode: 0o600, ModTime: c.CreatedAt, Typeflag: tar.TypeReg})
+		if err == nil {
+			err = unpacked(out, blob, key, a.Packed)
+		}
+		blob.Close()
+		if err != nil {
+			return abort(err)
+		}
+		fmt.Fprintf(&sums, "%s  %s\n", a.SHA256, a.Name)
+	}
+	err = out.WriteHeader(&tar.Header{Name: dir + "/SHA256SUMS", Size: int64(sums.Len()), Mode: 0o600, ModTime: c.CreatedAt, Typeflag: tar.TypeReg})
+	if err == nil {
+		_, err = out.Write([]byte(sums.String()))
+	}
+	if err == nil {
+		err = out.Close()
+	}
+	if err != nil {
+		return abort(err)
 	}
 	return nil
 }

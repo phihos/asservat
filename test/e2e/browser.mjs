@@ -479,6 +479,9 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
     hostile = [[/^\/api\/captures(\?.*)?$/, [captureOf(podsOf(3))]]];
     await run(`document.getElementById('captureFind').dispatchEvent(new Event('input'))`); await sleep(400);
     if (await shown() !== 9) throw new Error(`${await shown()} files are listed for three pods, want 9`);
+    // And the whole capture goes home in one piece.
+    const all = await run(`const a = document.querySelector('.capture.open a.all'); return a ? a.getAttribute('href') + ' ' + a.innerText : ''`);
+    if (all !== `/api/captures/${made}/archive Download all 9 files`) throw new Error('the way to all files of the capture: ' + all);
   });
   // A recording that found nothing to record has not failed: it stands as
   // done with what it found, and its capture says that it has no files.
