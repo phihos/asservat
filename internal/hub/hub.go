@@ -252,7 +252,11 @@ func (h *Hub) Handler() http.Handler {
 			ApprovalsNeeded int `json:"approvalsNeeded"`
 			// ProfileNames names the endpoints that a profile recording lists by their IDs.
 			ProfileNames map[string]string `json:"profileNames"`
-		}{u, h.startsOwn(u), h.RequireReason, h.needed(), api.ProfileNames()})
+			// ApproverGroups names the groups whose members approve
+			// everywhere: whom to ask about a request that waits. The hub
+			// tells nobody outside itself that one does.
+			ApproverGroups []string `json:"approverGroups"`
+		}{u, h.startsOwn(u), h.RequireReason, h.needed(), api.ProfileNames(), slices.Clone(h.AdminGroups)})
 	})
 	user("GET /api/clusters", h.listClusters)
 	user("GET /api/clusters/{cluster}/namespaces", h.listNamespaces)

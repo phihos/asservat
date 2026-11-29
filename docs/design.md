@@ -1013,6 +1013,11 @@ files asks first.
   approvals and administrators' count alike where several are needed. A
   cluster whose agents do not answer lets nobody but administrators
   approve.
+- A request that waits says whom to ask. The hub tells nobody outside
+  itself that one waits (no mail, no chat), so the console names who may
+  approve it as far as the hub knows them by name: the administrator
+  groups (`approverGroups` of `/api/me`), and whoever the cluster lets
+  approve in the namespace.
 - Nobody approves their own request, unless the installation allows it to
   its administrators (`hub.allowSelfApproval`, for a single administrator). Where it
   does, an administrator's sensitive requests and watches start without a

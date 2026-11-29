@@ -541,7 +541,7 @@ async function loadWatches(redraw = true) {
   $('watchTable').hidden = !list.length; $('noWatches').hidden = !!list.length;
   $('watchCount').textContent = list.length || '';
   $('watches').innerHTML = list.map(w => `<tr class="${freshClass(w.id)}" data-watch="${w.id}"><td>${new Date(w.createdAt).toLocaleString()}<div class="muted">${esc(w.requester)}</div></td>
-    <td>${esc(w.cluster)} / ${esc(w.namespace)}<br>${esc(w.workload)}${w.agents === 0 ? `<div class="unarmed" title="The hub holds no connection to an agent of ${esc(w.cluster)}. The watch is kept and is taken up when an agent returns.">Not watching: no agent of this cluster is connected.</div>` : ''}</td><td>${esc(told(w.when))}</td><td>${describe(w)}</td><td>${w.remaining}${w.captures?.length ? `<div class="made muted">recorded ${w.captures.map(c => `<a href="#capture=${encodeURIComponent(c.id)}" title="Go to the capture">${String(c.number).padStart(4, '0')}</a>`).join(', ')}</div>` : ''}${w.sensitive ? `<div class="muted">${w.approver ? 'approved by ' + esc(w.approver) : `<span class="state PendingApproval">awaits approval</span>${approvalsOf(w) ? '<br>' + approvalsOf(w) : ''}`}</div>` : ''}</td>
+    <td>${esc(w.cluster)} / ${esc(w.namespace)}<br>${esc(w.workload)}${w.agents === 0 ? `<div class="unarmed" title="The hub holds no connection to an agent of ${esc(w.cluster)}. The watch is kept and is taken up when an agent returns.">Not watching: no agent of this cluster is connected.</div>` : ''}</td><td>${esc(told(w.when))}</td><td>${describe(w)}</td><td>${w.remaining}${w.captures?.length ? `<div class="made muted">recorded ${w.captures.map(c => `<a href="#capture=${encodeURIComponent(c.id)}" title="Go to the capture">${String(c.number).padStart(4, '0')}</a>`).join(', ')}</div>` : ''}${w.sensitive ? `<div class="muted">${w.approver ? 'approved by ' + esc(w.approver) : `<span class="state PendingApproval" title="${whoApproves(w.namespace)}">awaits approval</span>${approvalsOf(w) ? '<br>' + approvalsOf(w) : ''}`}</div>` : ''}</td>
     <td>${me.admin && w.sensitive && !w.approver && !approvedByMe(w) ? `<button data-id="${w.id}" data-act="approve">Approve</button><button data-id="${w.id}" data-act="deny" title="Refuse the watch. It is removed, and the audit log says that you refused it.">Deny</button>` : ''}${!w.sensitive || w.approver ? `<button data-id="${w.id}" data-act="record" title="Record all pods of the workload now. This counts as one of the watch's recordings.">Record now</button>` : ''}<button data-id="${w.id}">Delete</button></td></tr>`).join('');
 }
 
@@ -590,6 +590,8 @@ const podsOpen = 5, podsToggled = kept('openPods');
 let captureFilter = 'all';
 const inProgress = c => ['PendingApproval', 'Queued', 'Running'].includes(c.state);
 // Where a request needs several approvals: how far it is, and whether this user has given theirs.
+// Who may approve a request for a namespace, as far as the hub knows it by name, and that they have to be asked.
+const whoApproves = namespace => `${me.approverGroups?.length ? `Members of ${esc(list(me.approverGroups))}` : 'Administrators'} may approve this, and anyone whom the cluster lets approve in ${esc(namespace)}. Asservat tells nobody that it waits: ask one of them.`;
 const approvalsOf = r => me.approvalsNeeded > 1 ? `${(r.approvals || []).length} of ${me.approvalsNeeded} approvals${(r.approvals || []).length ? ': ' + esc(r.approvals.join(', ')) : ''}` : '';
 const approvedByMe = r => (r.approvals || []).includes(me.name);
 
@@ -673,6 +675,8 @@ async function loadCaptures() {
     const mine = me.admin || c.requester === me.name;
     const sharing = c.shared ? `Shared with everyone who may capture in ${esc(c.namespace)}.` : mine ? `Only you${me.admin && c.requester !== me.name ? ', ' + esc(c.requester) : ''} and administrators see this capture.` : '';
     const share = !mine ? '' : `<button data-act="share" data-id="${c.id}" data-shared="${c.shared ? '' : '1'}" title="${c.shared ? 'Make it visible to you and administrators only again' : `Let everyone who may capture in ${esc(c.namespace)} look at this capture and download its files. They cannot change or delete it.`}">${c.shared ? 'Stop sharing' : 'Share with the namespace'}</button>`;
+    // Whom to ask about a request that waits: nobody is told of it but who looks here.
+    const whom = c.state !== 'PendingApproval' ? '' : `<div class="whom muted">${whoApproves(c.namespace)}</div>`;
     // The whole capture in one piece, once it has more than one file and has ended.
     const all = c.artifacts.length > 1 && !inProgress(c) ? `<a class="all" href="/api/captures/${c.id}/archive" title="One tar file with all ${c.artifacts.length} files as they are, and the list of their checksums. Like every download it is outside Asservat's control from then on.">Download all ${c.artifacts.length} files</a>` : '';
     const button = (act, text, title, primary) => `<button data-act="${act}" data-id="${c.id}" title="${title}"${primary ? ' class="primary"' : ''}>${text}</button>`;
@@ -695,7 +699,7 @@ async function loadCaptures() {
       </div>
       <div class="more">
         <div class="facts muted">${facts}</div>
-        ${sharing || share || all ? `<div class="sharing muted">${sharing} ${share}${all}</div>` : ''}
+        ${whom}${sharing || share || all ? `<div class="sharing muted">${sharing} ${share}${all}</div>` : ''}
         ${pods}
       </div></div>`;
   }).join('');
