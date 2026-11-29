@@ -518,12 +518,15 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
   await check('desk: a request that waits says who may approve it', async () => {
     await send('Emulation.setDeviceMetricsOverride', {width: 1400, height: 900, deviceScaleFactor: 1, mobile: false});
     const waits = {id: made, number: 9, cluster: 'c', namespace: 'payments', workload: 'Deployment/w', requester: await run(`return me.name`), state: 'PendingApproval', sensitive: true, createdAt: new Date().toISOString(),
-      recordings: [{kind: 'coredump'}], tasks: [], artifacts: []};
+      recordings: [{kind: 'coredump'}], tasks: [{pod: 'p', node: 'node', state: 'Queued'}], artifacts: []};
     hostile = [[/^\/api\/captures(\?.*)?$/, [waits]]];
     const said = await run(`const groups = me.approverGroups; me.approverGroups = ['platform-admins', 'sre'];
       toggled.set(${JSON.stringify(made)}, true); await loadCaptures(); const said = document.querySelector('.capture.open .whom')?.innerText || ''; me.approverGroups = groups; return said`);
     for (const want of ['platform-admins and sre', 'approve in payments', 'ask one of them'])
       if (!said.includes(want)) throw new Error(`a request that waits says "${said}", without "${want}"`);
+    // Its pods wait with it: nothing of it is queued before the approval.
+    const pod = await run(`return document.querySelector('.capture.open .podbox, .capture.open .pods')?.innerText || document.querySelector('.capture.open').innerText`);
+    if (/Queued/.test(pod) || !/waits for the approval/.test(pod)) throw new Error('a pod of a request that waits says: ' + pod.replace(/\n+/g, ' | ').slice(0, 200));
   });
   // The button of a capture's line that is the thing to do, as "Stop and
   // keep", is filled like every such button: without its ground, its dark
