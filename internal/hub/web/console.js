@@ -949,9 +949,17 @@ async function restoreForm() {
 }
 $('captureForm').addEventListener('input', keepForm);
 // The form is filled one step at a time. A step without anything to choose is passed over.
-let step = 1;
+let step = 1, stepped = 0;
 const stepNeeded = n => n !== 3 || $('nothing').hidden;
+// A double click on "Next" is one step. Its second click comes when the next
+// step stands under the pointer, and would tick a recording there or choose
+// a condition, unseen: for as long as a double click takes, a click after a
+// step is not taken.
+$('captureForm').addEventListener('click', e => {
+  if (performance.now() - stepped < 400) { e.preventDefault(); e.stopPropagation(); }
+}, true);
 function showStep(n) {
+  if (n !== step) stepped = performance.now();
   step = n;
   for (const f of document.querySelectorAll('[data-step]')) f.hidden = Number(f.dataset.step) !== step;
   for (const li of $('steps').children) {
@@ -981,7 +989,8 @@ function go(to) {
     if (problem) return problemAt(...problem);
   }
   while (!stepNeeded(to)) to += to > step ? 1 : -1;
-  showStep(to);
+  // There are four steps.
+  showStep(Math.max(1, Math.min(4, to)));
   window.scrollTo({top: 0, behavior: 'smooth'});
 }
 $('next').onclick = () => go(step + 1);
