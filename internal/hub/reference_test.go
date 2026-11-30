@@ -30,6 +30,11 @@ func TestTheAPIReferenceNamesEveryRoute(t *testing.T) {
 	for _, m := range regexp.MustCompile(`(?:user|admin)\("((?:GET|POST|PUT|DELETE) /[^"]+)"`).FindAllStringSubmatch(string(source), -1) {
 		registered[shape(m[1])] = true
 	}
+	// What the hub answers without a user's token as well: probes, the sign-in, Alertmanager, the agents.
+	answered := map[string]bool{}
+	for _, m := range regexp.MustCompile(`"((?:GET|POST|PUT|DELETE) /[^"]+)"`).FindAllStringSubmatch(string(source), -1) {
+		answered[shape(m[1])] = true
+	}
 	if len(registered) < 30 {
 		t.Fatalf("only %d routes found in hub.go: the test no longer reads how they are registered", len(registered))
 	}
@@ -45,10 +50,8 @@ func TestTheAPIReferenceNamesEveryRoute(t *testing.T) {
 		}
 	}
 	for route := range named {
-		if strings.HasPrefix(route, "GET /api/") || strings.HasPrefix(route, "POST /api/") || strings.HasPrefix(route, "DELETE /api/") {
-			if !registered[route] && route != "GET /api/login" && route != "POST /api/alerts" {
-				t.Errorf("docs/api.md names %s, which the hub does not answer", route)
-			}
+		if !answered[route] {
+			t.Errorf("docs/api.md names %s, which the hub does not answer", route)
 		}
 	}
 }

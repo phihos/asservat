@@ -68,7 +68,7 @@ pods (`pods/exec`). Administrators may capture everywhere.
 | `DELETE /api/captures/<id>` | Deletes the capture and its files for everyone. |
 | `POST /api/captures/<id>/share` | With `{"shared": true}`, lets everyone who may capture in its namespace open and download it; `false` takes that back. |
 | `POST /api/captures/<id>/keep` | Administrators only. With `{"days": 30, "reason": "..."}`, keeps an ended capture beyond the retention, up to `hub.maxKeep`; `{"days": 0}` gives it back to the retention. |
-| `POST /api/captures/<id>/approve` | Approves a capture that waits. For administrators and for whom the cluster grants the verb `approve` in the namespace; nobody approves their own request unless `hub.allowSelfApproval` is set. |
+| `POST /api/captures/<id>/approve` | Approves a capture that waits. For administrators and for whom the cluster grants the verb `approve` in the namespace; nobody approves their own request unless `hub.allowSelfApproval` is set. Where the installation needs several approvals (`hub.approvals`), the capture waits until that many people have approved and names them in `approvals`; approving a second time yourself answers 409. |
 | `POST /api/captures/<id>/deny` | Refuses it, optionally with `{"reason": "..."}`, which the requester reads. |
 | `GET /api/approvals` | The requests of others, captures and watches, that you may decide. |
 
