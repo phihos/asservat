@@ -94,6 +94,9 @@ const signInProblems = {
   stale: 'That sign-in was not begun in this browser, or took too long. Start it again.',
   failed: 'The sign-in did not go through: the identity provider\'s answer was not accepted. Start it again; if it stays so, the hub\'s log says why.',
 };
+// A time as the reader's clock has it, which says on request what it is in UTC: the recorded files, logs and
+// traces and packets, say their times in UTC, and a capture is looked for in them by its time.
+const clock = t => { const at = new Date(t), utc = at.toISOString(); return `<time datetime="${utc}" title="${utc.slice(0, 10)} ${utc.slice(11, 19)} UTC, as the recorded files say it">${at.toLocaleString()}</time>`; };
 async function begin() {
   try { me = await call('GET', '/api/me'); } catch { me = null; }
   $('login').hidden = !!me; $('app').hidden = !me; $('signout').hidden = !me;
@@ -671,7 +674,7 @@ function drawAudit() {
     ];
     return said.filter(Boolean).join(' · ');
   };
-  $('auditRows').innerHTML = auditEntries.map(e => `<tr${auditNew.has(e.id) ? ' class="fresh"' : ''} data-entry="${e.id}"><td class="when">${new Date(e.at).toLocaleString()}</td><td>${e.actor ? `<a class="who" href="#audit=who:${encodeURIComponent(e.actor)}" title="Only what ${esc(e.actor)} did">${esc(e.actor)}</a>` : 'Asservat'}</td><td>${esc(auditActions[e.action] || e.action)}</td>
+  $('auditRows').innerHTML = auditEntries.map(e => `<tr${auditNew.has(e.id) ? ' class="fresh"' : ''} data-entry="${e.id}"><td class="when">${clock(e.at)}</td><td>${e.actor ? `<a class="who" href="#audit=who:${encodeURIComponent(e.actor)}" title="Only what ${esc(e.actor)} did">${esc(e.actor)}</a>` : 'Asservat'}</td><td>${esc(auditActions[e.action] || e.action)}</td>
     <td>${e.capture ? (e.number ? `<a class="number" href="#capture=${encodeURIComponent(e.capture)}" title="Go to the capture"><b>${String(e.number).padStart(4, '0')}</b></a>` : `<span class="muted" title="${esc(e.capture)}">deleted or expired</span>`) : ''}</td><td class="muted">${detail(e.detail, e)}</td></tr>`).join('');
   $('auditTable').hidden = !auditEntries.length; $('noAudit').hidden = !!auditEntries.length;
 }
@@ -690,7 +693,7 @@ async function loadWatches(redraw = true) {
   if (redraw && before !== [...waiting].join()) guard(loadCaptures, 'capturesProblem')();
   $('watchTable').hidden = !list.length; $('noWatches').hidden = !!list.length;
   $('watchCount').textContent = waiting.size || '';
-  $('watches').innerHTML = list.map(w => `<tr class="${freshClass(w.id)}" data-watch="${w.id}"><td>${new Date(w.createdAt).toLocaleString()}<div class="muted">${esc(w.requester)}</div></td>
+  $('watches').innerHTML = list.map(w => `<tr class="${freshClass(w.id)}" data-watch="${w.id}"><td>${clock(w.createdAt)}<div class="muted">${esc(w.requester)}</div></td>
     <td>${esc(w.cluster)} / ${esc(w.namespace)}<br>${esc(w.workload)}${w.agents === 0 && !w.deniedBy ? `<div class="unarmed" title="The hub holds no connection to an agent of ${esc(w.cluster)}. The watch is kept and is taken up when an agent returns.">Not watching: no agent of this cluster is connected.</div>` : ''}</td><td>${esc(told(w.when))}</td><td>${describe(w)}</td><td>${w.remaining}${w.captures?.length ? `<div class="made muted">recorded ${w.captures.map(c => `<a href="#capture=${encodeURIComponent(c.id)}" title="Go to the capture">${String(c.number).padStart(4, '0')}</a>`).join(', ')}</div>` : ''}${w.sensitive ? `<div class="muted">${w.deniedBy ? `<span class="state Denied">denied by ${esc(w.deniedBy)}</span>${w.deniedReason ? `<br>“${esc(w.deniedReason)}”` : ''}` : w.approver ? 'approved by ' + esc(w.approver) : `<span class="state PendingApproval" title="${whoApproves(w.namespace)}">awaits approval</span>${approvalsOf(w) ? '<br>' + approvalsOf(w) : ''}`}</div>` : ''}</td>
     <td>${me.admin && w.sensitive && !w.approver && !w.deniedBy && !approvedByMe(w) ? `<button data-id="${w.id}" data-act="approve">Approve</button><button data-id="${w.id}" data-act="deny" title="Refuse the watch. It will not run, and who asked for it is told that you refused it.">Deny</button>` : ''}${!w.sensitive || w.approver ? `<button data-id="${w.id}" data-act="record" title="Record all pods of the workload now. This counts as one of the watch's recordings.">Record now</button>` : ''}<button data-id="${w.id}"${w.deniedBy ? ' title="Remove the refused watch from the list."' : ''}>${w.deniedBy ? 'Remove' : 'Delete'}</button></td></tr>`).join('');
 }
@@ -905,7 +908,7 @@ async function loadCaptures() {
         <span><span class="pill state ${c.state}">${state}</span>${c.state === 'Running' ? progressOf(c) : `<div class="muted${c.message && !inProgress(c) ? ' error' : ''}" title="${esc(c.message || '')}">${inProgress(c) ? (c.state === 'PendingApproval' ? approvalsOf(c) : '') : esc(c.message) || count.slice(3) || 'no files'}</div>`}${fate}</span>
         <span class="what" title="${esc(c.recordings.map(r => kindNames[r.kind] || r.kind).join(', '))}${why ? '\n' + esc(why) : ''}">${esc(list2(c.recordings.map(r => kindNames[r.kind] || r.kind)))}${why ? `<div class="muted why">${esc(why)}</div>` : ''}</span>
         <span class="where" title="${esc(c.cluster)} / ${esc(c.namespace)} / ${esc(c.workload)}">${esc(c.workload)}<div class="muted">${esc(c.cluster)} / ${esc(c.namespace)}</div></span>
-        <span class="when muted">${new Date(c.createdAt).toLocaleString()}<div>${esc(c.requester)}</div></span>
+        <span class="when muted">${clock(c.createdAt)}<div>${esc(c.requester)}</div></span>
         <span class="acts">${actions}</span><button class="chev" aria-expanded="${open}" aria-label="Details and files of capture ${c.number}"></button>
       </div>
       <div class="more">
