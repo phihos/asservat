@@ -823,7 +823,12 @@ async function loadCaptures() {
   }
   $('olderLine').hidden = all.length < pages * pageSize;
   // The count beside "Captures" is of all that are in progress, not of those that a search found.
-  if (!words.length && captureFilter !== 'done') $('captureCount').textContent = all.filter(inProgress).length || '';
+  // The count beside "Captures" is of all that are in progress, whatever the list shows: where the list is
+  // not just those, the hub is asked for them, so that one that waits behind many newer ones is counted and the
+  // count does not stand still while "Finished" or a search is shown.
+  const running = captureFilter === 'active' && !words.length ? all : await call('GET', '/api/captures?state=active');
+  if (mine !== capturesAsked) return;
+  $('captureCount').textContent = running.length || '';
   const list = all;
   $('noCaptures').hidden = !!list.length;
   $('noCaptures').innerHTML = words.length ? 'No captures match.' : captureFilter === 'active' ? 'No captures in progress.' : captureFilter === 'done' ? 'No finished captures yet.'
