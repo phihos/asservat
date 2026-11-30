@@ -151,7 +151,12 @@ step it led to, and one on "Share" shared a capture and took it back. A
 button whose action still runs, as on a slow line, shows that it is at
 work and is not pressed again: a second request would make a second
 capture. A start of the page that takes longer than a moment says that it
-loads, and a quick one says nothing.
+loads, and a quick one says nothing. When the hub cannot be reached, because
+the line dropped or the hub restarts, the page says so by itself: it learns
+of it from the stream of events that breaks, from the browser, and from a
+request that does not get through. No event tells when the hub is back, so
+the page asks every three seconds until it is answered; then it follows
+the events again and has anew what it missed.
 
 The recordings of a capture share everything but their kind and parameters:
 

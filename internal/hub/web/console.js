@@ -7,6 +7,7 @@ let sessionEnded = false;
 const token = () => sessionStorage.getItem('token') || '';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
+const unreachable = 'The hub cannot be reached. Check your connection; the page follows again when it is back.';
 async function call(method, path, body) {
   // Without a token the browser's single sign-on session applies.
   let res;
@@ -14,7 +15,8 @@ async function call(method, path, body) {
     res = await fetch(path, {method, headers: {...(token() ? {Authorization: 'Bearer ' + token()} : {}), ...(body ? {'Content-Type': 'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});
   } catch {
     // The browser's own words for this differ and say little ("Failed to fetch").
-    throw new Error('The hub cannot be reached. Check your connection; the page follows again when it is back.');
+    lost();
+    throw new Error(unreachable);
   }
   const text = await res.text();
   // What is no JSON is not the hub's answer but that of something before it, as a gateway's page while the hub restarts.
@@ -108,7 +110,41 @@ async function begin() {
     return;
   }
   comeBack();
-  new EventSource('/api/events').onmessage = guard(e => e.data === 'audit' ? followAudit() : e.data === 'agents' ? loadWatches() : loadLists());
+  follow();
+}
+// The page follows the hub over one stream of events. When the hub cannot be
+// reached, the page says so by itself: what it shows may be old from then
+// on. It learns of it from the stream that breaks, as when the hub restarts,
+// from the browser that says it has no line, and from a request that does
+// not get through. No event tells when the hub is back, so the page asks
+// every three seconds who it is, until it is answered: then it follows the
+// stream anew, has anew what it missed, and takes back what was said of a
+// hub that could not be reached. An answer that the session has ended leads
+// to signing in, and ends the asking.
+let events = null, away = false;
+function lost() {
+  if (!me || away) return;
+  away = true; $('away').hidden = false;
+  setTimeout(reach, 3000);
+}
+async function reach() {
+  if (!me || !away) return;
+  try { await call('GET', '/api/me'); follow(); } catch { if (me) setTimeout(reach, 3000); }
+}
+addEventListener('offline', lost);
+addEventListener('online', reach);
+function follow() {
+  events?.close();
+  events = new EventSource('/api/events');
+  events.onmessage = guard(e => e.data === 'audit' ? followAudit() : e.data === 'agents' ? loadWatches() : loadLists());
+  events.onerror = lost;
+  events.onopen = guard(async () => {
+    if (!away) return;
+    away = false; $('away').hidden = true;
+    for (const said of document.querySelectorAll('.problem, #error')) if (said.textContent === unreachable) said.textContent = '';
+    await Promise.all([loadClusters(), loadLists()]);
+    if (me?.admin && !$('auditTable').closest('[data-view]').hidden) await loadAudit(true);
+  });
 }
 
 // Who comes back with the browser's own way back, as from a file's viewer,
