@@ -372,9 +372,14 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     }
     // A viewer reads in order for who goes by headings: none is skipped below the file's name. And what is
     // chosen from a list says what the list is, not only when the pointer rests on it.
-    const read = JSON.parse(await run(`const levels = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter(h => h.offsetParent || h.classList.contains('unseen')).map(h => Number(h.tagName[1]));
-      return JSON.stringify({skipped: levels.filter((l, i) => l > (i ? levels[i - 1] : 0) + 1).length, levels: levels.join(''), unnamed: [...document.querySelectorAll('select')].filter(s => s.offsetParent && !(s.labels?.length || s.getAttribute('aria-label'))).map(s => s.id).join()})`));
-    if (read.skipped || read.unnamed) throw new Error(`the ${file.viewer} viewer's headings go ${read.levels} and its lists without a name are: ${read.unnamed || 'none'}`);
+    // On each of its views: a view that is not open is not read.
+    const read = JSON.parse(await run(`const out = {skipped: [], unnamed: new Set()};
+      for (const tab of [null, ...document.querySelectorAll('#root [data-tab]')]) { if (tab && (tab.hidden || !tab.offsetParent)) continue; if (tab) { tab.click(); await new Promise(r => setTimeout(r, 250)); }
+        const levels = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter(h => h.offsetParent || h.classList.contains('unseen')).map(h => Number(h.tagName[1]));
+        if (levels.some((l, i) => l > (i ? levels[i - 1] : 0) + 1)) out.skipped.push((tab?.dataset.tab || 'first') + ': ' + levels.join(''));
+        for (const s of document.querySelectorAll('select')) if (s.offsetParent && !(s.labels?.length || s.getAttribute('aria-label'))) out.unnamed.add(s.id); }
+      document.querySelector('#root [data-tab]')?.click(); return JSON.stringify({skipped: out.skipped, unnamed: [...out.unnamed].join()})`));
+    if (read.skipped.length || read.unnamed) throw new Error(`the ${file.viewer} viewer's headings skip a level on ${read.skipped.join('; ') || 'no view'} and its lists without a name are: ${read.unnamed || 'none'}`);
     // Text without timestamps, as a class histogram, offers no switch for them.
     if (file.viewer === 'log') {
       // What a program writes for a terminal, colours and the like, is not shown as stray characters: a line reads

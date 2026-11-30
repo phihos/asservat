@@ -26,7 +26,8 @@ table.plain td:first-child { color: var(--quiet); white-space: nowrap; }
 #rows .histogram { position: absolute; left: 0; right: 0; height: 22px; border-bottom: 1px solid var(--soft); }
 #rows .histogram:hover { background: var(--soft); }
 .page > p.muted:first-child { margin-top: 20px; }
-.thread h4 { margin: 14px 0 2px; font: 600 13px var(--mono); }
+/* A heading of the page by its level, a line of the list by its look. */
+.page .thread h2 { margin: 14px 0 2px; font: 600 13px var(--mono); text-transform: none; letter-spacing: 0; }
 /* A frame that is longer than the line goes on indented below its "at", broken where it has to be, never after the "at" alone. */
 .thread .frames { margin: 0 0 0 16px; font: 12px/18px var(--mono); }
 .thread .frames div { padding-left: 3ch; text-indent: -3ch; word-break: break-all; }
