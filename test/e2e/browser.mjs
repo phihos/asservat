@@ -248,11 +248,29 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       // It holds for every button: what a double click on one does twice, it undoes, as sharing a capture and unsharing it.
       let pressed = 0; const button = document.createElement('button'); button.type = 'button'; button.onclick = () => pressed++;
       document.getElementById('captureForm').append(button); button.click(); second(button); button.remove(); out.pressed = pressed;
+      // A button whose action still runs, as on a slow line, is not pressed again: a second request would make a
+      // second capture. It shows that it is at work, and takes the next click once it is done.
+      let begun = 0; const slow = document.createElement('button'); slow.type = 'button';
+      slow.onclick = guard(async () => { begun++; await new Promise(r => setTimeout(r, 300)); }, 'formProblem');
+      document.getElementById('captureForm').append(slow); slow.click(); await new Promise(r => setTimeout(r, 50)); slow.click();
+      out.busy = slow.getAttribute('aria-busy'); out.begun = begun;
+      await new Promise(r => setTimeout(r, 400)); out.idle = slow.getAttribute('aria-busy'); slow.click(); await new Promise(r => setTimeout(r, 350)); out.again = begun; slow.remove();
+      // The lists are written anew while a request runs: the button that then stands in the place of the one
+      // that was pressed does the same to the same thing, and is at work as well.
+      let listed = 0; const list = document.createElement('div'), row = '<button type="button" data-act="record" data-id="w1">Record now</button><button type="button" data-act="record" data-id="w2">Record now</button>';
+      list.onclick = guard(async () => { listed++; await new Promise(r => setTimeout(r, 300)); }, 'formProblem');
+      document.getElementById('captureForm').append(list); list.innerHTML = row; list.firstChild.click();
+      list.innerHTML = row; await new Promise(r => setTimeout(r, 50)); list.firstChild.click();
+      out.redrawn = listed; out.marked = list.firstChild.hasAttribute('aria-busy'); out.other = list.lastChild.hasAttribute('aria-busy');
+      list.lastChild.click(); out.another = listed;
+      await new Promise(r => setTimeout(r, 400)); out.unmarked = list.firstChild.hasAttribute('aria-busy'); list.remove();
       go(9); out.last = step; out.shown = [...document.querySelectorAll('[data-step]')].filter(f => !f.hidden).length;
       go(1); return JSON.stringify(out)`));
     if (twice.step && (twice.step !== 2 || twice.after !== twice.before)) throw new Error('a double click on "Next" changed what is recorded: ' + JSON.stringify(twice));
     if (twice.step && twice.back !== 1) throw new Error('"Back" right after "Next" was not taken: ' + JSON.stringify(twice));
     if (twice.step && twice.pressed !== 1) throw new Error(`a double click pressed a button ${twice.pressed} times`);
+    if (twice.step && (twice.begun !== 1 || twice.busy !== 'true' || twice.idle !== null || twice.again !== 2)) throw new Error('a button whose action still runs: ' + JSON.stringify(twice));
+    if (twice.step && (twice.redrawn !== 1 || !twice.marked || twice.other || twice.another !== 2 || twice.unmarked)) throw new Error('a button of a list that is written anew while its action runs: ' + JSON.stringify(twice));
     if (twice.under && twice.later === twice.before) throw new Error('a click a moment after the step changed nothing: ' + JSON.stringify(twice));
     if (twice.step && (twice.last !== 4 || twice.shown !== 1)) throw new Error('past the last step the form shows: ' + JSON.stringify(twice));
     const next = `document.getElementById('next').offsetParent && document.getElementById('next').click()`;

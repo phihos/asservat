@@ -37,13 +37,35 @@ async function call(method, path, body) {
 }
 // A failure is shown where it happened: every action names the element for
 // its message, next to what the user just used.
+// The buttons whose action still runs. On a slow line a button is pressed
+// again before the hub has answered, and a second request makes a second
+// capture, or shares what the first one shared and takes it back: such a
+// button is not pressed again, and shows that it is at work.
+// A button of a list is known by what it does and to what, not by itself:
+// the lists are written anew while its request runs, with every change that
+// the hub tells of, and another button stands in its place then.
+const atWork = new Set();
+const workOf = button => button.dataset.id ? `${button.dataset.path || ''} ${button.dataset.act || ''} ${button.dataset.id}` : button;
+// showAtWork marks the buttons at work again where they were written anew.
+const showAtWork = () => {
+  for (const b of document.querySelectorAll('button[data-id]')) {
+    if (atWork.has(workOf(b))) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy');
+  }
+};
+// Only while something is at work is there anything to mark.
+new MutationObserver(() => { if (atWork.size) showAtWork(); }).observe(document.documentElement, {childList: true, subtree: true});
 const guard = (f, at = 'error') => async e => {
   // Only a form's own submit is replaced; a click on a link, such as a file to download, takes its course.
   if (e?.type === 'submit') e.preventDefault();
+  const button = e?.submitter || e?.target?.closest?.('button'), work = button && workOf(button);
+  if (work && atWork.has(work)) return;
+  if (work) { atWork.add(work); button.setAttribute('aria-busy', 'true'); }
   $(at).textContent = '';
   try { await f(e); } catch (err) {
     $(at).textContent = err.message; $(at).scrollIntoView({block: 'nearest', behavior: 'smooth'});
     if (err.field) $(err.field).focus();
+  } finally {
+    if (work) { atWork.delete(work); button.removeAttribute('aria-busy'); showAtWork(); }
   }
 };
 
