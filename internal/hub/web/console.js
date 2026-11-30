@@ -28,6 +28,8 @@ async function call(method, path, body) {
     if (sessionEnded) throw new Error('Your session has ended.');
     sessionEnded = true;
     me = null;
+    // Nobody is signed in to follow the hub: the stream ends, and what was said of a lost connection with it.
+    events?.close(); found();
     $('login').hidden = false; $('app').hidden = true; $('nav').hidden = $('newButton').hidden = $('signout').hidden = true;
     $('loginProblem').textContent = 'Your session has ended. Sign in again.';
     $('sso').hidden = !(await fetch('/api/login').then(r => r.json()).catch(() => ({}))).oidc;
@@ -90,8 +92,9 @@ async function begin() {
     $('signedOut').hidden = out !== 'sso';
     return;
   }
-  // Signed in: what an ended session left written is gone.
+  // Signed in: what an ended session left written is gone, and the hub has just answered.
   sessionEnded = false;
+  found();
   for (const said of document.querySelectorAll('.problem')) said.textContent = '';
   // Downloads and the event stream cannot send a header.
   if (token()) document.cookie = 'asservat_token=' + token() + '; path=/; SameSite=Strict';
@@ -121,15 +124,29 @@ async function begin() {
 // stream anew, has anew what it missed, and takes back what was said of a
 // hub that could not be reached. An answer that the session has ended leads
 // to signing in, and ends the asking.
-let events = null, away = false;
+let events = null, away = false, asking = 0;
+// One timer, armed anew with every sign that the hub is away and after every answer that did not bring it back.
+const askLater = () => { clearTimeout(asking); asking = setTimeout(reach, 3000); };
 function lost() {
-  if (!me || away) return;
+  if (!me) return;
   away = true; $('away').hidden = false;
-  setTimeout(reach, 3000);
+  askLater();
+}
+// found ends it: the hub is there again, or nobody is signed in to follow it.
+function found() {
+  away = false; $('away').hidden = true;
+  clearTimeout(asking);
 }
 async function reach() {
+  clearTimeout(asking);
   if (!me || !away) return;
-  try { await call('GET', '/api/me'); follow(); } catch { if (me) setTimeout(reach, 3000); }
+  try {
+    await call('GET', '/api/me');
+    // The hub answers. A stream that the browser still tries to open is left to it; one that it gave up is opened anew.
+    if (events?.readyState !== EventSource.CONNECTING) follow();
+  } catch { /* still away */ }
+  // Until the stream is open: it may not be yet although the hub answers, as behind a gateway that does not know all of it again.
+  if (me && away) askLater();
 }
 addEventListener('offline', lost);
 addEventListener('online', reach);
@@ -140,7 +157,7 @@ function follow() {
   events.onerror = lost;
   events.onopen = guard(async () => {
     if (!away) return;
-    away = false; $('away').hidden = true;
+    found();
     for (const said of document.querySelectorAll('.problem, #error')) if (said.textContent === unreachable) said.textContent = '';
     await Promise.all([loadClusters(), loadLists()]);
     if (me?.admin && !$('auditTable').closest('[data-view]').hidden) await loadAudit(true);

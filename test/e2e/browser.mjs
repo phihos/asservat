@@ -915,6 +915,14 @@ await check('desk: a line that drops is said, and one that is back is followed a
   await sleep(800);
   const back = JSON.parse(await run(`return JSON.stringify({said: document.getElementById('capturesProblem').innerText, loaded: window.loadedAgain})`));
   if (back.said || !back.loaded) throw new Error('with the line back: ' + JSON.stringify(back));
+  // A stream that fails although the hub answers, as behind a gateway that does not know all of the hub again, is
+  // asked for again and again, by one timer: the word stays until the stream is open, and goes then.
+  const stuck = JSON.parse(await run(`const Real = window.EventSource; let opened = 0;
+    window.EventSource = function () { opened++; const dead = {readyState: 2, close() {}}; setTimeout(() => dead.onerror?.(), 20); return dead; }; window.EventSource.CONNECTING = 0; window.EventSource.CLOSED = 2;
+    lost(); lost(); reach(); reach(); await new Promise(r => setTimeout(r, 7500));
+    const out = {opened, said: !document.getElementById('away').hidden};
+    window.EventSource = Real; await new Promise(r => setTimeout(r, 5000)); out.after = !document.getElementById('away').hidden; return JSON.stringify(out)`));
+  if (stuck.opened < 2 || stuck.opened > 4 || !stuck.said || stuck.after) throw new Error('a stream that fails while the hub answers: ' + JSON.stringify(stuck));
 });
 // On a slow line the page does not stand empty without a word: once its start takes longer than a moment it says
 // that it loads, and stops saying so when it has. A start that is quick says nothing, so nothing flickers.
