@@ -949,6 +949,9 @@ await check('desk: the search of the captures asks the hub', async () => {
     find.value = ''; find.dispatchEvent(new Event('input', {bubbles: true})); window.fetch = real; await new Promise(r => setTimeout(r, 800)); return JSON.stringify(out)`));
   if (!asked.urls.some(u => /[?&]q=no-capture-is-called-this[+%20]+core[+%20]+dump/.test(u)) || asked.rows || !/No captures match/.test(asked.said)) throw new Error('a search for what no capture is called: ' + JSON.stringify(asked));
   if (!asked.names) throw new Error('the console and the hub name the kinds of evidence differently');
+  // The cookie that carries the token is for https alone where the page came over https.
+  const cookies = JSON.parse(await run(`return JSON.stringify([sessionCookie('t', 'https:'), sessionCookie('t', 'http:')])`));
+  if (!/; Secure$/.test(cookies[0]) || /Secure/.test(cookies[1]) || !/SameSite=Strict/.test(cookies[0])) throw new Error('the cookie of a session: ' + JSON.stringify(cookies));
   // An answer that comes late, to a question that is no longer asked, does not write over the answer to the last one.
   const late = JSON.parse(await run(`const real = window.fetch, find = document.getElementById('captureFind'), before = document.querySelectorAll('.capture').length;
     window.fetch = async (url, ...more) => { if (String(url).includes('q=asked-first')) await new Promise(r => setTimeout(r, 600)); return real(url, ...more); };
