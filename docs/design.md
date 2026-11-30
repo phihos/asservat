@@ -76,7 +76,9 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
    **recordings**, each an evidence kind with its parameters.
 2. The hub checks the permission and asks an agent of the cluster for the
    workload's running pods. Each pod becomes a **task** for the agent on the
-   pod's node.
+   pod's node. A workload of which no pod runs, such as one scaled to zero,
+   cannot be recorded now; the answer says so and that a watch waits for a
+   pod. Where pods are named and none of them runs, it names those that do.
 3. A capture with a sensitive recording waits in `PendingApproval` until an
    administrator approves or denies it, as a whole. Any other capture is
    `Queued` at once.
