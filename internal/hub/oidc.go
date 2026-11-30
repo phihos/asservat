@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,12 @@ type Issuer struct {
 	// without it every request with a token of the issuer would ask it
 	// again while it is away. Five seconds if it is not set.
 	Retry time.Duration
+	// Timeout is how long the issuer is given to answer a request, five
+	// seconds if it is not set: one that takes a connection and never
+	// answers, as behind a network that drops packets, would otherwise
+	// hold the hub's start and everyone who signs in for as long as the
+	// system waits for a connection, which is minutes.
+	Timeout time.Duration
 
 	mu       sync.Mutex
 	provider *oidc.Provider
@@ -44,7 +51,10 @@ func (i *Issuer) Discover(ctx context.Context) (*oidc.Provider, error) {
 	if i.failed != nil && time.Since(i.asked) < cmp.Or(i.Retry, 5*time.Second) {
 		return nil, i.failed
 	}
-	provider, err := oidc.NewProvider(ctx, i.URL)
+	// The time is the client's and not the context's: the provider keeps what it is given here for the
+	// requests it makes later, for the issuer's keys, and those are not to end with this call.
+	asking := oidc.ClientContext(context.WithoutCancel(ctx), &http.Client{Timeout: cmp.Or(i.Timeout, 5*time.Second)})
+	provider, err := oidc.NewProvider(asking, i.URL)
 	i.asked, i.failed = time.Now(), nil
 	if err != nil {
 		// What the issuer's place answered with is a page, most of the time: the first line of it is enough.

@@ -215,6 +215,15 @@ func TestTheHubWorksWhileTheIssuerIsAway(t *testing.T) {
 	if code, _, _ := get("/api/me", "a.token.of-the-issuer"); code != 401 {
 		t.Fatal("a token of the issuer while it is away:", code)
 	}
+	// An issuer that takes the connection and never answers, as behind a network that drops packets, holds
+	// nobody for longer than the time it is given: neither the start nor who signs in.
+	hangs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer hangs.Close()
+	silent := &hub.Issuer{URL: hangs.URL, ClientID: "asservat", Timeout: 200 * time.Millisecond}
+	began := time.Now()
+	if _, err := silent.Discover(t.Context()); err == nil || time.Since(began) > 3*time.Second {
+		t.Fatalf("an issuer that never answers held the hub for %v: %v", time.Since(began), err)
+	}
 	down.Store(false)
 	time.Sleep(30 * time.Millisecond)
 	if code, _, to := get("/auth/login", ""); code != 302 || !strings.HasPrefix(to, issuer.URL+"/auth?") {
