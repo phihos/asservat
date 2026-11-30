@@ -81,6 +81,9 @@ async function start() {
   $('loading').hidden = false;
   try { await begin(); } finally { $('loading').hidden = true; }
 }
+// atForm says what loading the form of a new capture could not get where the form is: it is no matter of the
+// page that is shown, and does not end what else is loaded with it. A session that ended is one, and goes on.
+const atForm = loading => loading.catch(err => { if (sessionEnded) throw err; $('whereProblem').textContent = err.message; });
 async function begin() {
   try { me = await call('GET', '/api/me'); } catch { me = null; }
   $('login').hidden = !!me; $('app').hidden = !me; $('signout').hidden = !me;
@@ -106,7 +109,9 @@ async function begin() {
   $('auditNav').hidden = !me.admin;
   route();
   try {
-    await Promise.all([loadClusters().then(restoreForm), loadLists()]);
+    // What the form of a new capture cannot load, as the namespaces of a cluster whose agents are away, is
+    // the form's matter and is said there. It does not end the start: the lists are there and are followed.
+    await Promise.all([atForm(loadClusters().then(restoreForm)), loadLists()]);
   } catch (err) {
     // The session ended while the page was loading: the sign-in page is shown and says so. Anything else is said at the top.
     if (!sessionEnded) $('error').textContent = err.message;
@@ -159,7 +164,7 @@ function follow() {
     if (!away) return;
     found();
     for (const said of document.querySelectorAll('.problem, #error')) if (said.textContent === unreachable) said.textContent = '';
-    await Promise.all([loadClusters(), loadLists()]);
+    await Promise.all([atForm(loadClusters()), loadLists()]);
     if (me?.admin && !$('auditTable').closest('[data-view]').hidden) await loadAudit(true);
   });
 }
@@ -1043,7 +1048,8 @@ async function restoreForm() {
     try { sessionStorage.removeItem('newCapture'); } catch { /* nothing was kept */ }
     // From the clusters on, with none chosen: what follows is loaded for the choice that is made then.
     $('cluster').innerHTML = '';
-    await loadClusters().catch(() => {});
+    // What cannot be loaded then is said where it is chosen.
+    await loadClusters().catch(err => { $('whereProblem').textContent = err.message; });
     $('captureForm').reset();
     showParams();
     showStep(1);

@@ -80,7 +80,7 @@ ws.onmessage = m => {
   // A request that is held up while hostile answers are on: answered with the hostile one for its address, or let go.
   else if (d.method === 'Fetch.requestPaused') {
     const answer = hostile.find(([at]) => at.test(new URL(d.params.request.url).pathname + new URL(d.params.request.url).search));
-    if (answer) send('Fetch.fulfillRequest', {requestId: d.params.requestId, responseCode: 200, responseHeaders: [{name: 'Content-Type', value: 'application/json'}], body: Buffer.from(JSON.stringify(answer[1])).toString('base64')});
+    if (answer) send('Fetch.fulfillRequest', {requestId: d.params.requestId, responseCode: answer[2] || 200, responseHeaders: [{name: 'Content-Type', value: 'application/json'}], body: Buffer.from(JSON.stringify(answer[1])).toString('base64')});
     else send('Fetch.continueRequest', {requestId: d.params.requestId});
   }
   // Before signing in the console asks who is there and is told nobody. What a
@@ -957,6 +957,28 @@ await check('desk: the search of the captures asks the hub', async () => {
     await new Promise(r => setTimeout(r, 1500)); window.fetch = real;
     return JSON.stringify({before, after: document.querySelectorAll('.capture').length, said: document.getElementById('noCaptures').hidden ? '' : document.getElementById('noCaptures').innerText})`));
   if (late.after !== late.before || /match/.test(late.said)) throw new Error('an answer that came late was shown: ' + JSON.stringify(late));
+});
+// A cluster whose agents are away cannot name its namespaces. That is the form's matter and is said there, where
+// a namespace is chosen: it is not written in red above the list of captures, which has nothing to do with it.
+await check('desk: a cluster that cannot be asked is said at the form', async () => {
+  hostile = [[/^\/api\/clusters\/[^/]+\/namespaces$/, {error: 'no agent of this cluster is connected'}, 503]];
+  await send('Fetch.enable', {patterns: [{urlPattern: '*/api/clusters/*/namespaces'}]});
+  try {
+    await open(hub + '/#captures');
+    // Loaded anew, with nothing kept of a form: the page may be there already, and then asks for nothing.
+    await run(`sessionStorage.removeItem('newCapture'); location.reload()`).catch(() => {});
+    await sleep(1000);
+    await until('the list', `return !document.getElementById('app').hidden`);
+    await sleep(2500);
+    const said = JSON.parse(await run(`return JSON.stringify({top: document.getElementById('error').innerText, form: document.getElementById('whereProblem').innerText, chosen: document.getElementById('cluster').value, follows: !!events})`));
+    // Only where a cluster is chosen at the start, as the only one is, are its namespaces asked for.
+    if (said.chosen && (said.top || !/no agent/.test(said.form))) throw new Error('a cluster without agents is said: ' + JSON.stringify(said));
+    // The start goes on all the same: the page follows what happens on the hub.
+    if (!said.follows) throw new Error('with a cluster that cannot be asked the page follows nothing');
+    seen = seen.filter(problem => !problem.startsWith('HTTP 503 '));
+  } finally {
+    await send('Fetch.disable'); hostile = [];
+  }
 });
 // On a slow line the page does not stand empty without a word: once its start takes longer than a moment it says
 // that it loads, and stops saying so when it has. A start that is quick says nothing, so nothing flickers.

@@ -156,7 +156,10 @@ the line dropped or the hub restarts, the page says so by itself: it learns
 of it from the stream of events that breaks, from the browser, and from a
 request that does not get through. No event tells when the hub is back, so
 the page asks every three seconds until it is answered; then it follows
-the events again and has anew what it missed. A file's viewer whose
+the events again and has anew what it missed. What the form of a new
+capture cannot load at the start, as the namespaces of a cluster whose
+agents are away, is said at the form and does not keep the page from
+following the hub. A file's viewer whose
 session has ended says that, and not that the file could not be opened;
 one whose program in the hub ended with a restart says that the view has
 closed and opens the file again when asked.
