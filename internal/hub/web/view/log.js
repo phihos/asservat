@@ -21,10 +21,15 @@ const markup = `
 const stamp = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)) /;
 const levels = [[/\b(error|fatal|panic|critical|exception)\b/i, 'error'], [/\bwarn(ing)?\b/i, 'warn'], [/\b(debug|trace)\b/i, 'debug']];
 const rowHeight = 20;
+// What a program writes for a terminal and not for a reader: colours and
+// other control sequences (CSI, OSC), and the carriage return before a line's
+// end. Shown, they are stray characters around the text; the file keeps them.
+const forTerminal = /\x1b\[[0-9;?]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\r$/g;
+export const plain = line => line.includes('\x1b') || line.endsWith('\r') ? line.replace(forTerminal, '') : line;
 
 export default async function (root) {
   const {text, truncated} = await loadText();
-  const lines = text.split('\n');
+  const lines = text.split('\n').map(plain);
   if (lines.at(-1) === '') lines.pop();
   root.innerHTML = markup;
   let pattern = null, matches = [], at = -1, visible = null, selected = -1;
