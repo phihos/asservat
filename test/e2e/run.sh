@@ -118,6 +118,7 @@ for bad in hub.retention=7d hub.maxKeep=forever hub.retention=168; do
   case $said in *"${bad%%=*}"*"168h"*) ;; *) fail "the chart's word on $bad: $said" ;; esac
 done
 helm template asservat charts/asservat --set hub.retention=36h30m,hub.maxKeep=720h >/dev/null || fail "the chart refuses times that the hub reads"
+helm template asservat charts/asservat --set hub.maxKeep=0 >/dev/null || fail "the chart refuses to keep nothing beyond the retention"
 
 log "create clusters"
 for c in "$HUB" "$EDGE"; do
