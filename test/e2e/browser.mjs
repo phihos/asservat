@@ -564,6 +564,8 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
     const waited = {...base, createdAt: hours(-3), finishedAt: hours(-1), expiresAt: hours(150), tasks: [{pod: 'p', state: 'Completed', recordings: [{kind: 'logs', state: 'Completed', startedAt: new Date(new Date(hours(-1)) - 5000).toISOString()}]}]};
     hostile = [[/^\/api\/captures(\?.*)?$/, [waited]]];
     const took = await run(`toggled.set(${JSON.stringify(made)}, true); await loadCaptures(); const said = document.querySelector('.capture').innerText; toggled.set(${JSON.stringify(made)}, false); return said`);
+    // "Kept" is said of a capture that an administrator keeps: of any other, opened, when its files are deleted.
+    if (!/deleted on/.test(took) || /kept until/.test(took)) throw new Error('an opened capture that nobody keeps says: ' + took.replace(/\n+/g, ' | '));
     if (!/took 5 s/.test(took)) throw new Error('a capture that waited two hours and recorded five seconds says: ' + took.replace(/\n+/g, ' | '));
     const empty = await line({expiresAt: hours(5), artifacts: []});
     if (/deleted in/.test(empty)) throw new Error('a capture without files warns of their deletion: ' + empty);
