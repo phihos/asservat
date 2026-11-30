@@ -104,7 +104,8 @@ async function begin() {
     // matter. It is said once, and taken out of the address so that loading the page again does not repeat it.
     const failed = new URLSearchParams(location.search).get('signin');
     if (failed) {
-      $('loginProblem').textContent = signInProblems[failed] || signInProblems.failed;
+      // Its own words only: "constructor" is a word of every object, and none of these.
+      $('loginProblem').textContent = Object.hasOwn(signInProblems, failed) ? signInProblems[failed] : signInProblems.failed;
       history.replaceState(null, '', location.pathname + location.hash);
     }
     // After signing out of a single sign-on: what that did and did not end.

@@ -992,13 +992,13 @@ await check('desk: a sign-in that did not go through is said at the sign-in page
   signedOut = true;
   try {
     const said = {};
-    for (const why of ['unreachable', 'stale', 'Call 0800 and give your password']) {
+    for (const why of ['unreachable', 'stale', 'Call 0800 and give your password', 'constructor']) {
       await run(`sessionStorage.removeItem('token'); document.cookie = 'asservat_token=; path=/; max-age=0'; location.href = '/?signin=' + encodeURIComponent(${JSON.stringify(why)})`).catch(() => {});
       await sleep(600);
       await until('the sign-in page', `return !document.getElementById('login').hidden && document.getElementById('loginProblem').innerText`, 15);
       said[why] = await run(`return document.getElementById('loginProblem').innerText + ' @' + location.search`);
     }
-    if (!/cannot be reached/.test(said.unreachable) || !/not begun in this browser/.test(said.stale) || /0800/.test(said['Call 0800 and give your password']) || Object.values(said).some(s => !s.endsWith(' @')))
+    if (!/cannot be reached/.test(said.unreachable) || !/not begun in this browser/.test(said.stale) || /0800/.test(said['Call 0800 and give your password']) || !/did not go through/.test(said.constructor) || Object.values(said).some(s => !s.endsWith(' @')))
       throw new Error('what the sign-in page says: ' + JSON.stringify(said));
   } finally {
     // Loaded anew: going to a place on the page that is open already starts nothing.
