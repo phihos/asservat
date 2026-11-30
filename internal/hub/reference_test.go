@@ -1,0 +1,54 @@
+package hub_test
+
+import (
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// The API reference names every request that the hub answers for people
+// and their programs, and none that it does not answer: a page that is
+// written by hand goes out of date the day a route is added.
+func TestTheAPIReferenceNamesEveryRoute(t *testing.T) {
+	source, err := os.ReadFile("hub.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := os.ReadFile("../../docs/api.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A route as the hub registers it and as the page writes it, with every name in it left out.
+	shape := func(route string) string {
+		route, _, _ = strings.Cut(route, "?")
+		route = regexp.MustCompile(`\{[^}]+\}|<[^>]+>`).ReplaceAllString(route, "*")
+		// A file's name has its pod before it: one name to the hub, two to the page.
+		return regexp.MustCompile(`\*(/\*)+`).ReplaceAllString(route, "*")
+	}
+	registered := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?:user|admin)\("((?:GET|POST|PUT|DELETE) /[^"]+)"`).FindAllStringSubmatch(string(source), -1) {
+		registered[shape(m[1])] = true
+	}
+	if len(registered) < 30 {
+		t.Fatalf("only %d routes found in hub.go: the test no longer reads how they are registered", len(registered))
+	}
+	named := map[string]bool{}
+	for _, m := range regexp.MustCompile("`((?:GET|POST|PUT|DELETE) /[^`\\s]+)").FindAllStringSubmatch(string(page), -1) {
+		named[shape(m[1])] = true
+	}
+	// The console's viewers ask the hub in ways of their own, which the page names as a group and not one by one.
+	internal := regexp.MustCompile(`/views/|/summaries/|/describe$|^GET /api/views/|^POST /api/views/`)
+	for route := range registered {
+		if !named[route] && !internal.MatchString(route) {
+			t.Errorf("docs/api.md does not name %s", route)
+		}
+	}
+	for route := range named {
+		if strings.HasPrefix(route, "GET /api/") || strings.HasPrefix(route, "POST /api/") || strings.HasPrefix(route, "DELETE /api/") {
+			if !registered[route] && route != "GET /api/login" && route != "POST /api/alerts" {
+				t.Errorf("docs/api.md names %s, which the hub does not answer", route)
+			}
+		}
+	}
+}

@@ -222,6 +222,9 @@ curl -H "Authorization: Bearer $TOKEN" -C - -O https://<hub-host>/api/captures/<
 curl -H "Authorization: Bearer $TOKEN" -OJ https://<hub-host>/api/captures/<id>/archive
 ```
 
+All requests, with their parameters and answers, are listed in the
+[API reference](docs/api.md).
+
 This request asks for a core dump, so it waits (`"state": "PendingApproval"`)
 until an administrator approves it in the console or with their own token:
 
