@@ -72,6 +72,12 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
             - agent
+            {{- if and (not .Values.hub.enabled) (not .Values.agent.hubURL) }}
+            {{- fail "agent.hubURL is required where this release has no hub of its own (hub.enabled=false): the address of the hub that these agents join, as https://asservat.example.com" }}
+            {{- end }}
+            {{- if and .Values.agent.hubURL (not (regexMatch "^https?://" .Values.agent.hubURL)) }}
+            {{- fail (printf "agent.hubURL: %q has to begin with https:// (or http://)" .Values.agent.hubURL) }}
+            {{- end }}
             - --hub-url={{ .Values.agent.hubURL | default (printf "http://%s-hub.%s.svc:%v" .Release.Name .Release.Namespace .Values.hub.service.port) }}
             - --token-file=/secrets/agent/token
             {{- if .Values.agent.caCert }}

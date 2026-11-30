@@ -60,6 +60,9 @@ spec:
             - --audit-to-log
             {{- end }}
             {{- if $s3.endpoint }}
+            {{- if contains "://" $s3.endpoint }}
+            {{- fail (printf "hub.storage.s3.endpoint: %q has to be a host, with a port if it needs one, as s3.example.com:9000. Plain HTTP is hub.storage.s3.insecure." $s3.endpoint) }}
+            {{- end }}
             - --s3-endpoint={{ $s3.endpoint }}
             - --s3-bucket={{ required "hub.storage.s3.bucket is required" $s3.bucket }}
             - --s3-insecure={{ $s3.insecure }}
@@ -77,12 +80,18 @@ spec:
             {{- end }}
             {{- with .Values.hub.oidc }}
             {{- if .issuer }}
+            {{- if not (regexMatch "^https?://" .issuer) }}
+            {{- fail (printf "hub.oidc.issuer: %q has to be the issuer's address, beginning with https://" .issuer) }}
+            {{- end }}
             - --oidc-issuer={{ .issuer }}
             - --oidc-client-id={{ required "hub.oidc.clientID is required" .clientID }}
             - --oidc-username-claim={{ .usernameClaim }}
             - --oidc-groups-claim={{ .groupsClaim }}
             {{- $redirect := .redirectURL | default (and $.Values.hub.ingress.enabled (printf "https://%s/auth/callback" $.Values.hub.ingress.host)) }}
             {{- if $redirect }}
+            {{- if not (regexMatch "^https?://[^/]+/auth/callback$" $redirect) }}
+            {{- fail (printf "hub.oidc.redirectURL: %q has to be https://<the hub's host>/auth/callback, which is where the hub takes the sign-in back, and what is registered at the issuer" $redirect) }}
+            {{- end }}
             - --oidc-redirect-url={{ $redirect }}
             - --oidc-scopes={{ join "," .scopes }}
             {{- if .clientSecret }}

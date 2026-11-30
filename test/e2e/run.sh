@@ -119,6 +119,21 @@ for bad in hub.retention=7d hub.maxKeep=forever hub.retention=168; do
 done
 helm template asservat charts/asservat --set hub.retention=36h30m,hub.maxKeep=720h >/dev/null || fail "the chart refuses times that the hub reads"
 helm template asservat charts/asservat --set hub.maxKeep=0 >/dev/null || fail "the chart refuses to keep nothing beyond the retention"
+# An address that cannot work is refused where it is set, with what is wrong with it, and not found out by a pod that fails.
+remote=hub.enabled=false,agent.token=0123456789abcdef0123456789abcdef
+while IFS='|' read -r values word; do
+  if said=$(helm template asservat charts/asservat --set "$values" 2>&1); then fail "the chart takes $values"; fi
+  case $said in *"$word"*) ;; *) fail "the chart's word on $values lacks \"$word\": $said" ;; esac
+done <<EOF
+$remote|agent.hubURL
+$remote,agent.hubURL=hub.example.com|https://
+hub.oidc.issuer=sso.example.com,hub.oidc.clientID=asservat|hub.oidc.issuer
+hub.oidc.issuer=https://sso.example.com,hub.oidc.clientID=asservat,hub.oidc.redirectURL=https://a.example.com/|/auth/callback
+hub.storage.s3.endpoint=https://s3.example.com,hub.storage.s3.bucket=b,hub.storage.s3.existingSecret=s|host
+EOF
+helm template asservat charts/asservat --set "$remote,agent.hubURL=https://hub.example.com" >/dev/null || fail "the chart refuses an agent with its hub's address"
+helm template asservat charts/asservat --set hub.oidc.issuer=https://sso.example.com/realms/x,hub.oidc.clientID=asservat,hub.oidc.redirectURL=https://a.example.com/auth/callback >/dev/null || fail "the chart refuses a single sign-on that is set as it has to be"
+helm template asservat charts/asservat --set hub.storage.s3.endpoint=s3.example.com:9000,hub.storage.s3.bucket=b,hub.storage.s3.existingSecret=s >/dev/null || fail "the chart refuses an S3 store that is set as it has to be"
 
 log "create clusters"
 for c in "$HUB" "$EDGE"; do
