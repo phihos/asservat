@@ -787,10 +787,11 @@ async function loadCaptures() {
   for (let i = 0; i < pages; i++) {
     if (all.length) asked.set('before', all.at(-1).createdAt);
     const page = await call('GET', '/api/captures' + (asked.size ? '?' + asked : ''));
+    // Asked anew meanwhile: this answer changes nothing, also not how many pages are loaded.
+    if (mine !== capturesAsked) return;
     all = all.concat(page);
     if (page.length < pageSize) { pages = i + 1; break; }
   }
-  if (mine !== capturesAsked) return;
   $('olderLine').hidden = all.length < pages * pageSize;
   // The count beside "Captures" is of all that are in progress, not of those that a search found.
   if (!words.length) $('captureCount').textContent = all.filter(inProgress).length || '';
