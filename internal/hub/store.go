@@ -218,7 +218,8 @@ func (s *Store) Capture(ctx context.Context, id string) (api.Capture, error) {
 //
 // With words, only the captures in which every one of them is found: in
 // the number, the cluster, namespace and workload, the requester, the
-// reason, the state, a kind of evidence by its ID or its name, or a pod.
+// reason, the state, a kind of evidence by its ID or its name (also of a
+// request in the short form, with its one kind at the top), or a pod.
 // They are looked for among all captures, not among those of a page: it is
 // a scan of the table, which holds what the retention leaves.
 func (s *Store) Captures(ctx context.Context, requester string, shared []Place, before time.Time, limit int, words []string) ([]api.Capture, error) {
@@ -239,7 +240,9 @@ func (s *Store) Captures(ctx context.Context, requester string, shared []Place, 
  AND c.created_at < $2
  AND NOT EXISTS (SELECT 1 FROM unnest($6::text[]) word WHERE position(word IN lower(concat_ws(' ',
    lpad(c.number::text, greatest(4, length(c.number::text)), '0'), c.cluster, c.request->>'namespace', c.request->>'workload', c.requester, c.request->>'reason', c.state,
-   (SELECT string_agg(concat_ws(' ', r->>'kind', k.name), ' ') FROM jsonb_array_elements(c.request->'recordings') r
+   (SELECT string_agg(concat_ws(' ', r->>'kind', k.name), ' ') FROM jsonb_array_elements(
+      CASE WHEN jsonb_typeof(c.request->'recordings') = 'array' THEN c.request->'recordings'
+           ELSE jsonb_build_array(jsonb_build_object('kind', c.request->>'kind')) END) r
      LEFT JOIN unnest($7::text[], $8::text[]) k(kind, name) ON k.kind = r->>'kind'),
    (SELECT string_agg(t.pod, ' ') FROM tasks t WHERE t.capture_id = c.id)))) = 0)
  ORDER BY c.created_at DESC LIMIT $3`, requester, before, limit, clusters, namespaces, lower, kinds, names)

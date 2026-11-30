@@ -775,11 +775,14 @@ async function loadApprovals() {
     <span class="acts">${approvedByMe(a) ? `<span class="muted">You approved. It waits for ${plural(Math.max(1, me.approvalsNeeded - a.approvals.length), 'more approval')}.</span>`
       : `<button class="primary" data-path="${a.path}" data-id="${a.id}" data-act="approve" title="${me.approvalsNeeded > 1 ? 'Give your approval. It starts with the last one it needs.' : 'Let it start'}">Approve</button><button data-path="${a.path}" data-id="${a.id}" data-act="deny" title="Refuse the request. It will not start.">Deny</button>`}</span></div>`).join('');
 }
+let capturesAsked = 0;
 async function loadCaptures() {
   // Not waited for: the clusters are asked for it, and the captures are not to wait for them.
   guard(loadApprovals, 'capturesProblem')();
   // The hub looks for the words, among all captures: the pages that are loaded here are the newest of what it found.
   const words = $('captureFind').value.split(/\s+/).filter(Boolean), asked = new URLSearchParams(words.length ? {q: words.join(' ')} : {});
+  // Every letter of a search asks anew, and an answer may come after that to a later question: only the last one asked is shown.
+  const mine = ++capturesAsked;
   let all = [];
   for (let i = 0; i < pages; i++) {
     if (all.length) asked.set('before', all.at(-1).createdAt);
@@ -787,6 +790,7 @@ async function loadCaptures() {
     all = all.concat(page);
     if (page.length < pageSize) { pages = i + 1; break; }
   }
+  if (mine !== capturesAsked) return;
   $('olderLine').hidden = all.length < pages * pageSize;
   // The count beside "Captures" is of all that are in progress, not of those that a search found.
   if (!words.length) $('captureCount').textContent = all.filter(inProgress).length || '';
