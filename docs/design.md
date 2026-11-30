@@ -150,7 +150,8 @@ under the pointer, so that a double click on "Next" chose something in the
 step it led to, and one on "Share" shared a capture and took it back. A
 button whose action still runs, as on a slow line, shows that it is at
 work and is not pressed again: a second request would make a second
-capture.
+capture. A start of the page that takes longer than a moment says that it
+loads, and a quick one says nothing.
 
 The recordings of a capture share everything but their kind and parameters:
 

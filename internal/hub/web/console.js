@@ -69,7 +69,15 @@ const guard = (f, at = 'error') => async e => {
   }
 };
 
+// On a slow line the page would stand empty for seconds without a word: it
+// says that it loads, in its markup, so that it does before this script is
+// there, and its style shows that only after a moment, so that a quick
+// start shows nothing. Here it is taken away, and put back for a start anew.
 async function start() {
+  $('loading').hidden = false;
+  try { await begin(); } finally { $('loading').hidden = true; }
+}
+async function begin() {
   try { me = await call('GET', '/api/me'); } catch { me = null; }
   $('login').hidden = !!me; $('app').hidden = !me; $('signout').hidden = !me;
   if (!me) {

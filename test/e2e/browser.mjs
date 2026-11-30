@@ -894,6 +894,18 @@ if (adminToken) {
     await open(hub + '/#audit');
   });
 }
+// On a slow line the page does not stand empty without a word: once its start takes longer than a moment it says
+// that it loads, and stops saying so when it has. A start that is quick says nothing, so nothing flickers.
+await check('desk: a slow start says that it loads', async () => {
+  await open(hub + '/#captures');
+  await until('the list', `return !document.getElementById('app').hidden`);
+  const seen = JSON.parse(await run(`const real = window.fetch, wait = ms => new Promise(r => setTimeout(r, ms)), said = () => { const l = document.getElementById('loading'); return !l.hidden && getComputedStyle(l).opacity === '1'; };
+    const quick = start(); await wait(100); const out = {quick: said()}; await quick;
+    window.fetch = async (...a) => { await wait(700); return real(...a); };
+    const slow = start(); await wait(150); out.early = said(); await wait(450); out.late = said(); out.text = document.getElementById('loading').innerText; out.role = document.getElementById('loading').getAttribute('role');
+    window.fetch = real; await slow; out.after = said(); return JSON.stringify(out)`));
+  if (seen.quick || seen.early || !seen.late || seen.after || !/loading/i.test(seen.text) || seen.role !== 'status') throw new Error('what a start says of itself: ' + JSON.stringify(seen));
+});
 // Who cannot see the page hears it: every place where the console says that something went wrong is announced
 // (an alert), what it confirms is announced politely, and a file's viewer has the file's name for a heading and
 // announces why a file did not open.

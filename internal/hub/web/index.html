@@ -148,6 +148,10 @@
   .rec .given { font: 12px var(--mono); color: var(--quiet); overflow-wrap: anywhere; } .rec .said { font-size: 12px; color: var(--quiet); } .rec-Failed .said { color: var(--bad); }
   .facts { font-size: 12px; padding-top: 8px; }
   .whom { padding-top: 6px; }
+  /* What a start that takes long says of itself: there with the page, before any script, and seen only after a
+     moment, so that a quick start shows nothing. The console takes it away when it has started. */
+  #loading { margin: 0; padding: 16px 0 0; text-align: center; opacity: 0; animation: late 0s linear .4s forwards; }
+  @keyframes late { to { opacity: 1; } }
   /* A button whose action still runs. */
   button[aria-busy=true] { opacity: .6; cursor: progress; }
   /* In a capture's line: that its files are deleted soon, or that it is kept. */
@@ -194,6 +198,7 @@
 </header>
 <main>
 <p id="error" class="error" role="alert"></p>
+<p id="loading" class="muted" role="status">Loading…</p>
 
 <section id="login" hidden>
   <img src="/assets/mark.svg" alt="">
