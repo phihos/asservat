@@ -370,18 +370,14 @@ func failed(w http.ResponseWriter, r *http.Request, err error) {
 
 // clientGone reports whether a request ended because its client went
 // away, as a browser that closes a page in the middle of a download:
-// nobody reads the answer, and nothing failed. That shows as a request
-// that was called off, or as the client's connection that was reset or
-// closed while the hub wrote to it. A connection of the hub's own that is
-// reset, to its database or its store, is a failure and is told as one:
-// the two are told apart by whose address the connection has.
+// nobody reads the answer, and nothing failed. It is the client's
+// connection that was reset or closed while the hub wrote to it. A
+// connection of the hub's own that is reset, to its database or its store,
+// is a failure and is told as one: the two are told apart by whose address
+// the connection has. That the request was called off is not enough: what
+// failed for a reason of its own at that moment is still a failure. An
+// error that is the calling off itself is told so where errors are told.
 func clientGone(err error, r *http.Request) bool {
-	if err == nil {
-		return false
-	}
-	if r.Context().Err() != nil {
-		return true
-	}
 	var op *net.OpError
 	return errors.As(err, &op) && op.Addr != nil && op.Addr.String() == r.RemoteAddr &&
 		(errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE))

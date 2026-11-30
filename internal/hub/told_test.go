@@ -97,9 +97,14 @@ func TestAClientThatGoesAwayIsNoFailure(t *testing.T) {
 			t.Errorf("%v is taken for a client that went away", err)
 		}
 	}
+	// What fails for a reason of its own while the client leaves is a failure all the same; the calling off
+	// itself is none, and is told so where errors are told.
 	called, off := context.WithCancel(context.Background())
 	off()
-	if !clientGone(errors.New("whatever came of it"), r.WithContext(called)) {
-		t.Error("a request that was called off is taken for a failure")
+	if clientGone(errors.New("the database closed the connection"), r.WithContext(called)) {
+		t.Error("a failure of the hub's own is hidden by a client that left at that moment")
+	}
+	if said := told(fmt.Errorf("read: %w", context.Canceled)); said.code != 499 {
+		t.Errorf("a request that was called off is reported as %d", said.code)
 	}
 }
