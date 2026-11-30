@@ -126,6 +126,10 @@ var (
 // ValidName reports whether s can name a cluster, namespace, pod or container.
 func ValidName(s string) bool { return namePattern.MatchString(s) }
 
+// WorkloadRequired is what a request is told that does not say where to
+// record, or names a workload of a kind that is none here.
+const WorkloadRequired = "cluster, namespace and workload are required; a workload is Deployment/name, StatefulSet/name, DaemonSet/name or Pod/name, and a pod of anything else, such as a Job or an operator's resource, is chosen by its own name"
+
 // ValidWorkload reports whether s names a workload as Kind/name, of a kind
 // that can be recorded.
 func ValidWorkload(s string) bool { return workloadPattern.MatchString(s) }
@@ -147,7 +151,7 @@ var params = map[string][]string{
 func (r *CaptureRequest) Validate() error {
 	r.Normalize()
 	if !ValidName(r.Cluster) || !ValidName(r.Namespace) || !ValidWorkload(r.Workload) {
-		return fmt.Errorf("cluster, namespace and workload (Kind/name) are required")
+		return errors.New(WorkloadRequired)
 	}
 	for _, p := range r.Pods {
 		if !namePattern.MatchString(p) {

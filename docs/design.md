@@ -73,7 +73,12 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
 ## Capture lifecycle
 
 1. A user requests a capture: cluster, namespace, workload and one or more
-   **recordings**, each an evidence kind with its parameters.
+   **recordings**, each an evidence kind with its parameters. A workload is a
+   Deployment, StatefulSet or DaemonSet, or a single pod by its name. Every
+   pod that none of those selects is offered by name: one that nobody
+   owns, and one that a Job, an operator's resource or a rollout
+   controller owns, whose kinds Asservat need not know. A pod that has
+   ended is offered only if nobody owns it.
 2. The hub checks the permission and asks an agent of the cluster for the
    workload's running pods. Each pod becomes a **task** for the agent on the
    pod's node. A workload of which no pod runs, such as one scaled to zero,

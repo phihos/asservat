@@ -9,6 +9,7 @@ import (
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 
 	"asservat.local/asservat/internal/api"
 )
@@ -75,35 +76,52 @@ func (a *Agent) approves(ctx context.Context, q api.Query) (bool, error) {
 	return sar.Status.Allowed, nil
 }
 
+// workloads lists what can be chosen in a namespace: its Deployments,
+// StatefulSets and DaemonSets, and by its own name every pod that none of
+// them selects. That is a pod nobody owns, and as well one that a Job, an
+// operator's resource or a rollout controller's ReplicaSet owns: those are
+// workloads too, and their kinds are not known here. A pod that has ended
+// is offered only if nobody owns it: a Job leaves its pods behind.
 func (a *Agent) workloads(ctx context.Context, namespace string) ([]string, error) {
 	out := []string{}
+	var selectors []labels.Selector
+	add := func(kind, name string, selector *metav1.LabelSelector) {
+		out = append(out, kind+"/"+name)
+		// One that selects nothing, or cannot be read, selects no pod here either.
+		if s, err := metav1.LabelSelectorAsSelector(selector); err == nil && !s.Empty() {
+			selectors = append(selectors, s)
+		}
+	}
 	deployments, err := a.Kube.AppsV1().Deployments(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, err
 	}
 	for _, d := range deployments.Items {
-		out = append(out, "Deployment/"+d.Name)
+		add("Deployment", d.Name, d.Spec.Selector)
 	}
 	statefulSets, err := a.Kube.AppsV1().StatefulSets(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, err
 	}
 	for _, s := range statefulSets.Items {
-		out = append(out, "StatefulSet/"+s.Name)
+		add("StatefulSet", s.Name, s.Spec.Selector)
 	}
 	daemonSets, err := a.Kube.AppsV1().DaemonSets(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, err
 	}
 	for _, d := range daemonSets.Items {
-		out = append(out, "DaemonSet/"+d.Name)
+		add("DaemonSet", d.Name, d.Spec.Selector)
 	}
 	pods, err := a.Kube.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range pods.Items {
-		if len(p.OwnerReferences) == 0 {
+		owned := len(p.OwnerReferences) > 0
+		ended := p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed
+		selected := slices.ContainsFunc(selectors, func(s labels.Selector) bool { return s.Matches(labels.Set(p.Labels)) })
+		if !owned || !selected && !ended {
 			out = append(out, "Pod/"+p.Name)
 		}
 	}
