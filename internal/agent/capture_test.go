@@ -422,7 +422,7 @@ func TestLogsIncludeTheInstanceBeforeARestart(t *testing.T) {
 			{Name: "app", RestartCount: 2, LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 3}}},
 			{Name: "proxy"}}}}
 	a := &Agent{Kube: fake.NewClientset(pod)}
-	recorded := func(params map[string]string) []string {
+	recorded := func(params map[string]string, duration time.Duration) []string {
 		t.Helper()
 		var names []string
 		up := func(name string, r io.Reader) error {
@@ -430,15 +430,19 @@ func TestLogsIncludeTheInstanceBeforeARestart(t *testing.T) {
 			_, err := io.Copy(io.Discard, r)
 			return err
 		}
-		if err := a.logs(context.Background(), context.Background(), pod, api.Recording{Kind: api.KindLogs, Params: params}, false, 0, up); err != nil {
+		if err := a.logs(context.Background(), context.Background(), pod, api.Recording{Kind: api.KindLogs, Params: params}, false, duration, up); err != nil {
 			t.Fatal(err)
 		}
 		return names
 	}
-	if got := recorded(nil); !slices.Equal(got, []string{"app.log", "app.previous.log", "proxy.log"}) {
-		t.Errorf("logs on request: %v", got)
+	// The earlier instance first: beside a recording that runs over time the current one is followed until the
+	// time is over, and what is asked for after that is not read.
+	for _, duration := range []time.Duration{0, time.Second} {
+		if got := recorded(nil, duration); !slices.Equal(got, []string{"app.previous.log", "app.log", "proxy.log"}) {
+			t.Errorf("logs on request for %v: %v", duration, got)
+		}
 	}
-	if got := recorded(map[string]string{"previous": "true"}); !slices.Equal(got, []string{"app.log", "proxy.log"}) {
+	if got := recorded(map[string]string{"previous": "true"}, 0); !slices.Equal(got, []string{"app.log", "proxy.log"}) {
 		t.Errorf("the previous instance alone: %v", got)
 	}
 }

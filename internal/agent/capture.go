@@ -433,17 +433,28 @@ func (a *Agent) logs(ctx, frame context.Context, pod *corev1.Pod, rec api.Record
 			continue
 		}
 		instances := []instance{{opts.Previous, ".log"}}
-		if crashed || !opts.Previous && restarted[c.Name] {
-			// After a crash the crashed instance is the current one until the
-			// kubelet restarts the container and the previous one from then
-			// on: reading the current one first cannot miss it. On request,
-			// a container that has restarted gives both as well.
+		switch {
+		case crashed:
+			// The crashed instance is the current one until the kubelet
+			// restarts the container and the previous one from then on:
+			// reading the current one first cannot miss it.
 			instances = []instance{{false, ".log"}, {true, ".previous.log"}}
+		case !opts.Previous && restarted[c.Name]:
+			// On request a container that has restarted gives both. The
+			// earlier one first: the current one may be followed until the
+			// time frame is over.
+			instances = []instance{{true, ".previous.log"}, {false, ".log"}}
 		}
 		for _, i := range instances {
 			o := opts
 			o.Container, o.Previous = c.Name, i.previous
-			stream, err := a.Kube.CoreV1().Pods(pod.Namespace).GetLogs(pod.Name, &o).Stream(ctx)
+			// An instance that has ended is complete: it is not followed, and
+			// not bound to the time for which the current one is.
+			reading := ctx
+			if i.previous {
+				o.Follow, reading = false, frame
+			}
+			stream, err := a.Kube.CoreV1().Pods(pod.Namespace).GetLogs(pod.Name, &o).Stream(reading)
 			if err != nil {
 				if i.previous || crashed {
 					continue // this container has no such instance
@@ -452,7 +463,7 @@ func (a *Agent) logs(ctx, frame context.Context, pod *corev1.Pod, rec api.Record
 			}
 			// A followed stream ends with the duration; what arrived until
 			// then is the result.
-			err = up(c.Name+i.suffix, untilDeadline{stream, ctx})
+			err = up(c.Name+i.suffix, untilDeadline{stream, reading})
 			stream.Close()
 			if err != nil {
 				return err
