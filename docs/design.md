@@ -1034,7 +1034,12 @@ files asks first.
 
 - A user is identified by a name and groups, from a static token or an OIDC ID
   token. These are the subjects that the clusters' RBAC knows.
-- A browser signs in at the OIDC issuer (authorization code flow with PKCE).
+- A browser signs in at the OIDC issuer (authorization code flow with PKCE). The
+  hub asks the issuer what it serves when that is needed, not as a condition
+  of its start: while the issuer is away the hub runs, for those who sign
+  in with a token of its own and for the agents, signing in through the
+  issuer says that it cannot be reached, and it works again when the issuer
+  answers, without a restart. Argo CD and Grafana do the same.
   The hub verifies the ID token and keeps the name and groups in a session
   cookie that it signs with a key derived from the master key. The session
   lasts 12 hours, so the groups are at most that old. Signing out ends
