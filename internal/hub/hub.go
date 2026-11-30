@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"math"
@@ -1267,14 +1268,90 @@ func (h *Hub) download(w http.ResponseWriter, r *http.Request, u User) error {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Length", strconv.FormatInt(a.Size, 10))
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", path.Base(a.Name)))
 	w.Header().Set("X-Checksum-Sha256", a.SHA256)
-	if err := unpacked(w, blob, key, a.Packed); err != nil {
+	// A download that broke off is taken up where it stopped: a core has
+	// gigabytes. The file's checksum tells a client that it is the same file.
+	etag := `"` + a.SHA256 + `"`
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.Header().Set("ETag", etag)
+	from, to, ranged := byteRange(r.Header.Get("Range"), a.Size)
+	if match := r.Header.Get("If-Range"); match != "" && match != etag {
+		ranged = false
+	}
+	var out io.Writer = w
+	switch {
+	case ranged && from >= a.Size:
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", a.Size))
+		return errStatus{http.StatusRequestedRangeNotSatisfiable, "the file ends before this range"}
+	case ranged:
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", from, to, a.Size))
+		w.Header().Set("Content-Length", strconv.FormatInt(to-from+1, 10))
+		w.WriteHeader(http.StatusPartialContent)
+		out = &part{w: w, skip: from, left: to - from + 1}
+	default:
+		w.Header().Set("Content-Length", strconv.FormatInt(a.Size, 10))
+	}
+	if err := unpacked(out, blob, key, a.Packed); err != nil && !errors.Is(err, errPartDone) {
 		// The headers are sent; aborting the response tells the client.
 		panic(http.ErrAbortHandler)
 	}
 	return nil
+}
+
+// byteRange reads a Range header that asks for one range of a file's
+// bytes from a given one on, "bytes=100-" or "bytes=100-199": what a
+// client sends that takes up a download. Anything else, several ranges or
+// the last so many bytes, is answered with the whole file, which the
+// protocol allows.
+func byteRange(header string, size int64) (from, to int64, ok bool) {
+	spec, found := strings.CutPrefix(header, "bytes=")
+	first, last, dash := strings.Cut(spec, "-")
+	from, err := strconv.ParseInt(first, 10, 64)
+	if !found || !dash || err != nil || from < 0 {
+		return 0, 0, false
+	}
+	to = size - 1
+	if last != "" {
+		end, err := strconv.ParseInt(last, 10, 64)
+		if err != nil || end < from {
+			return 0, 0, false
+		}
+		to = min(to, end)
+	}
+	return from, to, true
+}
+
+// errPartDone ends the reading of a stored file once the part of it that
+// was asked for is written.
+var errPartDone = errors.New("the part is written")
+
+// part writes a part of what is written to it: it leaves out the first
+// skip bytes and ends after left more. A stored file is encrypted piece
+// after piece and, of a core, without its holes, so that a part of it is
+// read from its beginning; what is left out costs the hub time and the
+// connection nothing.
+type part struct {
+	w          io.Writer
+	skip, left int64
+}
+
+func (p *part) Write(b []byte) (int, error) {
+	n := len(b)
+	if skipped := min(p.skip, int64(len(b))); skipped > 0 {
+		p.skip -= skipped
+		b = b[skipped:]
+	}
+	if int64(len(b)) > p.left {
+		b = b[:p.left]
+	}
+	if _, err := p.w.Write(b); err != nil {
+		return 0, err
+	}
+	if p.left -= int64(len(b)); p.left == 0 {
+		return n, errPartDone
+	}
+	return n, nil
 }
 
 // downloadAll sends a capture's files in one piece: a tar of the files as
