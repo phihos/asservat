@@ -362,6 +362,11 @@ Common causes:
 
 - **The pod ended before the recording did.** The files recorded up to then
   are kept.
+- **"No pod … is running".** The workload is scaled to zero, or its pods
+  wait for an image or a node, or have ended. Of pods that do not run, pod
+  state and logs can be recorded, and they say why the pods do not run;
+  everything else needs a running process. For a workload without any pod,
+  a watch waits for one.
 - **No profile endpoint answered.** The application serves none on the
   ports the pod listens on. Use "CPU profile" or "Memory growth" instead,
   which need nothing from the application.
@@ -379,6 +384,13 @@ Common causes:
   is not a failure. A pod that is nearly idle uses a few milliseconds of
   CPU time in half a minute, and the profile looks at a CPU 99 times a
   second. Record for longer, or while the pod is busy.
+- **"No packet went to or from the pod"**, or "no packet matched the
+  filter", on a packet capture: nothing was sent or received while it
+  listened. Its file holds a header and no packet. Check the filter, or
+  record while the pod has traffic.
+- **"No container has started yet, so there are no logs"**: the pod waits
+  for its image or for a node. Its pod state, recorded with it, says what
+  it waits for.
 - **"Stopped early"** without anyone having stopped the capture: the hub or
   the node's agent was restarted while it ran, as during an upgrade. The
   recording kept what it had. The audit log names the hub's stop; an

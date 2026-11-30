@@ -25,8 +25,8 @@ a stopped program in a debugger.
 
 | Evidence | What you get | Needs approval |
 | --- | --- | --- |
-| Pod state | The pod object and its events as JSON | No |
-| Logs | Container logs: the last lines, the previous instance, or followed for a duration | No |
+| Pod state | The pod object and its events as JSON, also of a pod that does not run: one that waits for its image or a node, or has failed | No |
+| Logs | Container logs, init containers included: all or the last lines, with the instance before a restart, or followed for a duration. Also of a pod that has failed | No |
 | Packet capture | A pcap file for Wireshark, filtered with tcpdump syntax | Only with payload; headers alone do not |
 | System call trace | `strace` output with timing, following child processes | Only with buffer contents |
 | CPU profile | Where the pod's processes spend CPU time, sampled from the node with eBPF. Needs no support in the application: Go, C, C++, Rust, Python, Java, Node.js, Ruby, PHP, Perl, .NET, Erlang | No |
