@@ -289,6 +289,7 @@ func (h *Hub) Handler() http.Handler {
 	user("POST /api/clusters/{cluster}/namespaces/{namespace}/profiles", h.findProfiles)
 	user("POST /api/captures", h.createCapture)
 	user("GET /api/captures", h.listCaptures)
+	user("GET /api/captures/progress", h.captureProgress)
 	user("GET /api/captures/{id}", h.getCapture)
 	user("DELETE /api/captures/{id}", h.deleteCapture)
 	user("POST /api/captures/{id}/approve", h.decide(api.StateQueued))
@@ -951,24 +952,47 @@ func (h *Hub) listCaptures(w http.ResponseWriter, r *http.Request, u User) error
 	return reply(w, list)
 }
 
+// captureProgress says how many of the captures that the user sees are in
+// progress: the number beside "Captures" in the console, which is of all of
+// them and not of the page that is listed.
+func (h *Hub) captureProgress(w http.ResponseWriter, r *http.Request, u User) error {
+	requester, shared, err := h.sees(r.Context(), u)
+	if err != nil {
+		return err
+	}
+	active, err := h.Store.InProgress(r.Context(), requester, shared)
+	if err != nil {
+		return err
+	}
+	return reply(w, map[string]int{"active": active})
+}
+
+// sees is whose captures a user sees: their own and what is shared in
+// namespaces in which they may capture, or everyone's (no requester) for an
+// administrator.
+func (h *Hub) sees(ctx context.Context, u User) (requester string, shared []Place, err error) {
+	if u.Admin {
+		return "", nil, nil
+	}
+	// Of the namespaces that hold what others shared, those in which
+	// this user may capture. A cluster that does not answer shares nothing.
+	places, err := h.Store.SharedPlaces(ctx, u.Name)
+	if err != nil {
+		return "", nil, err
+	}
+	for _, p := range places {
+		if h.allowed(ctx, u, p.Cluster, p.Namespace) == nil {
+			shared = append(shared, p)
+		}
+	}
+	return u.Name, shared, nil
+}
+
 // captures lists the user's captures, or everyone's for an administrator.
 func (h *Hub) captures(ctx context.Context, u User, before time.Time, limit int, words []string, active *bool) ([]api.Capture, error) {
-	requester := u.Name
-	var shared []Place
-	if u.Admin {
-		requester = ""
-	} else {
-		// Of the namespaces that hold what others shared, those in which
-		// this user may capture. A cluster that does not answer shares nothing.
-		places, err := h.Store.SharedPlaces(ctx, u.Name)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range places {
-			if h.allowed(ctx, u, p.Cluster, p.Namespace) == nil {
-				shared = append(shared, p)
-			}
-		}
+	requester, shared, err := h.sees(ctx, u)
+	if err != nil {
+		return nil, err
 	}
 	list, err := h.Store.Captures(ctx, requester, shared, before, limit, words, active)
 	if list == nil {

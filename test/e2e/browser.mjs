@@ -971,11 +971,11 @@ await check('desk: the search of the captures asks the hub', async () => {
   if (!state.urls.some(u => /[?&]state=active/.test(u)) || !state.urls.some(u => /[?&]state=done/.test(u)) || !state.urls.some(u => !u.includes('state='))) throw new Error('what the list asks the hub for: ' + JSON.stringify(state.urls));
   // The count beside "Captures" is the hub's of those in progress, also while the list shows the others.
   const counted = JSON.parse(await run(`const real = window.fetch; let asked = 0;
-    window.fetch = (url, ...more) => { if (/state=active/.test(String(url))) { asked++; return Promise.resolve(new Response(JSON.stringify([{}, {}, {}]), {headers: {'Content-Type': 'application/json'}})); } return real(url, ...more); };
+    window.fetch = (url, ...more) => { if (/\\/api\\/captures\\/progress$/.test(String(url))) { asked++; return Promise.resolve(new Response(JSON.stringify({active: 73}), {headers: {'Content-Type': 'application/json'}})); } return real(url, ...more); };
     document.querySelector('#states [data-filter=done]').click(); await new Promise(r => setTimeout(r, 900));
     const out = {asked, badge: document.getElementById('captureCount').innerText};
     window.fetch = real; document.querySelector('#states [data-filter=all]').click(); await new Promise(r => setTimeout(r, 900)); return JSON.stringify(out)`));
-  if (!counted.asked || counted.badge !== '3') throw new Error('the count of captures in progress while the finished are shown: ' + JSON.stringify(counted));
+  if (!counted.asked || counted.badge !== '73') throw new Error('the count of captures in progress while the finished are shown: ' + JSON.stringify(counted));
   if (state.active.some(s => /completed|failed|denied|cancelled/i.test(s)) || state.done.some(s => /running|queued|awaiting/i.test(s))) throw new Error('the lists by state: ' + JSON.stringify(state));
   // An answer that comes late, to a question that is no longer asked, does not write over the answer to the last one.
   const late = JSON.parse(await run(`const real = window.fetch, find = document.getElementById('captureFind'), before = document.querySelectorAll('.capture').length;

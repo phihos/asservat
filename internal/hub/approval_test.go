@@ -696,6 +696,26 @@ func TestCapturesAreFoundAmongAllOfThem(t *testing.T) {
 	if got := listed("state=done&q=ledger+loses"); slices.Contains(got, ledger) {
 		t.Errorf("ended and about the ledger: %v", got)
 	}
+	// How many are in progress is a number of the hub's, of all that the user sees and not of a page.
+	progress := func(token string) int {
+		t.Helper()
+		code, b := f.call(token, "GET", "/api/captures/progress", nil)
+		var said struct{ Active int }
+		if json.Unmarshal(b, &said) != nil || code != 200 {
+			t.Fatal("the count of captures in progress:", code, string(b))
+		}
+		return said.Active
+	}
+	before, everyones := progress("alice-token"), progress("root-token")
+	if before < 1 || everyones < before+1 {
+		t.Errorf("in progress: %d of alice's, %d of everyone's", before, everyones)
+	}
+	if code, b := f.call("alice-token", "POST", "/api/captures/"+ledger+"/cancel", nil); code != 200 {
+		t.Fatal(code, string(b))
+	}
+	if after := progress("alice-token"); after != before-1 {
+		t.Errorf("after one was withdrawn %d are in progress, and %d were before", after, before)
+	}
 	if code, _ := f.call("alice-token", "GET", "/api/captures?state=sideways", nil); code != 400 {
 		t.Errorf("a state that is none is answered %d", code)
 	}

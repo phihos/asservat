@@ -666,6 +666,20 @@ func (s *Store) Watches(ctx context.Context, requester string) ([]api.Watch, err
 // CapturesOf returns the captures that each of the watches has made, by
 // the watch's ID, oldest first, found by the index on the captures that a
 // watch made (captures_watch).
+// InProgress counts the captures in progress among those of a requester and
+// what is shared in the given places, or among all for an empty requester.
+func (s *Store) InProgress(ctx context.Context, requester string, shared []Place) (int, error) {
+	clusters, namespaces := make([]string, len(shared)), make([]string, len(shared))
+	for i, p := range shared {
+		clusters[i], namespaces[i] = p.Cluster, p.Namespace
+	}
+	var n int
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM captures c WHERE ($1 = '' OR c.requester = $1
+  OR c.shared AND (c.cluster, c.request->>'namespace') IN (SELECT * FROM unnest($2::text[], $3::text[])))
+ AND c.state IN ('PendingApproval', 'Queued', 'Running')`, requester, clusters, namespaces).Scan(&n)
+	return n, err
+}
+
 func (s *Store) CapturesOf(ctx context.Context, watches []string) (map[string][]api.WatchCapture, error) {
 	made := map[string][]api.WatchCapture{}
 	if len(watches) == 0 {
