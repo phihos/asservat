@@ -262,6 +262,8 @@ func (h *Hub) Handler() http.Handler {
 			ApprovalsNeeded int `json:"approvalsNeeded"`
 			// ProfileNames names the endpoints that a profile recording lists by their IDs.
 			ProfileNames map[string]string `json:"profileNames"`
+			// KindNames names the kinds of evidence, as a search for captures knows them.
+			KindNames map[string]string `json:"kindNames"`
 			// ApproverGroups names the groups whose members approve
 			// everywhere: whom to ask about a request that waits. The hub
 			// tells nobody outside itself that one does.
@@ -270,7 +272,7 @@ func (h *Hub) Handler() http.Handler {
 			Version string `json:"version,omitempty"`
 			// MaxKeepDays is for how long an administrator can keep a capture beyond the retention; 0: not at all.
 			MaxKeepDays int `json:"maxKeepDays,omitempty"`
-		}{u, h.startsOwn(u), h.RequireReason, h.needed(), api.ProfileNames(), slices.Clone(h.AdminGroups), h.Version, int(h.MaxKeep / (24 * time.Hour))})
+		}{u, h.startsOwn(u), h.RequireReason, h.needed(), api.ProfileNames(), api.KindNames, slices.Clone(h.AdminGroups), h.Version, int(h.MaxKeep / (24 * time.Hour))})
 	})
 	user("GET /api/clusters", h.listClusters)
 	user("GET /api/clusters/{cluster}/namespaces", h.listNamespaces)
@@ -892,7 +894,8 @@ func (h *Hub) listCaptures(w http.ResponseWriter, r *http.Request, u User) error
 	if err != nil {
 		return err
 	}
-	list, err := h.captures(r.Context(), u, before, limit)
+	// q: the words to find, all of them, in any order.
+	list, err := h.captures(r.Context(), u, before, limit, strings.Fields(r.URL.Query().Get("q")))
 	if err != nil {
 		return err
 	}
@@ -900,7 +903,7 @@ func (h *Hub) listCaptures(w http.ResponseWriter, r *http.Request, u User) error
 }
 
 // captures lists the user's captures, or everyone's for an administrator.
-func (h *Hub) captures(ctx context.Context, u User, before time.Time, limit int) ([]api.Capture, error) {
+func (h *Hub) captures(ctx context.Context, u User, before time.Time, limit int, words []string) ([]api.Capture, error) {
 	requester := u.Name
 	var shared []Place
 	if u.Admin {
@@ -918,7 +921,7 @@ func (h *Hub) captures(ctx context.Context, u User, before time.Time, limit int)
 			}
 		}
 	}
-	list, err := h.Store.Captures(ctx, requester, shared, before, limit)
+	list, err := h.Store.Captures(ctx, requester, shared, before, limit, words)
 	if list == nil {
 		list = []api.Capture{}
 	}

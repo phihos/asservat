@@ -87,6 +87,13 @@ func (r *CaptureRequest) Normalize() {
 	r.Kind, r.Params = "", nil
 }
 
+// KindNames names the kinds of evidence as the console shows them. A
+// search for captures finds a capture by these words as well.
+var KindNames = map[string]string{
+	KindPodState: "pod state", KindLogs: "logs", KindPcap: "network traffic", KindStrace: "system calls",
+	KindPprof: "profile endpoint", KindCPU: "CPU profile", KindMemory: "memory growth", KindCoredump: "core dump",
+}
+
 // NeedsRunning reports whether the recording needs the pod to run. The
 // pod's state and its logs come from the Kubernetes API, and say why a pod
 // does not run or how it ended.
