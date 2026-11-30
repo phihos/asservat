@@ -542,17 +542,20 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
     if (await shown()) throw new Error(`${await shown()} files are listed before a pod is opened`);
     const tall = await run(`return document.querySelector('.capture.open').getBoundingClientRect().height`);
     if (tall > 3 * height) throw new Error(`the capture is ${Math.round(tall)} px tall, more than three screens`);
+    // The pod on which a recording failed, the eighth by name, stands first: among many it is not looked for.
+    const first = await run(`return document.querySelector('.capture.open .podbox .pod').innerText`);
+    if (!first.includes(podsOf(40)[7])) throw new Error('the first pod of a capture with a failure is ' + first.replace(/\s+/g, ' ').slice(0, 80));
     // The line of a pod says what failed on it, and opens its files.
-    if (!/failed|✗/.test(await run(`return document.querySelectorAll('.capture.open .podbox')[7].querySelector('.pod').innerText`))) throw new Error('the line of a pod does not say that a recording failed on it');
-    await run(`document.querySelectorAll('.capture.open .podbox .pod')[7].click()`); await sleep(100);
+    if (!/failed|✗/.test(await run(`return document.querySelectorAll('.capture.open .podbox')[0].querySelector('.pod').innerText`))) throw new Error('the line of a pod does not say that a recording failed on it');
+    await run(`document.querySelectorAll('.capture.open .podbox .pod')[0].click()`); await sleep(100);
     if (await shown() !== 3) throw new Error(`${await shown()} files are listed for the opened pod, want 3`);
-    if (!/tcpdump said no/.test(await run(`return document.querySelectorAll('.capture.open .podbox')[7].innerText`))) throw new Error('the opened pod does not say why its recording failed');
+    if (!/tcpdump said no/.test(await run(`return document.querySelectorAll('.capture.open .podbox')[0].innerText`))) throw new Error('the opened pod does not say why its recording failed');
     // It stays open when the list is written anew, with the keyboard still on its line, and closes again.
-    await run(`document.querySelectorAll('.capture.open .podbox .pod')[7].focus()`);
+    await run(`document.querySelectorAll('.capture.open .podbox .pod')[0].focus()`);
     await run(`loadCaptures()`); await sleep(400);
     if (await shown() !== 3) throw new Error('the opened pod closed when the list was written anew');
-    if (!await run(`return document.activeElement === document.querySelectorAll('.capture.open .podbox .pod')[7]`)) throw new Error('the keyboard left the line of the pod when the list was written anew');
-    await run(`document.querySelectorAll('.capture.open .podbox .pod')[7].click()`); await sleep(100);
+    if (!await run(`return document.activeElement === document.querySelectorAll('.capture.open .podbox .pod')[0]`)) throw new Error('the keyboard left the line of the pod when the list was written anew');
+    await run(`document.querySelectorAll('.capture.open .podbox .pod')[0].click()`); await sleep(100);
     if (await shown()) throw new Error('the pod did not close');
     // A few pods are shown with their files, as before.
     hostile = [[/^\/api\/captures(\?.*)?$/, [captureOf(podsOf(3))]]];
