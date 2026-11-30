@@ -284,6 +284,47 @@ func TestCaptureFlow(t *testing.T) {
 	if code, _ := f.call("mallory-token", "GET", "/api/captures/"+c.ID+"/artifacts/api-1/pod.json", nil); code != 404 {
 		t.Fatal("another user downloaded the file", code)
 	}
+	// A download that broke off is taken up where it stopped: the hub sends the rest that a client asks for, as
+	// curl -C - and a browser do for a core of some gigabytes, and says that it can.
+	entire := b
+	ranged := func(header, value string, more ...string) (*http.Response, []byte) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", f.url+"/api/captures/"+c.ID+"/artifacts/api-1/pod.json", nil)
+		req.Header.Set("Authorization", "Bearer alice-token")
+		req.Header.Set(header, value)
+		for i := 0; i+1 < len(more); i += 2 {
+			req.Header.Set(more[i], more[i+1])
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, _ := io.ReadAll(res.Body)
+		return res, body
+	}
+	res, part := ranged("Range", "bytes=100-")
+	etag := res.Header.Get("ETag")
+	if res.StatusCode != 206 || !bytes.Equal(part, entire[100:]) || res.Header.Get("Content-Range") != fmt.Sprintf("bytes 100-%d/%d", len(entire)-1, len(entire)) || res.Header.Get("Accept-Ranges") != "bytes" || etag == "" {
+		t.Fatalf("the rest of a file from byte 100: %d, %d bytes, %v", res.StatusCode, len(part), res.Header)
+	}
+	if res, part := ranged("Range", "bytes=10-19"); res.StatusCode != 206 || !bytes.Equal(part, entire[10:20]) || res.Header.Get("Content-Length") != "10" {
+		t.Fatalf("ten bytes of a file: %d %q", res.StatusCode, part)
+	}
+	// The rest of another version is not what was asked for: then the entire file is sent.
+	if res, part := ranged("Range", "bytes=100-", "If-Range", `"another"`); res.StatusCode != 200 || !bytes.Equal(part, entire) {
+		t.Fatalf("the rest of a file that changed: %d, %d bytes", res.StatusCode, len(part))
+	}
+	if res, part := ranged("Range", "bytes=100-", "If-Range", etag); res.StatusCode != 206 || !bytes.Equal(part, entire[100:]) {
+		t.Fatalf("the rest of the same file: %d, %d bytes", res.StatusCode, len(part))
+	}
+	if res, _ := ranged("Range", fmt.Sprintf("bytes=%d-", len(entire))); res.StatusCode != 416 || res.Header.Get("Content-Range") != fmt.Sprintf("bytes */%d", len(entire)) {
+		t.Fatalf("a range behind the file's end: %d %v", res.StatusCode, res.Header)
+	}
+	// What is no single range of bytes is answered with the entire file.
+	if res, part := ranged("Range", "bytes=0-1,5-6"); res.StatusCode != 200 || !bytes.Equal(part, entire) {
+		t.Fatalf("two ranges: %d, %d bytes", res.StatusCode, len(part))
+	}
 	if code, _ := f.call("mallory-token", "GET", "/api/captures/"+c.ID, nil); code != 404 {
 		t.Fatal("another user read the capture", code)
 	}
@@ -553,6 +594,20 @@ func TestCaptureFlow(t *testing.T) {
 	got.Body.Close()
 	if string(begins) != "\x7fELF" || rest+4 != coreSize || got.Header.Get("X-Checksum-Sha256") != hex.EncodeToString(digest.Sum(nil)) {
 		t.Fatal("the downloaded core is not the one that was packed:", string(begins), rest+4, got.Header.Get("X-Checksum-Sha256"))
+	}
+	// A part of the core: its beginning, a stretch of a hole, and its end, a gigabyte in, each at once.
+	for asked, want := range map[string]string{"bytes=0-3": "\x7fELF", "bytes=1000-1009": strings.Repeat("\x00", 10), fmt.Sprintf("bytes=%d-", coreSize-3): "end"} {
+		download.Header.Set("Range", asked)
+		began := time.Now()
+		got, err := http.DefaultClient.Do(download)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(got.Body)
+		got.Body.Close()
+		if err != nil || got.StatusCode != 206 || string(body) != want || time.Since(began) > 2*time.Second {
+			t.Fatalf("%s of the core: %d %q %v after %v", asked, got.StatusCode, body, err, time.Since(began))
+		}
 	}
 	if got := agentCall(foreign.Token, "PUT", "/agent/captures/"+held.ID+"/artifacts/api-4/x.log", strings.NewReader("x")); got != 404 {
 		t.Error("another cluster's agent uploaded", got)

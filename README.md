@@ -216,6 +216,8 @@ curl -H "Authorization: Bearer $TOKEN" -X POST https://<hub-host>/api/captures -
 }'
 curl -H "Authorization: Bearer $TOKEN" https://<hub-host>/api/captures/<id>
 curl -H "Authorization: Bearer $TOKEN" -O https://<hub-host>/api/captures/<id>/artifacts/<pod>/capture.pcap
+# a large file whose download broke off: -C - takes it up where it stopped
+curl -H "Authorization: Bearer $TOKEN" -C - -O https://<hub-host>/api/captures/<id>/artifacts/<pod>/core.<program>
 # or all files of the capture in one tar, with their checksums
 curl -H "Authorization: Bearer $TOKEN" -OJ https://<hub-host>/api/captures/<id>/archive
 ```
