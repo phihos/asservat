@@ -333,6 +333,14 @@ func (h *Hub) Handler() http.Handler {
 	// (X-Content-Type-Options, as OWASP's secure headers list it).
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		// What is answered about evidence, and evidence itself, is kept by
+		// nobody on the way: not in a browser's cache, which a shared
+		// computer hands to its next user, and not by a proxy (no-store, as
+		// OWASP's REST security cheat sheet asks for sensitive responses).
+		// The pages and their styles hold none of it.
+		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/agent/") || strings.HasPrefix(r.URL.Path, "/auth/") {
+			w.Header().Set("Cache-Control", "no-store")
+		}
 		mux.ServeHTTP(w, r)
 	})
 }

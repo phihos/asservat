@@ -1159,6 +1159,13 @@ files asks first.
 - **Evidence at rest** is encrypted by the hub: AES-256-GCM in 64 KiB chunks
   with a random key per file, wrapped by the master key from the hub's Secret.
   Losing the master key loses the evidence.
+- **Evidence on its way.** What the hub answers about evidence, and the
+  files themselves, carry `Cache-Control: no-store`: a browser's cache on
+  a shared computer and a proxy between keep none of it (OWASP REST
+  Security Cheat Sheet, for responses with sensitive data). The cookie in
+  which the console hands its token to downloads and event streams, which
+  cannot send a header, is `SameSite=Strict` and, over https, `Secure`
+  (OWASP Session Management Cheat Sheet).
 - **Audit.** Requests, watches and the captures they
   trigger, approvals, denials, stops, cancellations, deletions, expiries and
   every download and every file opened in a viewer are recorded with the

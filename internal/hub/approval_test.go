@@ -669,3 +669,31 @@ func TestCapturesAreFoundAmongAllOfThem(t *testing.T) {
 		t.Errorf("the newest capture about the ledger: %v, not %s", got, bobs)
 	}
 }
+
+// What the hub answers about evidence is kept by nobody on the way: not by
+// the browser's cache, which a shared computer hands to the next person,
+// and not by anything between the two (Cache-Control: no-store, as OWASP's
+// REST security cheat sheet asks for responses with sensitive data). The
+// pages and their styles hold no evidence and may be kept.
+func TestWhatTheHubAnswersAboutEvidenceIsNotKept(t *testing.T) {
+	f, _ := approving(t, nil)
+	header := func(path string) string {
+		t.Helper()
+		req, _ := http.NewRequest("GET", f.url+path, nil)
+		req.Header.Set("Authorization", "Bearer alice-token")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.Header.Get("Cache-Control")
+	}
+	for _, path := range []string{"/api/me", "/api/captures", "/api/watches", "/api/captures/00000000-0000-4000-8000-000000000000", "/api/captures/00000000-0000-4000-8000-000000000000/artifacts/p/core.x"} {
+		if got := header(path); got != "no-store" {
+			t.Errorf("%s is answered with Cache-Control %q", path, got)
+		}
+	}
+	if got := header("/assets/identity.css"); got == "no-store" || got == "" {
+		t.Errorf("a style sheet is answered with Cache-Control %q", got)
+	}
+}

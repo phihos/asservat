@@ -84,6 +84,9 @@ async function start() {
 // atForm says what loading the form of a new capture could not get where the form is: it is no matter of the
 // page that is shown, and does not end what else is loaded with it. A session that ended is one, and goes on.
 const atForm = loading => loading.catch(err => { if (sessionEnded) throw err; $('whereProblem').textContent = err.message; });
+// The cookie that carries the token for what cannot send a header. Over https it is sent over https only
+// (Secure), so that a request to the same name without it does not carry the token in the clear.
+const sessionCookie = (value, protocol = location.protocol) => 'asservat_token=' + value + '; path=/; SameSite=Strict' + (protocol === 'https:' ? '; Secure' : '');
 async function begin() {
   try { me = await call('GET', '/api/me'); } catch { me = null; }
   $('login').hidden = !!me; $('app').hidden = !me; $('signout').hidden = !me;
@@ -100,7 +103,7 @@ async function begin() {
   found();
   for (const said of document.querySelectorAll('.problem')) said.textContent = '';
   // Downloads and the event stream cannot send a header.
-  if (token()) document.cookie = 'asservat_token=' + token() + '; path=/; SameSite=Strict';
+  if (token()) document.cookie = sessionCookie(token());
   $('me').textContent = me.name + (me.admin ? ' (administrator)' : '');
   // For someone who approves their own requests, the badges only inform.
   document.body.classList.toggle('own', !!me.selfApproval);
