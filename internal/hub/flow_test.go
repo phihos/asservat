@@ -595,6 +595,20 @@ func TestCaptureFlow(t *testing.T) {
 	if string(begins) != "\x7fELF" || rest+4 != coreSize || got.Header.Get("X-Checksum-Sha256") != hex.EncodeToString(digest.Sum(nil)) {
 		t.Fatal("the downloaded core is not the one that was packed:", string(begins), rest+4, got.Header.Get("X-Checksum-Sha256"))
 	}
+	// A part of the core: its beginning, a stretch of a hole, and its end, a gigabyte in, each at once.
+	for asked, want := range map[string]string{"bytes=0-3": "\x7fELF", "bytes=1000-1009": strings.Repeat("\x00", 10), fmt.Sprintf("bytes=%d-", coreSize-3): "end"} {
+		download.Header.Set("Range", asked)
+		began := time.Now()
+		got, err := http.DefaultClient.Do(download)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(got.Body)
+		got.Body.Close()
+		if err != nil || got.StatusCode != 206 || string(body) != want || time.Since(began) > 2*time.Second {
+			t.Fatalf("%s of the core: %d %q %v after %v", asked, got.StatusCode, body, err, time.Since(began))
+		}
+	}
 	if got := agentCall(foreign.Token, "PUT", "/agent/captures/"+held.ID+"/artifacts/api-4/x.log", strings.NewReader("x")); got != 404 {
 		t.Error("another cluster's agent uploaded", got)
 	}

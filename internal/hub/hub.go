@@ -1280,6 +1280,7 @@ func (h *Hub) download(w http.ResponseWriter, r *http.Request, u User) error {
 		ranged = false
 	}
 	var out io.Writer = w
+	var asked *window
 	switch {
 	case ranged && from >= a.Size:
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", a.Size))
@@ -1288,11 +1289,17 @@ func (h *Hub) download(w http.ResponseWriter, r *http.Request, u User) error {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", from, to, a.Size))
 		w.Header().Set("Content-Length", strconv.FormatInt(to-from+1, 10))
 		w.WriteHeader(http.StatusPartialContent)
-		out = &part{w: w, skip: from, left: to - from + 1}
+		// A stored file is encrypted piece after piece and, of a core,
+		// without its holes, so a part of it is read from its beginning:
+		// what is left out costs the hub time and the connection nothing,
+		// and a core's holes are passed over at once.
+		asked = &window{w: w, skip: from, max: to - from + 1}
+		out = asked
 	default:
 		w.Header().Set("Content-Length", strconv.FormatInt(a.Size, 10))
 	}
-	if err := unpacked(out, blob, key, a.Packed); err != nil && !errors.Is(err, errPartDone) {
+	// The reading ends with the part: by then all of it is written, whatever the reader makes of being stopped.
+	if err := unpacked(out, blob, key, a.Packed); err != nil && (asked == nil || !asked.full()) {
 		// The headers are sent; aborting the response tells the client.
 		panic(http.ErrAbortHandler)
 	}
@@ -1320,38 +1327,6 @@ func byteRange(header string, size int64) (from, to int64, ok bool) {
 		to = min(to, end)
 	}
 	return from, to, true
-}
-
-// errPartDone ends the reading of a stored file once the part of it that
-// was asked for is written.
-var errPartDone = errors.New("the part is written")
-
-// part writes a part of what is written to it: it leaves out the first
-// skip bytes and ends after left more. A stored file is encrypted piece
-// after piece and, of a core, without its holes, so that a part of it is
-// read from its beginning; what is left out costs the hub time and the
-// connection nothing.
-type part struct {
-	w          io.Writer
-	skip, left int64
-}
-
-func (p *part) Write(b []byte) (int, error) {
-	n := len(b)
-	if skipped := min(p.skip, int64(len(b))); skipped > 0 {
-		p.skip -= skipped
-		b = b[skipped:]
-	}
-	if int64(len(b)) > p.left {
-		b = b[:p.left]
-	}
-	if _, err := p.w.Write(b); err != nil {
-		return 0, err
-	}
-	if p.left -= int64(len(b)); p.left == 0 {
-		return n, errPartDone
-	}
-	return n, nil
 }
 
 // downloadAll sends a capture's files in one piece: a tar of the files as

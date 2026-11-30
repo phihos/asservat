@@ -299,7 +299,8 @@ var mcpTools = []mcpTool{
 				return map[string]any{"size": a.Size, "text": straceText(rows, all)}, nil
 			}
 			var buf bytes.Buffer
-			if err := unpacked(&window{w: &buf, skip: in.Offset, max: mcpReadLimit}, blob, key, a.Packed); err != nil && !errors.Is(err, errWindowFull) {
+			text := &window{w: &buf, skip: in.Offset, max: mcpReadLimit}
+			if err := unpacked(text, blob, key, a.Packed); err != nil && !text.full() {
 				return nil, fmt.Errorf("read %s: %w", a.Name, err)
 			}
 			if bytes.IndexByte(buf.Bytes(), 0) >= 0 {
@@ -309,11 +310,17 @@ var mcpTools = []mcpTool{
 		}},
 }
 
-// window keeps max bytes after skipping the first skip bytes.
+// window keeps max bytes after skipping the first skip bytes: a part of a
+// stored file, which is read from its beginning.
 type window struct {
 	w         io.Writer
 	skip, max int64
 }
+
+// full reports whether the window has all the bytes it keeps. The reading
+// is ended with an error then, which a reader may wrap or replace: this
+// tells that it was the end that was wanted.
+func (s *window) full() bool { return s.max == 0 }
 
 // Skip takes zeros of a hole (holes.Skipper): those before the window are
 // passed over at once, however many, and those in it are written.
@@ -343,9 +350,13 @@ func (s *window) Write(p []byte) (int, error) {
 	if int64(len(p)) > s.max {
 		p = p[:s.max]
 	}
-	s.max -= int64(len(p))
-	s.w.Write(p)
 	if s.max == 0 {
+		return 0, errWindowFull
+	}
+	if _, err := s.w.Write(p); err != nil {
+		return 0, err
+	}
+	if s.max -= int64(len(p)); s.max == 0 {
 		return n, errWindowFull
 	}
 	return n, nil
