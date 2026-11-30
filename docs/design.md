@@ -613,7 +613,7 @@ shows what the tool would show.
 | File | Viewer | Read by |
 | --- | --- | --- |
 | Packet capture | Like Wireshark's main window: display filter with validation and field completion, packet list with the colouring rules, packet details and bytes side by side or stacked, follow stream; conversations, endpoints, protocol hierarchy and expert information, whose rows filter the list | Wireshark's `sharkd` in the hub |
-| Logs | Like the log panels of Lens and the Kubernetes dashboard: numbered lines with timestamps, search by text or regular expression, only the matching lines, the selected line wrapped (JSON spread out). The JVM's class histogram, text as well, opens in it | The browser |
+| Logs | Like the log panels of Lens and the Kubernetes dashboard: numbered lines with timestamps, search by text or regular expression, only the matching lines, the selected line wrapped (JSON spread out). What a program writes for a terminal, colours and other control sequences, is left out of what is shown and searched; the file keeps it. The JVM's class histogram, text as well, opens in it | The browser |
 | Pod object, events | Like the detail panels of Lens and the Kubernetes dashboard: properties, conditions, containers with their states, volumes; events as a table; the object as a folding JSON tree with a filter | The browser |
 | System call trace | A table of calls, narrowed by system call, process, failure, duration and text, with interrupted calls joined; and the summary that `strace -c` prints, which the hub makes of the whole trace where it is larger than the viewer loads | The browser |
 
