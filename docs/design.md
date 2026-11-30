@@ -146,8 +146,8 @@ it is. A namespace without workloads has an empty list of them, over REST
 and MCP alike, and the console's form says "No workloads in this
 namespace". The form is filled in steps, and a double
 click on "Next" is one step: its second click would land on what the next
-step puts under the pointer, a recording or a condition, so a click right
-after a step is not taken.
+step puts under the pointer, a recording or a condition, so a click on a
+choice right after a step is not taken; the buttons are.
 
 The recordings of a capture share everything but their kind and parameters:
 

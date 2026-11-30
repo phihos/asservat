@@ -240,11 +240,14 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       const under = document.elementFromPoint(x, y)?.closest('label');
       under?.click();
       const out = {step, under: !!under, before, after: ticked()};
+      // Who went on by mistake goes back at once: the buttons are taken.
+      document.getElementById('back').click(); out.back = step; next.click();
       await new Promise(r => setTimeout(r, 600));
       under?.click(); out.later = ticked(); under?.click();
       go(9); out.last = step; out.shown = [...document.querySelectorAll('[data-step]')].filter(f => !f.hidden).length;
       go(1); return JSON.stringify(out)`));
     if (twice.step && (twice.step !== 2 || twice.after !== twice.before)) throw new Error('a double click on "Next" changed what is recorded: ' + JSON.stringify(twice));
+    if (twice.step && twice.back !== 1) throw new Error('"Back" right after "Next" was not taken: ' + JSON.stringify(twice));
     if (twice.under && twice.later === twice.before) throw new Error('a click a moment after the step changed nothing: ' + JSON.stringify(twice));
     if (twice.step && (twice.last !== 4 || twice.shown !== 1)) throw new Error('past the last step the form shows: ' + JSON.stringify(twice));
     const next = `document.getElementById('next').offsetParent && document.getElementById('next').click()`;
