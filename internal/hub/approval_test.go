@@ -668,6 +668,57 @@ func TestCapturesAreFoundAmongAllOfThem(t *testing.T) {
 	if got := found("root-token", "ledger"); !slices.Equal(got, []string{bobs}) {
 		t.Errorf("the newest capture about the ledger: %v, not %s", got, bobs)
 	}
+	// Those in progress and those that have ended are told apart by the hub as well, among all of them: the
+	// one that was withdrawn has ended, the others still wait.
+	if code, b := f.call("alice-token", "POST", "/api/captures/"+orders+"/cancel", nil); code != 200 {
+		t.Fatal("withdrawing a request:", code, string(b))
+	}
+	listed := func(query string) []string {
+		t.Helper()
+		code, b := f.call("alice-token", "GET", "/api/captures?"+query, nil)
+		var list []struct{ ID string }
+		if json.Unmarshal(b, &list) != nil || code != 200 {
+			t.Fatal(query, code, string(b))
+		}
+		ids := []string{}
+		for _, c := range list {
+			ids = append(ids, c.ID)
+		}
+		return ids
+	}
+	// Other tests leave captures of alice's in the database: what counts is where these two stand.
+	if got := listed("state=active"); !slices.Contains(got, ledger) || slices.Contains(got, orders) {
+		t.Errorf("alice's captures in progress have the one that waits: %v, and the one that was withdrawn: %v", slices.Contains(got, ledger), slices.Contains(got, orders))
+	}
+	if got := listed("state=done"); !slices.Contains(got, orders) || slices.Contains(got, ledger) {
+		t.Errorf("alice's captures that have ended have the one that was withdrawn: %v, and the one that waits: %v", slices.Contains(got, orders), slices.Contains(got, ledger))
+	}
+	if got := listed("state=done&q=ledger+loses"); slices.Contains(got, ledger) {
+		t.Errorf("ended and about the ledger: %v", got)
+	}
+	// How many are in progress is a number of the hub's, of all that the user sees and not of a page.
+	progress := func(token string) int {
+		t.Helper()
+		code, b := f.call(token, "GET", "/api/captures/progress", nil)
+		var said struct{ Active int }
+		if json.Unmarshal(b, &said) != nil || code != 200 {
+			t.Fatal("the count of captures in progress:", code, string(b))
+		}
+		return said.Active
+	}
+	before, everyones := progress("alice-token"), progress("root-token")
+	if before < 1 || everyones < before+1 {
+		t.Errorf("in progress: %d of alice's, %d of everyone's", before, everyones)
+	}
+	if code, b := f.call("alice-token", "POST", "/api/captures/"+ledger+"/cancel", nil); code != 200 {
+		t.Fatal(code, string(b))
+	}
+	if after := progress("alice-token"); after != before-1 {
+		t.Errorf("after one was withdrawn %d are in progress, and %d were before", after, before)
+	}
+	if code, _ := f.call("alice-token", "GET", "/api/captures?state=sideways", nil); code != 400 {
+		t.Errorf("a state that is none is answered %d", code)
+	}
 }
 
 // What the hub answers about evidence is kept by nobody on the way: not by
