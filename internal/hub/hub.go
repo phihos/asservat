@@ -599,7 +599,12 @@ func (h *Hub) Request(ctx context.Context, u User, in api.CaptureRequest) (api.C
 		return api.Capture{}, errStatus{http.StatusUnprocessableEntity, "no pod of " + in.Workload + " is running (" + strings.Join(idle, ", ") + "): only pod state and logs can be recorded of a pod that does not run, and they say why it does not"}
 	}
 	if len(pods) == 0 {
-		return api.Capture{}, errStatus{http.StatusUnprocessableEntity, fmt.Sprintf("none of the pods named (%s) is running; running are %s", strings.Join(in.Pods, ", "), strings.Join(running, ", "))}
+		// What can be chosen for this request: the pods that do not run as well where it needs none to.
+		have, what := running, "running are "
+		if !needsRunning {
+			have, what = append(slices.Clone(running), idle...), "its pods are "
+		}
+		return api.Capture{}, errStatus{http.StatusUnprocessableEntity, fmt.Sprintf("none of the pods named (%s) is a pod of %s that can be recorded; %s%s", strings.Join(in.Pods, ", "), in.Workload, what, strings.Join(have, ", "))}
 	}
 	return h.record(ctx, u, in, pods, "capture.request", "")
 }

@@ -423,14 +423,24 @@ func (a *Agent) logs(ctx, frame context.Context, pod *corev1.Pod, rec api.Record
 		suffix   string
 	}
 	// Which containers have restarted: of those the kubelet keeps the log of
-	// the instance before, in which the reason for the restart stands.
-	restarted := map[string]bool{}
+	// the instance before, in which the reason for the restart stands. And
+	// which have not started, as in a pod that waits for an image or for a
+	// node: those have no logs, and asking for them is refused.
+	restarted, waiting := map[string]bool{}, map[string]bool{}
+	for _, c := range pod.Spec.Containers {
+		waiting[c.Name] = pod.Status.Phase == corev1.PodPending
+	}
 	for _, status := range pod.Status.ContainerStatuses {
 		restarted[status.Name] = status.LastTerminationState.Terminated != nil
+		waiting[status.Name] = status.State.Waiting != nil && !restarted[status.Name]
 	}
-	uploaded := 0
+	uploaded, wanted := 0, 0
 	for _, c := range pod.Spec.Containers {
 		if want := rec.Params["container"]; want != "" && want != c.Name {
+			continue
+		}
+		wanted++
+		if waiting[c.Name] {
 			continue
 		}
 		instances := []instance{{opts.Previous, ".log"}}
@@ -472,10 +482,14 @@ func (a *Agent) logs(ctx, frame context.Context, pod *corev1.Pod, rec api.Record
 			uploaded++
 		}
 	}
-	if uploaded == 0 {
-		return errors.New("no container has such logs")
+	switch {
+	case uploaded > 0:
+		return nil
+	case wanted > 0 && !slices.ContainsFunc(pod.Spec.Containers, func(c corev1.Container) bool { return !waiting[c.Name] }):
+		// A result, not a failure: the pod's state says what it waits for.
+		return nothing{errors.New("no container has started yet, so there are no logs")}
 	}
-	return nil
+	return errors.New("no container has such logs")
 }
 
 // untilDeadline turns the end of a bounded recording into a clean end of the

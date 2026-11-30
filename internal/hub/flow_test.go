@@ -235,6 +235,11 @@ func TestCaptureFlow(t *testing.T) {
 	if got := f.wait("alice-token", waits.ID, api.StateCompleted, api.StateFailed); got.State != api.StateCompleted || len(got.Artifacts) != 4 {
 		t.Fatalf("the pod state of pods that do not run: %s %q, %d files", got.State, got.Message, len(got.Artifacts))
 	}
+	// Named pods of which none is the workload's: the answer names those that can be chosen for this request.
+	stuck.Pods = []string{"stuck-9"}
+	if code, b := f.call("alice-token", "POST", "/api/captures", stuck); code != 422 || !strings.Contains(string(b), "stuck-9") || !strings.Contains(string(b), "stuck-1 is Pending") {
+		t.Fatal("the pod state of a pod that is not the workload's:", code, string(b))
+	}
 	gone := target
 	gone.Kind, gone.Pods = api.KindPodState, []string{"api-9"}
 	if code, b := f.call("alice-token", "POST", "/api/captures", gone); code != 422 || !strings.Contains(string(b), "api-9") || !strings.Contains(string(b), "api-1") {
