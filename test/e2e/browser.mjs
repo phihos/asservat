@@ -243,6 +243,12 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       return JSON.stringify({below: fields.top - group.bottom, seen: fields.bottom <= innerHeight + 1 && fields.top >= 0, lines: name.getClientRects().length,
         pattern: document.getElementById('logPattern').getBoundingClientRect().right, container: document.getElementById('logContainer').getBoundingClientRect().right})`));
     if (asked.below < 0 || asked.below > 40) throw new Error(`what the condition asks for stands ${asked.below} px below its group`);
+    // What a field suggests is read in full: a placeholder that is longer than its field is cut off.
+    const cut = await run(`const out = new Set(), chosen = document.querySelector('input[name=when]:checked');
+      for (const when of document.querySelectorAll('input[name=when]')) { when.click(); await new Promise(r => setTimeout(r, 120));
+        for (const i of document.querySelectorAll('#captureForm input[placeholder]')) { if (!i.offsetParent) continue; const was = i.value; i.value = i.placeholder; if (i.scrollWidth > i.clientWidth + 1) out.add(i.id); i.value = was; } }
+      chosen.click(); await new Promise(r => setTimeout(r, 300)); return [...out].join()`);
+    if (cut && size === 'desk') throw new Error('placeholders that do not fit their fields: ' + cut);
     if (!asked.seen) throw new Error('what the chosen condition asks for is out of sight');
     // Where the fields stand is decided while the step is shown: they are there also after it was left with another kind of recording chosen.
     await run(`document.querySelector('input[name=when][value=cpu]').click()`); await sleep(200);
