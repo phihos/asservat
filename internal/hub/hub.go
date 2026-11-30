@@ -19,6 +19,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -184,6 +185,7 @@ func New(c Config) (*Hub, error) {
 		}
 	}
 	h := &Hub{Config: c, agents: newAgents(), changed: make(chan struct{}, 1), scheduled: make(chan struct{}, 1), undescribed: map[string]bool{}, awaited: map[string]time.Time{}, watchers: map[chan string]struct{}{}, quiet: make(chan struct{}), views: views{open: map[string]*view{}}}
+	h.agents.clusters = h.clusterNames()
 	// The console's audit log follows what happens: it is told of every entry.
 	if c.Store != nil {
 		c.Store.audited = func() { h.hint("audit") }
@@ -543,10 +545,35 @@ func (h *Hub) workloads(ctx context.Context, u User, cluster, namespace string) 
 	return append([]string{}, res.Workloads...), nil
 }
 
+// decode reads a request that a person or their program wrote, and says
+// what is wrong with one that it does not understand: the field whose
+// value is of the wrong kind, and the field that is none, which a typing
+// error makes of one that is and which would otherwise be left out without
+// a word.
+func decode(r *http.Request, into any) error {
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	err := d.Decode(into)
+	var kind *json.UnmarshalTypeError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &kind):
+		want := map[reflect.Kind]string{reflect.String: "a text", reflect.Bool: "true or false", reflect.Slice: "a list", reflect.Map: "an object", reflect.Struct: "an object"}[kind.Type.Kind()]
+		if want == "" {
+			want = "a number"
+		}
+		return errStatus{http.StatusBadRequest, fmt.Sprintf("%s must be %s, and is %s", kind.Field, want, kind.Value)}
+	case strings.HasPrefix(err.Error(), "json: unknown field "):
+		return errStatus{http.StatusBadRequest, "the request has no field " + strings.TrimPrefix(err.Error(), "json: unknown field ")}
+	}
+	return errStatus{http.StatusBadRequest, "the request is not JSON: " + err.Error()}
+}
+
 func (h *Hub) createCapture(w http.ResponseWriter, r *http.Request, u User) error {
 	var in api.CaptureRequest
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		return errStatus{http.StatusBadRequest, "invalid JSON"}
+	if err := decode(r, &in); err != nil {
+		return err
 	}
 	c, err := h.Request(r.Context(), u, in)
 	if err != nil {
@@ -720,8 +747,8 @@ func (h *Hub) keepCapture(w http.ResponseWriter, r *http.Request, u User) error 
 		Days   int
 		Reason string
 	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		return errStatus{http.StatusBadRequest, "invalid JSON"}
+	if err := decode(r, &in); err != nil {
+		return err
 	}
 	c, err := h.visible(r.Context(), u, r.PathValue("id"))
 	if err != nil {
@@ -781,8 +808,8 @@ func (h *Hub) keepCapture(w http.ResponseWriter, r *http.Request, u User) error 
 
 func (h *Hub) shareCapture(w http.ResponseWriter, r *http.Request, u User) error {
 	var in struct{ Shared bool }
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		return errStatus{http.StatusBadRequest, "invalid JSON"}
+	if err := decode(r, &in); err != nil {
+		return err
 	}
 	c, err := h.own(r.Context(), u, r.PathValue("id"))
 	if err != nil {

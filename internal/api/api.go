@@ -157,6 +157,12 @@ var params = map[string][]string{
 // defaults to 30 seconds if a recording runs over time.
 func (r *CaptureRequest) Validate() error {
 	r.Normalize()
+	// Which of the three is not what it has to be, where one of them is given and is not.
+	for what, name := range map[string]string{"cluster": r.Cluster, "namespace": r.Namespace} {
+		if name != "" && !ValidName(name) {
+			return fmt.Errorf("%q is no name of a %s", name, what)
+		}
+	}
 	if !ValidName(r.Cluster) || !ValidName(r.Namespace) || !ValidWorkload(r.Workload) {
 		return errors.New(WorkloadRequired)
 	}

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"slices"
@@ -562,5 +564,50 @@ func TestMCPNamesWhatACallLacks(t *testing.T) {
 	}
 	if said := tool("no_such_tool", nil); !strings.Contains(said, "list_captures") {
 		t.Errorf("an unknown tool does not name the tools: %s", said)
+	}
+}
+
+// A request that is not understood is told what is wrong with it: the
+// field that has the wrong kind of value, the field that is none, the
+// cluster that is not there, and which of the names is no name. "Invalid
+// JSON" and "no agent is connected" sent a caller looking in the wrong place.
+func TestARequestIsToldWhatIsWrongWithIt(t *testing.T) {
+	f, cluster := approving(t, nil)
+	post := func(path, body string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest("POST", f.url+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer alice-token")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		var said struct{ Error string }
+		json.Unmarshal(b, &said)
+		return res.StatusCode, said.Error
+	}
+	where := `"cluster":"` + cluster + `","namespace":"payments","workload":"Deployment/api"`
+	for _, c := range []struct {
+		path, body string
+		code       int
+		says       []string
+	}{
+		{"/api/captures", `{` + where + `,"kind":"logs","durationSeconds":"ten"}`, 400, []string{"durationSeconds", "number"}},
+		{"/api/captures", `{` + where + `,"recordings":"logs"}`, 400, []string{"recordings", "list"}},
+		{"/api/captures", `{` + where + `,"kind":"logs","durationSecond":60}`, 400, []string{`"durationSecond"`}},
+		{"/api/watches", `{` + where + `,"kind":"logs","when":{"kind":"crash"},"times":3}`, 400, []string{`"times"`}},
+		{"/api/captures", `{not json`, 400, []string{"JSON"}},
+		{"/api/captures", `{"cluster":"nowhere","namespace":"payments","workload":"Deployment/api","kind":"logs"}`, 404, []string{`"nowhere"`, cluster}},
+		{"/api/captures", `{"cluster":"` + cluster + `","namespace":"a/b","workload":"Deployment/api","kind":"logs"}`, 400, []string{"namespace", `"a/b"`}},
+		{"/api/captures", `{"namespace":"payments","workload":"Deployment/api","kind":"logs"}`, 400, []string{"cluster"}},
+	} {
+		code, said := post(c.path, c.body)
+		for _, word := range c.says {
+			if code != c.code || !strings.Contains(said, word) || strings.Contains(said, "Go struct") {
+				t.Errorf("%s %s\n is answered %d %s, wanted %d with %q", c.path, c.body, code, strings.TrimSpace(said), c.code, c.says)
+				break
+			}
+		}
 	}
 }
