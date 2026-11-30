@@ -181,7 +181,7 @@ func runHub(ctx context.Context, args []string) error {
 	switch {
 	case *dataDir != "":
 		if err := os.MkdirAll(*dataDir, 0o700); err != nil {
-			return err
+			return fmt.Errorf("--data-dir: %w", err)
 		}
 		c.Blobs = hub.DirBlobs(*dataDir)
 	case *s3Endpoint != "":
@@ -244,12 +244,16 @@ func runHub(ctx context.Context, args []string) error {
 		c.Clusters = append(c.Clusters, hub.Cluster{Name: *localCluster, Token: token})
 	}
 	if *oidcIssuer != "" {
-		var endpoint oauth2.Endpoint
-		if c.Verify, endpoint, err = hub.OIDCVerifier(ctx, *oidcIssuer, *oidcClient, *oidcUser, *oidcGroups); err != nil {
-			return fmt.Errorf("oidc-issuer: %w", err)
+		// The issuer is asked now, to say at the start if it does not answer, and again when it is needed: the
+		// hub does not wait for another service to be there before it serves those who do not sign in through it.
+		issuer := &hub.Issuer{URL: *oidcIssuer, ClientID: *oidcClient, UserClaim: *oidcUser, GroupsClaim: *oidcGroups}
+		if _, err := issuer.Discover(ctx); err != nil {
+			slog.Warn("--oidc-issuer does not answer: nobody signs in through it until it does; the hub asks it again when someone tries", "error", err)
 		}
+		c.Verify = issuer.Verify
 		if *oidcRedirect != "" {
-			c.OAuth = &oauth2.Config{ClientID: *oidcClient, Endpoint: endpoint, RedirectURL: *oidcRedirect, Scopes: strings.Split(*oidcScopes, ",")}
+			c.Endpoint = issuer.Endpoint
+			c.OAuth = &oauth2.Config{ClientID: *oidcClient, RedirectURL: *oidcRedirect, Scopes: strings.Split(*oidcScopes, ",")}
 			if *oidcSecretFile != "" {
 				if c.OAuth.ClientSecret, err = secret(*oidcSecretFile); err != nil {
 					return fmt.Errorf("oidc-client-secret-file: %w", err)

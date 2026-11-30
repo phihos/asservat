@@ -7,11 +7,13 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -68,12 +70,9 @@ func TestOIDCBearer(t *testing.T) {
 		return map[string]any{"iss": issuer.URL, "aud": audience, "sub": "1234", "exp": expires.Unix(), "iat": time.Now().Unix(),
 			"preferred_username": "alice", "groups": []string{"payments", "admins"}}
 	}
-	verify, endpoint, err := hub.OIDCVerifier(t.Context(), issuer.URL, "asservat", "preferred_username", "groups")
-	if err != nil {
-		t.Fatal(err)
-	}
-	oauth := &oauth2.Config{ClientID: "asservat", ClientSecret: "client-secret", Endpoint: endpoint, Scopes: []string{"openid"}}
-	h, err := hub.New(hub.Config{MasterKey: bytes.Repeat([]byte{1}, 32), Retention: time.Hour, AdminGroups: []string{"admins"}, Verify: verify, OAuth: oauth})
+	sso := &hub.Issuer{URL: issuer.URL, ClientID: "asservat", UserClaim: "preferred_username", GroupsClaim: "groups"}
+	oauth := &oauth2.Config{ClientID: "asservat", ClientSecret: "client-secret", Scopes: []string{"openid"}}
+	h, err := hub.New(hub.Config{MasterKey: bytes.Repeat([]byte{1}, 32), Retention: time.Hour, AdminGroups: []string{"admins"}, Verify: sso.Verify, Endpoint: sso.Endpoint, OAuth: oauth})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,5 +160,64 @@ func TestOIDCBearer(t *testing.T) {
 	}
 	if res := get("/api/me"); res.StatusCode != 401 {
 		t.Fatal("signed in after the sign-out", res.StatusCode)
+	}
+}
+
+// The hub starts and works while the issuer of its single sign-on is away:
+// who signs in with a token of the hub's own is not kept out by another
+// service's outage. Signing in at the issuer says that it cannot be
+// reached, and works once it answers, without a restart.
+func TestTheHubWorksWhileTheIssuerIsAway(t *testing.T) {
+	var down atomic.Bool
+	down.Store(true)
+	var issuer *httptest.Server
+	issuer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			http.Error(w, "<html><body>Service Unavailable</body></html>", http.StatusServiceUnavailable)
+			return
+		}
+		if r.URL.Path == "/.well-known/openid-configuration" {
+			json.NewEncoder(w).Encode(map[string]any{"issuer": issuer.URL, "jwks_uri": issuer.URL + "/keys", "authorization_endpoint": issuer.URL + "/auth",
+				"token_endpoint": issuer.URL + "/token", "id_token_signing_alg_values_supported": []string{"RS256"}})
+		}
+	}))
+	defer issuer.Close()
+	sso := &hub.Issuer{URL: issuer.URL, ClientID: "asservat", UserClaim: "preferred_username", GroupsClaim: "groups", Retry: 10 * time.Millisecond}
+	h, err := hub.New(hub.Config{MasterKey: bytes.Repeat([]byte{1}, 32), Retention: time.Hour, AdminGroups: []string{"admins"},
+		Users:  []hub.StaticUser{{Name: "alice", Token: "alice-token-of-the-hub-itself-0123456789", Groups: []string{"devs"}}},
+		Verify: sso.Verify, Endpoint: sso.Endpoint, OAuth: &oauth2.Config{ClientID: "asservat", RedirectURL: "https://hub.example.com/auth/callback", Scopes: []string{"openid"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(h.Handler())
+	defer server.Close()
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	get := func(path, token string) (int, string, string) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", server.URL+path, nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(body), res.Header.Get("Location")
+	}
+	if code, body, _ := get("/api/me", "alice-token-of-the-hub-itself-0123456789"); code != 200 || !strings.Contains(body, "alice") {
+		t.Fatal("a token of the hub's own while the issuer is away:", code, body)
+	}
+	if code, body, _ := get("/auth/login", ""); code != 503 || !strings.Contains(body, "single sign-on") || strings.Contains(body, "<html>") {
+		t.Fatal("signing in while the issuer is away:", code, body)
+	}
+	if code, _, _ := get("/api/me", "a.token.of-the-issuer"); code != 401 {
+		t.Fatal("a token of the issuer while it is away:", code)
+	}
+	down.Store(false)
+	time.Sleep(30 * time.Millisecond)
+	if code, _, to := get("/auth/login", ""); code != 302 || !strings.HasPrefix(to, issuer.URL+"/auth?") {
+		t.Fatal("signing in once the issuer answers:", code, to)
 	}
 }

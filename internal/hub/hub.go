@@ -66,6 +66,10 @@ type Config struct {
 	// Verify authenticates a bearer token that is no static token, for
 	// example an OIDC token. Nil accepts static tokens only.
 	Verify func(ctx context.Context, token string) (User, error)
+	// Endpoint returns the issuer's addresses for the browser sign-in
+	// (OAuth), asked for when someone signs in: the issuer may have been
+	// away when the hub started. Without it OAuth holds them.
+	Endpoint func(ctx context.Context) (oauth2.Endpoint, error)
 	// OAuth lets browsers sign in at the OIDC provider whose tokens Verify
 	// accepts. Nil offers no such sign-in.
 	OAuth *oauth2.Config

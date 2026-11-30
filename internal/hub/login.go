@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -38,16 +39,38 @@ func (h *Hub) loginInfo(w http.ResponseWriter, r *http.Request) {
 	reply(w, map[string]bool{"oidc": h.OAuth != nil})
 }
 
+// oauth is the configuration of the browser sign-in with the issuer's
+// addresses. Those are asked for now where they are not known from the
+// start; an issuer that is away is said, and signing in works when it is
+// back.
+func (h *Hub) oauth(ctx context.Context) (*oauth2.Config, error) {
+	if h.Endpoint == nil {
+		return h.OAuth, nil
+	}
+	endpoint, err := h.Endpoint(ctx)
+	if err != nil {
+		return nil, errStatus{http.StatusServiceUnavailable, "The single sign-on cannot be reached right now: " + err.Error() + ". Try again in a moment; a token of the hub's own works meanwhile."}
+	}
+	config := *h.OAuth
+	config.Endpoint = endpoint
+	return &config, nil
+}
+
 func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
 		fail(w, err)
 		return
 	}
+	oauth, err := h.oauth(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	state, verifier := base64.RawURLEncoding.EncodeToString(raw), oauth2.GenerateVerifier()
 	// The callback must come from the browser that began the sign-in.
 	http.SetCookie(w, h.cookie(loginCookie, state+"."+verifier, 600))
-	http.Redirect(w, r, h.OAuth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier)), http.StatusFound)
+	http.Redirect(w, r, oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier)), http.StatusFound)
 }
 
 func (h *Hub) loginCallback(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +88,12 @@ func (h *Hub) loginCallback(w http.ResponseWriter, r *http.Request) {
 		fail(w, errStatus{http.StatusForbidden, "the identity provider refused the sign-in: " + msg})
 		return
 	}
-	token, err := h.OAuth.Exchange(r.Context(), r.URL.Query().Get("code"), oauth2.VerifierOption(verifier))
+	oauth, err := h.oauth(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	token, err := oauth.Exchange(r.Context(), r.URL.Query().Get("code"), oauth2.VerifierOption(verifier))
 	if err != nil {
 		fail(w, errStatus{http.StatusBadGateway, "the identity provider did not accept the sign-in code"})
 		return
