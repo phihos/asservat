@@ -11,10 +11,10 @@
 #debugger { flex: 1; display: flex; min-height: 0; }
 /* Fixed in width whatever the names are long: a .NET or C++ signature can be hundreds of characters. */
 #side { flex: 0 0 min(460px, 42%); min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-right: 1px solid var(--line); }
-#side h4 { position: static; display: flex; gap: 12px; align-items: center; margin: 0; padding: 0 16px; }
+#side h2 { position: static; display: flex; gap: 12px; align-items: center; margin: 0; padding: 0 16px; }
 /* The first heading is as high as the views beside it, so that one line runs under both. */
-#side h4:first-child { height: 40px; }
-#side h4 input { flex: 1; height: 26px; padding: 0 8px; border: 1px solid var(--line); background: var(--surface); font: 12px var(--mono); text-transform: none; letter-spacing: 0; }
+#side h2:first-child { height: 40px; }
+#side h2 input { flex: 1; height: 26px; padding: 0 8px; border: 1px solid var(--line); background: var(--surface); font: 12px var(--mono); text-transform: none; letter-spacing: 0; }
 #kinds button { padding: 0; margin-right: 12px; border: 0; background: none; color: var(--quiet); font: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
 #kinds button.on { color: var(--ink); box-shadow: inset 0 -2px 0 var(--marker); }
 #threads { flex: 2; overflow: auto; outline: none; border-bottom: 1px solid var(--line); }
@@ -32,9 +32,9 @@
 .pad { padding: 10px 16px; }
 #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .tab { padding: 14px 16px 40px; }
-.tab h3 { overflow-wrap: anywhere; margin: 0 0 2px; font: 600 14px var(--mono); }
-.tab h3::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; background: var(--marker); }
-.tab h5 { margin: 20px 0 6px; font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--quiet); }
+.tab h2 { overflow-wrap: anywhere; margin: 0 0 2px; font: 600 14px var(--mono); }
+.tab h2::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; background: var(--marker); }
+.tab h3 { margin: 20px 0 6px; font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--quiet); }
 .tab table { border-collapse: collapse; }
 .tab th { padding: 3px 18px 3px 0; border-bottom: 1px solid var(--ink); }
 .tab td { padding: 2px 18px 2px 0; vertical-align: top; border-bottom: 1px solid var(--soft); font: 12px var(--mono); }
@@ -54,6 +54,6 @@
 @media (max-width: 700px) {
   #debugger { flex-direction: column; }
   #side { flex: 0 0 46%; border-right: 0; border-bottom: 1px solid var(--line); }
-  #side h4:first-child { flex-wrap: wrap; height: auto; padding-block: 6px; gap: 6px 12px; }
-  #side h4 input { flex: 1 1 100%; }
+  #side h2:first-child { flex-wrap: wrap; height: auto; padding-block: 6px; gap: 6px 12px; }
+  #side h2 input { flex: 1 1 100%; }
 }
