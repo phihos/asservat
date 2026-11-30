@@ -148,6 +148,8 @@
   .rec .given { font: 12px var(--mono); color: var(--quiet); overflow-wrap: anywhere; } .rec .said { font-size: 12px; color: var(--quiet); } .rec-Failed .said { color: var(--bad); }
   .facts { font-size: 12px; padding-top: 8px; }
   .whom { padding-top: 6px; }
+  /* The line to the hub is lost: said above the page until it is back. */
+  #away { margin: 12px auto 0; max-width: 1068px; padding: 8px 12px; border-left: 4px solid var(--warn); background: var(--surface); }
   /* What a start that takes long says of itself: there with the page, before any script, and seen only after a
      moment, so that a quick start shows nothing. The console takes it away when it has started. */
   #loading { margin: 0; padding: 16px 0 0; text-align: center; opacity: 0; animation: late 0s linear .4s forwards; }
@@ -199,6 +201,7 @@
 <main>
 <p id="error" class="error" role="alert"></p>
 <p id="loading" class="muted" role="status">Loading…</p>
+<p id="away" role="status" hidden>The connection to the hub is lost. What you see may be out of date; the page follows again when the connection is back.</p>
 
 <section id="login" hidden>
   <img src="/assets/mark.svg" alt="">

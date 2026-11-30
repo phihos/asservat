@@ -894,6 +894,36 @@ if (adminToken) {
     await open(hub + '/#audit');
   });
 }
+// When the line to the hub drops, the page says so by itself, without anything being pressed: what it shows
+// may be old from then on. When the line is back it says so no more, has anew what it missed, and what was
+// said of a hub that cannot be reached is gone.
+await check('desk: a line that drops is said, and one that is back is followed again', async () => {
+  await open(hub + '/#captures');
+  await until('the list', `return !document.getElementById('app').hidden`);
+  await sleep(1500);
+  await send('Network.enable');
+  await send('Network.emulateNetworkConditions', {offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1});
+  try {
+    await until('the word that the line is lost', `const a = document.getElementById('away'); return a && !a.hidden && /lost/i.test(a.innerText) && a.getAttribute('role') === 'status'`, 10);
+    await run(`await guard(() => call('GET', '/api/me'), 'capturesProblem')()`);
+    if (!/cannot be reached/.test(await run(`return document.getElementById('capturesProblem').innerText`))) throw new Error('a request without a line says nothing');
+    await run(`window.loadedAgain = 0; const real = window.fetch; window.fetch = (url, ...more) => { if (String(url).includes('/api/captures')) window.loadedAgain++; return real(url, ...more); }`);
+  } finally {
+    await send('Network.emulateNetworkConditions', {offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1});
+  }
+  await until('the line to be back', `return document.getElementById('away').hidden`, 20);
+  await sleep(800);
+  const back = JSON.parse(await run(`return JSON.stringify({said: document.getElementById('capturesProblem').innerText, loaded: window.loadedAgain})`));
+  if (back.said || !back.loaded) throw new Error('with the line back: ' + JSON.stringify(back));
+  // A stream that fails although the hub answers, as behind a gateway that does not know all of the hub again, is
+  // asked for again and again, by one timer: the word stays until the stream is open, and goes then.
+  const stuck = JSON.parse(await run(`const Real = window.EventSource; let opened = 0;
+    window.EventSource = function () { opened++; const dead = {readyState: 2, close() {}}; setTimeout(() => dead.onerror?.(), 20); return dead; }; window.EventSource.CONNECTING = 0; window.EventSource.CLOSED = 2;
+    lost(); lost(); reach(); reach(); await new Promise(r => setTimeout(r, 7500));
+    const out = {opened, said: !document.getElementById('away').hidden};
+    window.EventSource = Real; await new Promise(r => setTimeout(r, 5000)); out.after = !document.getElementById('away').hidden; return JSON.stringify(out)`));
+  if (stuck.opened < 2 || stuck.opened > 4 || !stuck.said || stuck.after) throw new Error('a stream that fails while the hub answers: ' + JSON.stringify(stuck));
+});
 // On a slow line the page does not stand empty without a word: once its start takes longer than a moment it says
 // that it loads, and stops saying so when it has. A start that is quick says nothing, so nothing flickers.
 await check('desk: a slow start says that it loads', async () => {
