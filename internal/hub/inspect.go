@@ -20,7 +20,7 @@ import (
 // errWorkloadRequired answers a question about a workload that names none
 // that could be asked about: the caller's mistake, which the cluster's
 // agents are not asked for.
-var errWorkloadRequired = errStatus{http.StatusBadRequest, "cluster, namespace and workload (Kind/name) are required"}
+var errWorkloadRequired = errStatus{http.StatusBadRequest, api.WorkloadRequired}
 
 // inspect asks the node agents about the workload's pods and hands every
 // reply to merge.

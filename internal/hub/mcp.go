@@ -61,7 +61,7 @@ func object(properties string, required ...string) json.RawMessage {
 }
 
 const captureProperties = `"cluster":{"type":"string"},"namespace":{"type":"string"},
-"workload":{"type":"string","description":"Deployment/name, StatefulSet/name, DaemonSet/name or Pod/name"},
+"workload":{"type":"string","description":"Deployment/name, StatefulSet/name, DaemonSet/name or Pod/name, as list_workloads names them; a pod of a Job or of an operator's resource is chosen as Pod/name"},
 "pods":{"type":"array","items":{"type":"string"},"description":"Restrict to these pods; default all pods of the workload"},
 "recordings":{"type":"array","description":"What to record, at most one of each kind. All recordings start together on the same pods, share durationSeconds and, if any needs approval, one approval.","items":{"type":"object","properties":{
  "kind":{"enum":["pod-state","logs","pcap","coredump","strace","pprof","cpu","memory"]},
