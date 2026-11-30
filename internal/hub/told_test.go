@@ -6,8 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -67,5 +71,40 @@ func TestAStoreThatTakesNoFileIsSaid(t *testing.T) {
 	cancel()
 	if _, err := h.keep(ctx, "api-1/app.log", strings.NewReader("a line\n")); told(err).code == http.StatusInsufficientStorage {
 		t.Fatalf("a request that was given up is told %q", told(err).msg)
+	}
+}
+
+// A client that goes away while it is answered is no failure of the hub's,
+// however that shows: as a request that was called off, or as the client's
+// connection that was reset or closed while the hub wrote to it. A
+// connection of the hub's own that is reset, to its database or its store,
+// is a failure.
+func TestAClientThatGoesAwayIsNoFailure(t *testing.T) {
+	client := &net.TCPAddr{IP: net.ParseIP("10.42.0.121"), Port: 50914}
+	store := &net.TCPAddr{IP: net.ParseIP("10.42.9.9"), Port: 9000}
+	r := httptest.NewRequest("GET", "/api/captures", nil)
+	r.RemoteAddr = client.String()
+	reset := func(to net.Addr, errno syscall.Errno) error {
+		return fmt.Errorf("send the file: %w", &net.OpError{Op: "write", Net: "tcp", Addr: to, Err: os.NewSyscallError("write", errno)})
+	}
+	for _, err := range []error{reset(client, syscall.ECONNRESET), reset(client, syscall.EPIPE)} {
+		if !clientGone(err, r) {
+			t.Errorf("%v is taken for a failure", err)
+		}
+	}
+	for _, err := range []error{reset(store, syscall.ECONNRESET), errors.New("the database closed the connection"), nil} {
+		if clientGone(err, r) {
+			t.Errorf("%v is taken for a client that went away", err)
+		}
+	}
+	// What fails for a reason of its own while the client leaves is a failure all the same; the calling off
+	// itself is none, and is told so where errors are told.
+	called, off := context.WithCancel(context.Background())
+	off()
+	if clientGone(errors.New("the database closed the connection"), r.WithContext(called)) {
+		t.Error("a failure of the hub's own is hidden by a client that left at that moment")
+	}
+	if said := told(fmt.Errorf("read: %w", context.Canceled)); said.code != 499 {
+		t.Errorf("a request that was called off is reported as %d", said.code)
 	}
 }
