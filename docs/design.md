@@ -147,7 +147,10 @@ and MCP alike, and the console's form says "No workloads in this
 namespace". The second click of a double click does
 nothing anywhere in the console: by then the first has changed what stands
 under the pointer, so that a double click on "Next" chose something in the
-step it led to, and one on "Share" shared a capture and took it back.
+step it led to, and one on "Share" shared a capture and took it back. A
+button whose action still runs, as on a slow line, shows that it is at
+work and is not pressed again: a second request would make a second
+capture.
 
 The recordings of a capture share everything but their kind and parameters:
 

@@ -37,13 +37,23 @@ async function call(method, path, body) {
 }
 // A failure is shown where it happened: every action names the element for
 // its message, next to what the user just used.
+// The buttons whose action still runs. On a slow line a button is pressed
+// again before the hub has answered, and a second request makes a second
+// capture, or shares what the first one shared and takes it back: such a
+// button is not pressed again, and shows that it is at work.
+const atWork = new WeakSet();
 const guard = (f, at = 'error') => async e => {
   // Only a form's own submit is replaced; a click on a link, such as a file to download, takes its course.
   if (e?.type === 'submit') e.preventDefault();
+  const button = e?.submitter || e?.target?.closest?.('button');
+  if (button && atWork.has(button)) return;
+  if (button) { atWork.add(button); button.setAttribute('aria-busy', 'true'); }
   $(at).textContent = '';
   try { await f(e); } catch (err) {
     $(at).textContent = err.message; $(at).scrollIntoView({block: 'nearest', behavior: 'smooth'});
     if (err.field) $(err.field).focus();
+  } finally {
+    if (button) { atWork.delete(button); button.removeAttribute('aria-busy'); }
   }
 };
 
