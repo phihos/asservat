@@ -1126,7 +1126,10 @@ files asks first.
   something went wrong is announced to assistive technology as an alert,
   what it confirms as a status, and a file's viewer has the file's name
   for its heading and announces why a file did not open. Text meets WCAG
-  AA contrast in both themes, and everything is reached by keyboard.
+  AA contrast in both themes, and everything is reached by keyboard. The
+  console's pages and the viewers pass axe-core's rules for WCAG 2.1 A and
+  AA and its best practices, in both themes; that is a check by rule, not
+  a reading with a screen reader.
 - What the console asks before it acts (why a request is denied, for how
   long and why a capture is kept, whether to delete) it asks in a dialog
   of its own, which says what will happen and does not go on without what

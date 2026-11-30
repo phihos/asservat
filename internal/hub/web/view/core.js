@@ -10,9 +10,9 @@ const markup = `
   <div id="stopped"></div>
   <div id="debugger">
     <div id="side">
-      <h4 class="cols"><span id="kinds">Threads</span> <input id="find" type="search" placeholder="Search" autocomplete="off" spellcheck="false"></h4>
+      <h2 class="cols"><span id="kinds">Threads</span> <input id="find" type="search" placeholder="Search" autocomplete="off" spellcheck="false"></h2>
       <div id="threads" tabindex="0"></div>
-      <h4 class="cols">Call stack</h4>
+      <h2 class="cols">Call stack</h2>
       <div id="stack" tabindex="0"></div>
     </div>
     <div id="main">
@@ -72,7 +72,7 @@ export default async function (root) {
     ${report.unreadable?.length ? `<span class="warn" title="${esc(report.unreadable.join('\n'))}">${report.unreadable.length === 1 ? 'One of the program\'s files is' : report.unreadable.length + ' of the program\'s files are'} readable only by the container\'s own user, so frames in ${report.unreadable.length === 1 ? 'it' : 'them'} show addresses instead of function names: ${esc(report.unreadable.slice(0, 3).join(', '))}${report.unreadable.length > 3 ? ' and more' : ''}.</span>` : ''}`;
 
   const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
-  const variables = (title, list) => !list?.length ? '' : `<h5>${title}</h5>` + table(['Name', 'Value', 'Type'], list.map(v => `<tr><td class="name">${esc(v.name)}</td>${value(v.value)}<td class="type">${esc(v.type)}</td></tr>`));
+  const variables = (title, list) => !list?.length ? '' : `<h3>${title}</h3>` + table(['Name', 'Value', 'Type'], list.map(v => `<tr><td class="name">${esc(v.name)}</td>${value(v.value)}<td class="type">${esc(v.type)}</td></tr>`));
   // What the debugger says in place of a value it cannot read: a variable
   // that the compiler kept in no place at this instruction is "optimised out".
   const value = v => /^<.*>$/.test(v || '') ? `<td class="value dim" title="${esc(v)}">${/loclist|optimized|OP stack/.test(v) ? 'optimised out' : esc(v.slice(1, -1))}</td>` : `<td class="value">${esc(v)}</td>`;
@@ -96,12 +96,12 @@ export default async function (root) {
       + (thread.frames.some(f => f.scanned) ? '<div class="dim pad">≈ A library on this stack has no unwind tables (musl, the C library of Alpine images, is one example). The frames above it were found from return addresses on the stack. They are very likely correct, but not certain.</div>' : '')
       + (thread.cut ? '<div class="dim pad">The stack is deeper than this. Only the innermost 256 frames are shown.</div>' : '');
     $('frame').innerHTML = !frame ? '<p class="dim pad">No frames.</p>' : `
-      <h3>#${esc(frame.level)} ${esc(named(frame))}</h3>
+      <h2>#${esc(frame.level)} ${esc(named(frame))}</h2>
       <div class="dim">${[frame.file && `${frame.file}:${frame.line}`, frame.module, frame.pc].filter(Boolean).map(esc).join(' · ')}</div>
       ${variables('Arguments', frame.arguments)}${variables('Locals', frame.locals)}
       ${frame.arguments?.length || frame.locals?.length ? '' : `<p class="dim">${runtimes[kind] ? 'No variables in this frame.' : 'No variables: the program has no debug information for this frame.'}</p>`}
-      ${frame.code?.length ? '<h5>Instructions</h5><pre class="code">' + frame.code.map((i, n) => `<span class="${n ? '' : 'pc'}">${n ? '  ' : '=&gt;'} ${esc(i.address)}  ${esc(i.instruction)}</span>`).join('\n') + '</pre>' : ''}
-      ${frame.registers?.length ? '<h5>Registers</h5><div class="registers">' + frame.registers.map(r => `<div><span class="name">${esc(r.name)}</span><span class="value">${esc(r.value)}</span></div>`).join('') + '</div>'
+      ${frame.code?.length ? '<h3>Instructions</h3><pre class="code">' + frame.code.map((i, n) => `<span class="${n ? '' : 'pc'}">${n ? '  ' : '=&gt;'} ${esc(i.address)}  ${esc(i.instruction)}</span>`).join('\n') + '</pre>' : ''}
+      ${frame.registers?.length ? '<h3>Registers</h3><div class="registers">' + frame.registers.map(r => `<div><span class="name">${esc(r.name)}</span><span class="value">${esc(r.value)}</span></div>`).join('') + '</div>'
         : `<p class="dim">${kind === 'threads' ? 'Registers are shown for the innermost frame.' : 'Registers and instructions are shown under Threads.'}</p>`}`;
   };
   $('modules').innerHTML = table(['File', 'From', 'To', 'Symbols'], [`<tr><td class="name">${esc(report.executable || '')}</td><td></td><td></td><td>${report.symbols ? 'read' : 'not at hand'}</td></tr>`,

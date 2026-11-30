@@ -124,10 +124,10 @@ header a.button { display: flex; align-items: center; border-color: var(--marker
   <nav><a href="/#captures" title="Back to all captures">Captures</a></nav>
   <a class="number" id="number" hidden></a>
   <h1 class="name" id="name"></h1>
-  <select class="name" id="files" hidden title="Open another file of this capture"></select>
+  <select class="name" id="files" hidden aria-label="File of this capture" title="Open another file of this capture"></select>
   <span id="origin"></span>
   <span class="grow"></span>
-  <select id="moment" hidden title="Open another file of this capture at the time of the current selection"></select>
+  <select id="moment" hidden aria-label="Another file at this moment" title="Open another file of this capture at the time of the current selection"></select>
   <button id="copy" title="Copy a link to this exact spot in the file">Copy link</button>
   <a class="button" id="download" title="Download the file to open it with your own tools. Asservat has no control over local copies.">Download</a>
 </header>

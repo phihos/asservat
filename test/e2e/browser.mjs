@@ -370,6 +370,11 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
         const r = document.createRange(); r.selectNodeContents(said); return r.getClientRects().length`);
       if (broken > 2) throw new Error(`"optimised out" is broken into ${broken} lines`);
     }
+    // A viewer reads in order for who goes by headings: none is skipped below the file's name. And what is
+    // chosen from a list says what the list is, not only when the pointer rests on it.
+    const read = JSON.parse(await run(`const levels = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter(h => h.offsetParent || h.classList.contains('unseen')).map(h => Number(h.tagName[1]));
+      return JSON.stringify({skipped: levels.filter((l, i) => l > (i ? levels[i - 1] : 0) + 1).length, levels: levels.join(''), unnamed: [...document.querySelectorAll('select')].filter(s => s.offsetParent && !(s.labels?.length || s.getAttribute('aria-label'))).map(s => s.id).join()})`));
+    if (read.skipped || read.unnamed) throw new Error(`the ${file.viewer} viewer's headings go ${read.levels} and its lists without a name are: ${read.unnamed || 'none'}`);
     // Text without timestamps, as a class histogram, offers no switch for them.
     if (file.viewer === 'log') {
       // What a program writes for a terminal, colours and the like, is not shown as stray characters: a line reads
@@ -449,6 +454,13 @@ await check('desk: a step with nothing to set says so', async () => {
   if (!skipped) throw new Error('the pod state has details to set: ' + details);
   if (line.includes('line-through')) throw new Error('the step is struck through');
   if (!/none needed/i.test(text) || !/nothing to set/i.test(title)) throw new Error('the step does not say why it is left out: ' + details);
+  // It is read like the others: told from them by its border, not by being fainter than a text may be (4.5 to 1).
+  const faint = JSON.parse(await run(`const li = document.querySelector('#steps li.skip'), text = li.querySelector('span') || li;
+    const rgb = c => c.match(/[\\d.]+/g).slice(0, 3).map(Number), lum = c => { const [r, g, b] = rgb(c).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    let ground = 'rgb(255, 255, 255)'; for (let p = text; p; p = p.parentElement) { const g = getComputedStyle(p).backgroundColor; if (!/rgba\\(.*, 0\\)|transparent/.test(g)) { ground = g; break; } }
+    const a = lum(getComputedStyle(text).color), b = lum(ground);
+    return JSON.stringify({opacity: getComputedStyle(li).opacity, contrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)})`));
+  if (faint.opacity !== '1' || faint.contrast < 4.5) throw new Error('the step that is left out is too faint to read: ' + JSON.stringify(faint));
   // With something to set it is a step like the others.
   await run(`for (const box of document.querySelectorAll('input[name=kind]')) box.checked = box.value === 'pcap'; document.querySelector('input[name=kind]').dispatchEvent(new Event('change', {bubbles: true}))`);
   await sleep(200);
