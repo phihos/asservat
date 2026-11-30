@@ -404,8 +404,8 @@ func (a *Agent) gcore(ctx context.Context, scratch string, pid int, name string,
 	return nil
 }
 
-// logs uploads the containers' logs. After a crash they are those of both
-// instances of each container.
+// logs uploads the containers' logs. After a crash, and of a container that
+// has restarted, they are those of both instances.
 func (a *Agent) logs(ctx, frame context.Context, pod *corev1.Pod, rec api.Recording, crashed bool, duration time.Duration, up func(string, io.Reader) error) error {
 	opts := corev1.PodLogOptions{Previous: rec.Params["previous"] == "true", Follow: duration > 0, Timestamps: true}
 	if v := rec.Params["tailLines"]; v != "" {
@@ -421,17 +421,24 @@ func (a *Agent) logs(ctx, frame context.Context, pod *corev1.Pod, rec api.Record
 		previous bool
 		suffix   string
 	}
-	instances := []instance{{opts.Previous, ".log"}}
-	if crashed {
-		// The crashed instance is the current one until the kubelet restarts
-		// the container and the previous one from then on. Reading the
-		// current one first cannot miss it.
-		instances = []instance{{false, ".log"}, {true, ".previous.log"}}
+	// Which containers have restarted: of those the kubelet keeps the log of
+	// the instance before, in which the reason for the restart stands.
+	restarted := map[string]bool{}
+	for _, status := range pod.Status.ContainerStatuses {
+		restarted[status.Name] = status.LastTerminationState.Terminated != nil
 	}
 	uploaded := 0
 	for _, c := range pod.Spec.Containers {
 		if want := rec.Params["container"]; want != "" && want != c.Name {
 			continue
+		}
+		instances := []instance{{opts.Previous, ".log"}}
+		if crashed || !opts.Previous && restarted[c.Name] {
+			// After a crash the crashed instance is the current one until the
+			// kubelet restarts the container and the previous one from then
+			// on: reading the current one first cannot miss it. On request,
+			// a container that has restarted gives both as well.
+			instances = []instance{{false, ".log"}, {true, ".previous.log"}}
 		}
 		for _, i := range instances {
 			o := opts

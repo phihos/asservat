@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,8 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
 
 	"asservat.local/asservat/internal/api"
 )
@@ -404,5 +407,38 @@ func TestAnUploadThatTheHubCouldNotStoreFailsAtOnce(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "evidence store did not take it") {
 		t.Fatalf("the hub's words are not in what the recording says: %v", err)
+	}
+}
+
+// Logs recorded on request hold, for a container that has restarted, the
+// instance from before the restart as well: why it restarted stands there,
+// and who records the logs need not know that it did. A container that
+// never restarted has the one log, and asking for the previous instance
+// alone still gives only that.
+func TestLogsIncludeTheInstanceBeforeARestart(t *testing.T) {
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "api-1", Namespace: "shop"},
+		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app"}, {Name: "proxy"}}},
+		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{
+			{Name: "app", RestartCount: 2, LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 3}}},
+			{Name: "proxy"}}}}
+	a := &Agent{Kube: fake.NewClientset(pod)}
+	recorded := func(params map[string]string) []string {
+		t.Helper()
+		var names []string
+		up := func(name string, r io.Reader) error {
+			names = append(names, name)
+			_, err := io.Copy(io.Discard, r)
+			return err
+		}
+		if err := a.logs(context.Background(), context.Background(), pod, api.Recording{Kind: api.KindLogs, Params: params}, false, 0, up); err != nil {
+			t.Fatal(err)
+		}
+		return names
+	}
+	if got := recorded(nil); !slices.Equal(got, []string{"app.log", "app.previous.log", "proxy.log"}) {
+		t.Errorf("logs on request: %v", got)
+	}
+	if got := recorded(map[string]string{"previous": "true"}); !slices.Equal(got, []string{"app.log", "proxy.log"}) {
+		t.Errorf("the previous instance alone: %v", got)
 	}
 }

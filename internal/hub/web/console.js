@@ -456,7 +456,7 @@ function showParams() {
 // the catalog's IDs. What a watch keeps running before its moment is not a
 // setting of the recording and is left out.
 function settings(params) {
-  const words = {payload: () => 'full packets', strings: () => 'with the data read and written', previous: () => 'before the last restart', tailLines: v => `the last ${v} lines`,
+  const words = {payload: () => 'full packets', strings: () => 'with the data read and written', previous: () => 'only before the last restart', tailLines: v => `the last ${v} lines`,
     container: v => `container ${v}`, filter: v => `filter ${v}`, before: () => '', endpoints: v => {
       // "<port>/<id>" for an endpoint, "<container>/<id>" for what a JVM is asked directly.
       const at = new Map();
