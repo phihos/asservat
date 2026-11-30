@@ -380,6 +380,16 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       const offered = JSON.parse(await run(`const s = document.getElementById('stamps'); return JSON.stringify({shown: !!s.offsetParent, stamped: !!document.querySelector('#root .l .ts')})`));
       if (offered.shown !== offered.stamped) throw new Error(`timestamps ${offered.stamped ? 'are there and no switch is offered' : 'are not there and a switch is offered'}`);
     }
+    // A viewer whose session has ended says that, and not that the file could not be opened: the file is fine.
+    if (size === 'desk' && file.viewer === 'pcap') {
+      await run(`document.cookie = 'asservat_token=; path=/; max-age=0'; location.reload()`).catch(() => {});
+      await until('the word of a viewer without a session', `const n = document.getElementById('notice'); return !n.hidden && !n.classList.contains('opening')`, 20);
+      const said = await run(`const said = document.getElementById('notice').innerText; document.cookie = 'asservat_token=' + sessionStorage.getItem('token') + '; path=/; SameSite=Strict'; return said`);
+      if (!/sign in/i.test(said) || /could not open/i.test(said)) throw new Error('a viewer without a session says: ' + said);
+      seen = seen.filter(problem => !problem.startsWith('HTTP 401 '));
+      await run(`location.reload()`).catch(() => {});
+      await until('the viewer again', `return document.getElementById('notice').hidden`, 30);
+    }
     // The tools of a packet capture go on to the right on a phone: the row fades out there, and its last tool can be moved clear of the fade.
     if (size === 'phone' && file.viewer === 'pcap') {
       const row = JSON.parse(await run(`const tools = document.querySelector('.narrow.onward'); tools.scrollLeft = 99999;
