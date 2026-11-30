@@ -152,6 +152,10 @@ func TestCaptureFlow(t *testing.T) {
 	kube := fake.NewClientset(pod, elsewhere, third, fourth, &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "api", Namespace: "payments"},
 		Spec: appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: labels},
 			Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app"}, {Name: "proxy"}}}}}},
+		// Scaled to zero: a workload of which no pod runs.
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "idle", Namespace: "payments"},
+			Spec: appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "idle"}},
+				Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app"}}}}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments"}}, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kube-system"}})
 	// RBAC of the fake cluster: the payments group may exec in payments.
 	// The test can make the cluster fail to answer for a while.
@@ -199,8 +203,19 @@ func TestCaptureFlow(t *testing.T) {
 	if code, _ := request("mallory-token", state); code != 403 {
 		t.Fatal("captured without the exec right", code)
 	}
-	if code, b := f.call("alice-token", "GET", "/api/clusters/"+cluster+"/namespaces/payments/workloads", nil); code != 200 || string(b) != `["Deployment/api","Pod/api-1","Pod/api-2","Pod/api-3","Pod/api-4"]`+"\n" {
+	if code, b := f.call("alice-token", "GET", "/api/clusters/"+cluster+"/namespaces/payments/workloads", nil); code != 200 || string(b) != `["Deployment/api","Deployment/idle","Pod/api-1","Pod/api-2","Pod/api-3","Pod/api-4"]`+"\n" {
 		t.Fatal("workloads", code, string(b))
+	}
+	// A workload of which no pod runs cannot be recorded now, and the answer says what can be done: a watch waits
+	// for a pod. Pods that are named and do not run are told from that, with those that do.
+	idle := api.CaptureRequest{Cluster: cluster, Namespace: "payments", Workload: "Deployment/idle", Recordings: []api.Recording{{Kind: api.KindPodState}}}
+	if code, b := f.call("alice-token", "POST", "/api/captures", idle); code != 422 || !strings.Contains(string(b), "no pod of Deployment/idle is running") || !strings.Contains(string(b), "condition") {
+		t.Fatal("a capture of a workload without pods:", code, string(b))
+	}
+	gone := target
+	gone.Kind, gone.Pods = api.KindPodState, []string{"api-9"}
+	if code, b := f.call("alice-token", "POST", "/api/captures", gone); code != 422 || !strings.Contains(string(b), "api-9") || !strings.Contains(string(b), "api-1") {
+		t.Fatal("a capture of a pod that does not run:", code, string(b))
 	}
 	// A namespace without workloads has an empty list of them, not none: the console's form and an agent read a list.
 	if code, b := f.call("root-token", "GET", "/api/clusters/"+cluster+"/namespaces/nothing-runs-here/workloads", nil); code != 200 || string(b) != "[]\n" {

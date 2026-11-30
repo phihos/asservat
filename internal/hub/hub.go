@@ -577,9 +577,16 @@ func (h *Hub) Request(ctx context.Context, u User, in api.CaptureRequest) (api.C
 	if err != nil {
 		return api.Capture{}, err
 	}
+	running := make([]string, len(res.Pods))
+	for i, p := range res.Pods {
+		running[i] = p.Name
+	}
 	pods := slices.DeleteFunc(res.Pods, func(p api.Pod) bool { return len(in.Pods) > 0 && !slices.Contains(in.Pods, p.Name) })
+	if len(running) == 0 {
+		return api.Capture{}, errStatus{http.StatusUnprocessableEntity, "no pod of " + in.Workload + " is running, so there is nothing to record now: record once one runs, or choose a condition, and the watch waits for a pod"}
+	}
 	if len(pods) == 0 {
-		return api.Capture{}, errStatus{http.StatusUnprocessableEntity, "the workload has no matching running pods"}
+		return api.Capture{}, errStatus{http.StatusUnprocessableEntity, fmt.Sprintf("none of the pods named (%s) is running; running are %s", strings.Join(in.Pods, ", "), strings.Join(running, ", "))}
 	}
 	return h.record(ctx, u, in, pods, "capture.request", "")
 }
