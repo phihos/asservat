@@ -144,10 +144,10 @@ wrong it is told so that it can act on it: a required argument that is missing i
 with the names of the tools, and the server says which version of the hub
 it is. A namespace without workloads has an empty list of them, over REST
 and MCP alike, and the console's form says "No workloads in this
-namespace". The form is filled in steps, and a double
-click on "Next" is one step: its second click would land on what the next
-step puts under the pointer, a recording or a condition, so a click on a
-choice right after a step is not taken; the buttons are.
+namespace". The second click of a double click does
+nothing anywhere in the console: by then the first has changed what stands
+under the pointer, so that a double click on "Next" chose something in the
+step it led to, and one on "Share" shared a capture and took it back.
 
 The recordings of a capture share everything but their kind and parameters:
 
