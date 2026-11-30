@@ -40,6 +40,9 @@ let told = () => {};
 export const onMoment = listener => { told = listener; };
 export const moment = seconds => told(Number.isFinite(seconds) ? seconds : null);
 
+// signIn is what a viewer says whose session has ended, or that never had one.
+export const signIn = 'Your session has ended, or you are not signed in. Sign in to the console, then open the file again.';
+
 // openView has the hub open the file with its tool and calls opened with
 // the view's ID. The hub keeps the file open as long as this stream lasts.
 export function openView(opened, query = '') {
@@ -49,10 +52,13 @@ export function openView(opened, query = '') {
   stream.onerror = async () => {
     stream.close();
     if (view) return notice('This view has closed. Open the file again to continue.', true);
-    // The stream gives no reason; asking again without it does, unless it works this time.
-    const again = new AbortController(), res = await fetch(views, {headers, signal: again.signal}).catch(() => null);
+    // The stream gives no reason; asking again without it does, unless it works this time. Asked as the
+    // stream asks, with the browser's session and no header of its own, so that the answer is the stream's.
+    const again = new AbortController(), res = await fetch(views, {signal: again.signal}).catch(() => null);
     const reason = res && !res.ok ? (await res.json().catch(() => null))?.error : '';
     again.abort();
+    // The session has ended, as a single sign-on session does after its time: the file is as it was.
+    if (res?.status === 401) return notice(signIn);
     // A file that is not what its name says stays so: trying again is not offered, the download is in the bar.
     const itself = res?.status === 422;
     notice('The hub could not open this file' + (reason ? ': ' + reason : '') + '.' + (itself ? ' Download it to look at it with your own tools.' : ''), !itself);

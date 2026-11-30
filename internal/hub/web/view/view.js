@@ -1,6 +1,6 @@
 // The viewer page: it finds the file and hands it to its viewer. A file of
 // its own, so that the page can tell the browser to run no script from its markup.
-import {$, esc, capture, file, address, headers, notice, onMoment} from '/view/common.js';
+import {$, esc, capture, file, address, headers, notice, onMoment, signIn} from '/view/common.js';
 
 $('name').textContent = file.split('/').pop();
 $('download').href = address;
@@ -29,7 +29,7 @@ async function open() {
   if (!capture || !file) return notice('No file was specified.');
   const res = await fetch(`/api/captures/${capture}`, {headers}).catch(() => null);
   if (!res) return notice('Cannot reach the hub.', true);
-  if (res.status === 401) return notice('Please sign in to the console first.');
+  if (res.status === 401) return notice(signIn);
   // Not every refusal means that it is gone: a gateway answers for a hub that restarts.
   if (res.status >= 500) return notice(`The hub is not answering right now (${res.status}). It may be restarting; reload in a moment.`, true);
   if (!res.ok) return notice('This capture no longer exists, or is not yours to see.');
