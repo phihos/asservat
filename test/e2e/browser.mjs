@@ -373,12 +373,15 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     // A viewer reads in order for who goes by headings: none is skipped below the file's name. And what is
     // chosen from a list says what the list is, not only when the pointer rests on it.
     // On each of its views: a view that is not open is not read.
-    const read = JSON.parse(await run(`const out = {skipped: [], unnamed: new Set()};
+    const read = JSON.parse(await run(`const out = {skipped: [], unnamed: new Set(), keyless: new Set()};
       for (const tab of [null, ...document.querySelectorAll('#root [data-tab]')]) { if (tab && (tab.hidden || !tab.offsetParent)) continue; if (tab) { tab.click(); await new Promise(r => setTimeout(r, 250)); }
         const levels = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter(h => h.offsetParent || h.classList.contains('unseen')).map(h => Number(h.tagName[1]));
         if (levels.some((l, i) => l > (i ? levels[i - 1] : 0) + 1)) out.skipped.push((tab?.dataset.tab || 'first') + ': ' + levels.join(''));
-        for (const s of document.querySelectorAll('select')) if (s.offsetParent && !(s.labels?.length || s.getAttribute('aria-label'))) out.unnamed.add(s.id); }
-      document.querySelector('#root [data-tab]')?.click(); return JSON.stringify({skipped: out.skipped, unnamed: [...out.unnamed].join()})`));
+        for (const s of document.querySelectorAll('select')) if (s.offsetParent && !(s.labels?.length || s.getAttribute('aria-label'))) out.unnamed.add(s.id);
+        // What scrolls is scrolled with the keys as well: it holds something to go to, or can be gone to itself.
+        for (const t of document.querySelectorAll('#root .tab')) if (t.offsetParent && t.tabIndex < 0 && !t.querySelector('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])')) out.keyless.add(t.id || 'a view'); }
+      document.querySelector('#root [data-tab]')?.click(); return JSON.stringify({skipped: out.skipped, unnamed: [...out.unnamed].join(), keyless: [...out.keyless].join()})`));
+    if (read.keyless) throw new Error(`views of the ${file.viewer} viewer that the keys cannot scroll: ${read.keyless}`);
     if (read.skipped.length || read.unnamed) throw new Error(`the ${file.viewer} viewer's headings skip a level on ${read.skipped.join('; ') || 'no view'} and its lists without a name are: ${read.unnamed || 'none'}`);
     // Text without timestamps, as a class histogram, offers no switch for them.
     if (file.viewer === 'log') {
@@ -480,7 +483,10 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
   await open(hub + '/#captures');
   await until('the list', `return document.querySelector('.capture')`);
   // The last capture with a file that opens in a viewer: far down, where there are several.
-  const id = await run(`for (const c of document.querySelectorAll('.capture.open .chev')) c.click();
+  // Closed first, and a moment later the one is opened: a button whose action still runs is not pressed again.
+  await run(`for (const c of document.querySelectorAll('.capture.open .chev')) c.click()`);
+  await sleep(300);
+  const id = await run(`
     const with_ = [...document.querySelectorAll('.capture')].filter(c => c.querySelector('a.open'));
     const card = with_.at(-1); if (!card) return '';
     card.querySelector('.chev').click(); card.querySelector('a.open').scrollIntoView({block: 'center'});
@@ -495,6 +501,7 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
   await until('the list again', `return location.pathname === '/' && document.querySelector('.capture')`);
   await sleep(700);
   const after = await run(`return JSON.stringify({open: [...document.querySelectorAll('.capture.open')].map(c => c.dataset.capture), at: Math.round(scrollY)})`);
+  if (!JSON.parse(before).open.includes(id)) throw new Error('the capture was not opened: ' + before);
   if (JSON.parse(after).open.join() !== JSON.parse(before).open.join()) throw new Error(`open before: ${before}, after coming back: ${after}`);
   if (Math.abs(JSON.parse(after).at - JSON.parse(before).at) > 40) throw new Error(`the page stood at ${JSON.parse(before).at} px and came back at ${JSON.parse(after).at} px`);
 });
