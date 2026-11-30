@@ -775,22 +775,29 @@ async function loadApprovals() {
     <span class="acts">${approvedByMe(a) ? `<span class="muted">You approved. It waits for ${plural(Math.max(1, me.approvalsNeeded - a.approvals.length), 'more approval')}.</span>`
       : `<button class="primary" data-path="${a.path}" data-id="${a.id}" data-act="approve" title="${me.approvalsNeeded > 1 ? 'Give your approval. It starts with the last one it needs.' : 'Let it start'}">Approve</button><button data-path="${a.path}" data-id="${a.id}" data-act="deny" title="Refuse the request. It will not start.">Deny</button>`}</span></div>`).join('');
 }
+let capturesAsked = 0;
 async function loadCaptures() {
   // Not waited for: the clusters are asked for it, and the captures are not to wait for them.
   guard(loadApprovals, 'capturesProblem')();
+  // The hub looks for the words, among all captures: the pages that are loaded here are the newest of what it found.
+  const words = $('captureFind').value.split(/\s+/).filter(Boolean), asked = new URLSearchParams(words.length ? {q: words.join(' ')} : {});
+  // Every letter of a search asks anew, and an answer may come after that to a later question: only the last one asked is shown.
+  const mine = ++capturesAsked;
   let all = [];
   for (let i = 0; i < pages; i++) {
-    const page = await call('GET', '/api/captures' + (all.length ? '?before=' + encodeURIComponent(all.at(-1).createdAt) : ''));
+    if (all.length) asked.set('before', all.at(-1).createdAt);
+    const page = await call('GET', '/api/captures' + (asked.size ? '?' + asked : ''));
+    // Asked anew meanwhile: this answer changes nothing, also not how many pages are loaded.
+    if (mine !== capturesAsked) return;
     all = all.concat(page);
     if (page.length < pageSize) { pages = i + 1; break; }
   }
   $('olderLine').hidden = all.length < pages * pageSize;
-  const words = $('captureFind').value.toLowerCase().split(/\s+/).filter(Boolean);
-  const text = c => [String(c.number).padStart(4, '0'), c.cluster, c.namespace, c.workload, c.requester, c.reason, c.state, ...c.recordings.map(r => kindNames[r.kind] || r.kind), ...c.tasks.map(t => t.pod)].join(' ').toLowerCase();
-  $('captureCount').textContent = all.filter(inProgress).length || '';
-  const list = all.filter(c => (captureFilter === 'all' || (captureFilter === 'active') === inProgress(c)) && words.every(w => text(c).includes(w)));
+  // The count beside "Captures" is of all that are in progress, not of those that a search found.
+  if (!words.length) $('captureCount').textContent = all.filter(inProgress).length || '';
+  const list = all.filter(c => captureFilter === 'all' || (captureFilter === 'active') === inProgress(c));
   $('noCaptures').hidden = !!list.length;
-  $('noCaptures').innerHTML = words.length && all.length ? 'No captures match.' : captureFilter === 'active' ? 'No captures in progress.' : captureFilter === 'done' ? 'No finished captures yet.'
+  $('noCaptures').innerHTML = words.length ? 'No captures match.' : captureFilter === 'active' ? 'No captures in progress.' : captureFilter === 'done' ? 'No finished captures yet.'
     : 'No captures yet. <a href="#new">Start one</a>: pick a workload, choose what to record, and the files show up here.';
   // The list is written anew with every change: who works it with the keyboard stays where they were.
   // They stay on the same control of the same capture (a button by what it does, a link by where it leads), or,
@@ -1096,7 +1103,8 @@ $('watches').onclick = guard(async e => {
   else await call('DELETE', `/api/watches/${e.target.dataset.id}`);
   await loadWatches();
 }, 'watchesProblem');
-$('captureFind').oninput = guard(loadCaptures, 'capturesProblem');
+// A search begins with its newest page.
+$('captureFind').oninput = guard(() => { pages = 1; return loadCaptures(); }, 'capturesProblem');
 $('auditOlder').onclick = guard(() => loadAudit(false), 'auditProblem');
 $('auditLive').onclick = guard(async () => {
   auditLive = !auditLive;

@@ -934,6 +934,27 @@ await check('desk: a line that drops is said, and one that is back is followed a
     window.EventSource = Real; await new Promise(r => setTimeout(r, 5000)); out.after = !document.getElementById('away').hidden; return JSON.stringify(out)`));
   if (stuck.opened < 2 || stuck.opened > 4 || !stuck.said || stuck.after) throw new Error('a stream that fails while the hub answers: ' + JSON.stringify(stuck));
 });
+// The search of the captures asks the hub, which looks through all of them and not through the page that is
+// loaded; the hub finds a kind of evidence by the name the console shows it under, so the two name them alike.
+await check('desk: the search of the captures asks the hub', async () => {
+  await open(hub + '/#captures');
+  await until('the list', `return !document.getElementById('app').hidden`);
+  const asked = JSON.parse(await run(`const real = window.fetch, urls = []; window.fetch = (url, ...more) => { urls.push(String(url)); return real(url, ...more); };
+    const find = document.getElementById('captureFind'); find.value = 'no-capture-is-called-this core dump'; find.dispatchEvent(new Event('input', {bubbles: true}));
+    await new Promise(r => setTimeout(r, 1200));
+    const out = {urls: urls.filter(u => u.includes('/api/captures')), said: document.getElementById('noCaptures').innerText, rows: document.querySelectorAll('.capture').length, names: JSON.stringify(kindNames) === JSON.stringify(me.kindNames) || JSON.stringify(Object.entries(kindNames).sort()) === JSON.stringify(Object.entries(me.kindNames).sort())};
+    find.value = ''; find.dispatchEvent(new Event('input', {bubbles: true})); window.fetch = real; await new Promise(r => setTimeout(r, 800)); return JSON.stringify(out)`));
+  if (!asked.urls.some(u => /[?&]q=no-capture-is-called-this[+%20]+core[+%20]+dump/.test(u)) || asked.rows || !/No captures match/.test(asked.said)) throw new Error('a search for what no capture is called: ' + JSON.stringify(asked));
+  if (!asked.names) throw new Error('the console and the hub name the kinds of evidence differently');
+  // An answer that comes late, to a question that is no longer asked, does not write over the answer to the last one.
+  const late = JSON.parse(await run(`const real = window.fetch, find = document.getElementById('captureFind'), before = document.querySelectorAll('.capture').length;
+    window.fetch = async (url, ...more) => { if (String(url).includes('q=asked-first')) await new Promise(r => setTimeout(r, 600)); return real(url, ...more); };
+    find.value = 'asked-first'; find.dispatchEvent(new Event('input', {bubbles: true}));
+    find.value = ''; find.dispatchEvent(new Event('input', {bubbles: true}));
+    await new Promise(r => setTimeout(r, 1500)); window.fetch = real;
+    return JSON.stringify({before, after: document.querySelectorAll('.capture').length, said: document.getElementById('noCaptures').hidden ? '' : document.getElementById('noCaptures').innerText})`));
+  if (late.after !== late.before || /match/.test(late.said)) throw new Error('an answer that came late was shown: ' + JSON.stringify(late));
+});
 // On a slow line the page does not stand empty without a word: once its start takes longer than a moment it says
 // that it loads, and stops saying so when it has. A start that is quick says nothing, so nothing flickers.
 await check('desk: a slow start says that it loads', async () => {

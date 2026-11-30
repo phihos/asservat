@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -612,5 +613,59 @@ func TestARequestIsToldWhatIsWrongWithIt(t *testing.T) {
 				break
 			}
 		}
+	}
+}
+
+// The search of the list of captures looks through all of them, not the
+// page that happens to be loaded: the hub is asked, and finds a capture by
+// its number, its workload, namespace and requester, by why it was made,
+// and by what was recorded, in the words the console shows it in. Every
+// word has to be found; what the user may not see is not found.
+func TestCapturesAreFoundAmongAllOfThem(t *testing.T) {
+	f, cluster := approving(t, nil)
+	ask := func(token, namespace, reason, kind string) (id string, number int64) {
+		t.Helper()
+		code, b := f.call(token, "POST", "/api/captures", api.CaptureRequest{Cluster: cluster, Namespace: namespace, Workload: "Deployment/api", Reason: reason, Recordings: []api.Recording{{Kind: kind}}})
+		var c struct {
+			ID     string
+			Number int64
+		}
+		if json.Unmarshal(b, &c) != nil || code != 201 {
+			t.Fatal(code, string(b))
+		}
+		return c.ID, c.Number
+	}
+	ledger, number := ask("alice-token", "payments", "the ledger loses connections", api.KindCoredump)
+	orders, _ := ask("alice-token", "orders", "slow checkout", api.KindCoredump)
+	bobs, _ := ask("bob-token", "payments", "the ledger again", api.KindCoredump)
+	found := func(token, q string) []string {
+		t.Helper()
+		code, b := f.call(token, "GET", "/api/captures?limit=1&q="+url.QueryEscape(q), nil)
+		var list []struct{ ID string }
+		if json.Unmarshal(b, &list) != nil || code != 200 {
+			t.Fatal(q, code, string(b))
+		}
+		ids := []string{}
+		for _, c := range list {
+			ids = append(ids, c.ID)
+		}
+		return ids
+	}
+	for q, want := range map[string]string{
+		"ledger loses": ledger, "LEDGER connections": ledger, fmt.Sprintf("%04d", number): ledger, "checkout": orders, "orders core dump": orders,
+		"alice payments": ledger, "pending payments loses": ledger,
+	} {
+		if got := found("alice-token", q); !slices.Equal(got, []string{want}) {
+			t.Errorf("alice looking for %q found %v, not %s", q, got, want)
+		}
+	}
+	for _, q := range []string{"ledger nothing-of-the-kind", "again", "bob"} {
+		if got := found("alice-token", q); len(got) != 0 {
+			t.Errorf("alice looking for %q found %v", q, got)
+		}
+	}
+	// An administrator finds everyone's; the page is as long as asked for, the newest first.
+	if got := found("root-token", "ledger"); !slices.Equal(got, []string{bobs}) {
+		t.Errorf("the newest capture about the ledger: %v, not %s", got, bobs)
 	}
 }
