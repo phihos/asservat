@@ -446,3 +446,36 @@ func TestLogsIncludeTheInstanceBeforeARestart(t *testing.T) {
 		t.Errorf("the previous instance alone: %v", got)
 	}
 }
+
+// A container that has not started has no logs: of a pod that waits for an
+// image the logs are those of the containers that ran, and with none of
+// them the recording says so and has not failed.
+func TestLogsOfContainersThatHaveNotStarted(t *testing.T) {
+	waiting := corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff"}}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "api-1", Namespace: "shop"},
+		Spec:   corev1.PodSpec{Containers: []corev1.Container{{Name: "app"}, {Name: "proxy"}}},
+		Status: corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{Name: "app", State: waiting}, {Name: "proxy", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}}}}
+	a := &Agent{Kube: fake.NewClientset(pod)}
+	var names []string
+	up := func(name string, r io.Reader) error {
+		names = append(names, name)
+		_, err := io.Copy(io.Discard, r)
+		return err
+	}
+	if err := a.logs(context.Background(), context.Background(), pod, api.Recording{Kind: api.KindLogs}, false, 0, up); err != nil || !slices.Equal(names, []string{"proxy.log"}) {
+		t.Fatalf("the logs of a pod of which one container waits: %v, %v", names, err)
+	}
+	// Asked for the one that waits: the same, although another runs.
+	names = nil
+	if err := a.logs(context.Background(), context.Background(), pod, api.Recording{Kind: api.KindLogs, Params: map[string]string{"container": "app"}}, false, 0, up); !errors.As(err, &nothing{}) || len(names) != 0 {
+		t.Fatalf("the logs of the container that waits: %v, %v", names, err)
+	}
+	// No node yet: the pod has no container statuses at all.
+	for _, statuses := range [][]corev1.ContainerStatus{{{Name: "app", State: waiting}, {Name: "proxy", State: waiting}}, nil} {
+		pod.Status.ContainerStatuses, names = statuses, nil
+		err := a.logs(context.Background(), context.Background(), pod, api.Recording{Kind: api.KindLogs}, false, 0, up)
+		if !errors.As(err, &nothing{}) || len(names) != 0 || !strings.Contains(err.Error(), "started") {
+			t.Fatalf("the logs of a pod of which no container has started: %v, %v", names, err)
+		}
+	}
+}

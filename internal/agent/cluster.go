@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -26,7 +27,7 @@ func (a *Agent) answer(ctx context.Context, q api.Query) api.Reply {
 	case "workloads":
 		r.Workloads, err = a.workloads(ctx, q.Namespace)
 	case "resolve":
-		r.Pods, err = a.resolve(ctx, q.Namespace, q.Workload)
+		r.Pods, err = a.resolve(ctx, q.Namespace, q.Workload, q.All)
 	case "workload":
 		r.Selector, r.Containers, err = a.workload(ctx, q.Namespace, q.Workload)
 	case "namespaces":
@@ -81,7 +82,8 @@ func (a *Agent) approves(ctx context.Context, q api.Query) (bool, error) {
 // them selects. That is a pod nobody owns, and as well one that a Job, an
 // operator's resource or a rollout controller's ReplicaSet owns: those are
 // workloads too, and their kinds are not known here. A pod that has ended
-// is offered only if nobody owns it: a Job leaves its pods behind.
+// well is offered only if nobody owns it: a Job leaves its pods behind. One
+// that has failed is offered, for its state and its logs.
 func (a *Agent) workloads(ctx context.Context, namespace string) ([]string, error) {
 	out := []string{}
 	var selectors []labels.Selector
@@ -119,9 +121,8 @@ func (a *Agent) workloads(ctx context.Context, namespace string) ([]string, erro
 	}
 	for _, p := range pods.Items {
 		owned := len(p.OwnerReferences) > 0
-		ended := p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed
 		selected := slices.ContainsFunc(selectors, func(s labels.Selector) bool { return s.Matches(labels.Set(p.Labels)) })
-		if !owned || !selected && !ended {
+		if !owned || !selected && p.Status.Phase != corev1.PodSucceeded {
 			out = append(out, "Pod/"+p.Name)
 		}
 	}
@@ -204,8 +205,12 @@ func podOptions(workload, selector string) metav1.ListOptions {
 	return metav1.ListOptions{LabelSelector: selector}
 }
 
-// resolve returns the running pods of a workload.
-func (a *Agent) resolve(ctx context.Context, namespace, workload string) ([]api.Pod, error) {
+// resolve returns the running pods of a workload, and with all those that
+// do not run as well, with their phase: one that waits for its image or
+// for a node, and one that has ended. A pod without a node is this agent's
+// to record: its state comes from the Kubernetes API, which every agent
+// reaches.
+func (a *Agent) resolve(ctx context.Context, namespace, workload string, all bool) ([]api.Pod, error) {
 	selector, _, err := a.workload(ctx, namespace, workload)
 	if err != nil {
 		return nil, err
@@ -216,10 +221,12 @@ func (a *Agent) resolve(ctx context.Context, namespace, workload string) ([]api.
 	}
 	out := []api.Pod{}
 	for _, p := range pods.Items {
-		if p.Status.Phase != corev1.PodRunning || p.Spec.NodeName == "" {
-			continue
+		switch {
+		case p.Status.Phase == corev1.PodRunning && p.Spec.NodeName != "":
+			out = append(out, api.Pod{Name: p.Name, Node: p.Spec.NodeName})
+		case all && p.Status.Phase != corev1.PodRunning:
+			out = append(out, api.Pod{Name: p.Name, Node: cmp.Or(p.Spec.NodeName, a.Node), Phase: string(p.Status.Phase)})
 		}
-		out = append(out, api.Pod{Name: p.Name, Node: p.Spec.NodeName})
 	}
 	return out, nil
 }

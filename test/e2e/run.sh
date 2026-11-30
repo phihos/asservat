@@ -250,6 +250,34 @@ fetch "$ALICE" "$id" "$name" "$WORK/pod.json"
 # The pod and its events as kubectl prints them, without the managers of their fields.
 fetch "$ALICE" "$id" "${name%pod.json}events.json" "$WORK/events.json"
 if grep -q managedFields "$WORK/pod.json" "$WORK/events.json"; then fail "pod state holds managedFields: $(grep -m2 -B3 managedFields "$WORK/pod.json" "$WORK/events.json" | head -c 500)"; fi
+
+log "a pod that does not run: its state is recorded, what needs it to run says so (edge)"
+# Its image is nowhere to pull from; the namespace takes only pods that keep Pod Security "restricted".
+edge -n shop apply -f - >/dev/null <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: stuck}
+spec:
+  selector: {matchLabels: {app: stuck}}
+  template:
+    metadata: {labels: {app: stuck}}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: app
+          image: registry.invalid/none:1
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+YAML
+for _ in $(seq 60); do [ "$(edge -n shop get pod -l app=stuck -o jsonpath='{.items[0].status.phase}' 2>/dev/null)" = Pending ] && break; sleep 1; done
+stuck() { jq -cn --arg k "$1" '{cluster: "edge", namespace: "shop", workload: "Deployment/stuck", recordings: ($k | split(",") | map({kind: .}))}'; }
+id=$(capture "$ALICE" "$(stuck pod-state,logs)"); completed "$ALICE" "$id"
+name=$(ok "$ALICE" GET "/api/captures/$id" | jq -r '.artifacts[] | select(.name | endswith("pod.json")) | .name')
+fetch "$ALICE" "$id" "$name" "$WORK/stuck.json"
+[ "$(jq -r .status.phase "$WORK/stuck.json")" = Pending ] || fail "the state of a pod that does not run"
+# Its container has not started: there are no logs, which is said and is no failure.
+ok "$ALICE" GET "/api/captures/$id" | jq -e '.state == "Completed" and ([.tasks[].recordings[] | select(.kind == "logs") | .message] | join("") | test("started"))' >/dev/null || fail "the logs of a pod whose container has not started: $(ok "$ALICE" GET "/api/captures/$id" | jq -c '[.state, .message, .tasks]')"
+api "$ALICE" POST /api/captures "$(stuck strace)" | grep -q 'is Pending' || fail "a trace of a pod that does not run does not say that it does not"
+edge -n shop delete deployment stuck --wait=true >/dev/null
 [ "$(status "$MALLORY" GET "/api/captures/$id/artifacts/$name")" = 404 ] || fail "mallory downloaded evidence"
 id=$(capture "$ALICE" "$(target edge logs '{"params":{"tailLines":"20"}}')"); completed "$ALICE" "$id"
 fetch "$ALICE" "$id" "$(first_artifact "$ALICE" "$id")" "$WORK/web.log"
