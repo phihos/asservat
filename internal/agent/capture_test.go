@@ -479,3 +479,25 @@ func TestLogsOfContainersThatHaveNotStarted(t *testing.T) {
 		}
 	}
 }
+
+// A packet capture that holds no packet says so, as the other recordings
+// that found nothing do: its file is a header and nothing else, and a
+// reader would open it to learn that.
+func TestAPacketCaptureWithoutPacketsSaysSo(t *testing.T) {
+	a := &Agent{}
+	var got bytes.Buffer
+	up := func(_ string, r io.Reader) error { _, err := io.Copy(&got, r); return err }
+	// What tcpdump writes when no packet came: the file's header.
+	header := `printf '\324\303\262\241\002\000\004\000\000\000\000\000\000\000\000\000\000\000\004\000\001\000\000\000'`
+	err := a.packets(t.Context(), t.Context(), time.Second, "", up, "sh", "-c", header)
+	if !errors.As(err, &nothing{}) || !strings.Contains(err.Error(), "no packet") || got.Len() != 24 {
+		t.Fatalf("a capture of %d bytes: %v", got.Len(), err)
+	}
+	if err := a.packets(t.Context(), t.Context(), time.Second, "tcp port 81", up, "sh", "-c", header); !errors.As(err, &nothing{}) || !strings.Contains(err.Error(), "tcp port 81") {
+		t.Fatalf("a capture with a filter that matched nothing: %v", err)
+	}
+	got.Reset()
+	if err := a.packets(t.Context(), t.Context(), time.Second, "", up, "sh", "-c", header+"; echo a packet"); err != nil || got.Len() <= 24 {
+		t.Fatalf("a capture with a packet: %d bytes, %v", got.Len(), err)
+	}
+}

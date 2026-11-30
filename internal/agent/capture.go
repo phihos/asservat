@@ -210,7 +210,7 @@ func (a *Agent) recording(ctx, frame context.Context, id string, t api.TaskAssig
 			packets := up
 			up = func(name string, body io.Reader) error { return packets(name, headersOnly(body)) }
 		}
-		return a.record(ctx, frame, duration, "capture.pcap", up, "nsenter", tcpdumpArgs(pid, rec.Params["filter"], payload, false)...)
+		return a.packets(ctx, frame, duration, rec.Params["filter"], up, "nsenter", tcpdumpArgs(pid, rec.Params["filter"], payload, false)...)
 	case api.KindStrace:
 		// The system calls that the capture's watch kept tracing: those from
 		// before the capture and, unless a crash ended the process, those
@@ -505,6 +505,43 @@ func (u untilDeadline) Read(p []byte) (int, error) {
 	if err != nil && u.ctx.Err() != nil { // the time frame ended, or the user stopped it
 		err = io.EOF
 	}
+	return n, err
+}
+
+// pcapHeader is the size of a packet capture's file header: a file of that
+// size holds no packet.
+const pcapHeader = 24
+
+// packets records the packets that the tool writes, as record does, and
+// says so if there were none: a result, not a failure. The file, a header
+// and nothing else, is kept as what was recorded.
+func (a *Agent) packets(ctx, frame context.Context, duration time.Duration, filter string, up func(string, io.Reader) error, tool string, args ...string) error {
+	var written int64
+	counted := func(name string, body io.Reader) error {
+		n := &counting{r: body}
+		err := up(name, n)
+		written = n.n
+		return err
+	}
+	// One that was stopped before its time says that: it was not listened to for as long as was asked.
+	if err := a.record(ctx, frame, duration, "capture.pcap", counted, tool, args...); err != nil || written > pcapHeader || frame.Err() != nil {
+		return err
+	}
+	if filter != "" {
+		return nothing{fmt.Errorf("no packet matched the filter %q while the pod was listened to", filter)}
+	}
+	return nothing{errors.New("no packet went to or from the pod while it was listened to")}
+}
+
+// counting counts the bytes read through it.
+type counting struct {
+	r io.Reader
+	n int64
+}
+
+func (c *counting) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
 	return n, err
 }
 
