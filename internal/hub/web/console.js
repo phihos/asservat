@@ -121,6 +121,15 @@ function route() {
   if (view === 'new') showStep(step);
   if (view === 'audit' && me?.admin) guard(() => loadAudit(true), 'auditProblem')();
 }
+// The second click of a double click does nothing. What the first one did
+// has by then changed what stands under the pointer: a double click on
+// "Next" ticked a recording or chose a condition of the step it led to,
+// unseen, and one on "Share" shared the capture and took it back. The
+// browser counts the clicks of a double click, so no time is waited for and
+// a click of its own is taken at once.
+document.addEventListener('click', e => {
+  if (e.detail > 1 && e.target.closest('button, label, input, select, a, summary, .line, [data-go]')) { e.preventDefault(); e.stopPropagation(); }
+}, true);
 // A capture that an address names while the page is open is looked for at
 // once. At the start the list is loaded anyway, once, and finds it.
 window.onhashchange = () => { route(); if (sought && me) guard(loadCaptures, 'capturesProblem')(); };
@@ -949,16 +958,8 @@ async function restoreForm() {
 }
 $('captureForm').addEventListener('input', keepForm);
 // The form is filled one step at a time. A step without anything to choose is passed over.
-let step = 1, stepped = -Infinity;
+let step = 1;
 const stepNeeded = n => n !== 3 || $('nothing').hidden;
-// A double click on "Next" is one step. Its second click comes when the next
-// step stands under the pointer, and would tick a recording there or choose
-// a condition, unseen: for as long as a double click takes, a click on a
-// choice is not taken after a step that its user took. The buttons are:
-// who went on by mistake goes back at once.
-$('captureForm').addEventListener('click', e => {
-  if (performance.now() - stepped < 400 && !e.target.closest('button')) { e.preventDefault(); e.stopPropagation(); }
-}, true);
 function showStep(n) {
   step = n;
   for (const f of document.querySelectorAll('[data-step]')) f.hidden = Number(f.dataset.step) !== step;
@@ -990,9 +991,7 @@ function go(to) {
   }
   while (!stepNeeded(to)) to += to > step ? 1 : -1;
   // There are four steps.
-  to = Math.max(1, Math.min(4, to));
-  if (to !== step) stepped = performance.now();
-  showStep(to);
+  showStep(Math.max(1, Math.min(4, to)));
   window.scrollTo({top: 0, behavior: 'smooth'});
 }
 $('next').onclick = () => go(step + 1);

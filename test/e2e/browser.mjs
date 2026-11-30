@@ -236,23 +236,27 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       const next = document.getElementById('next'), b = next.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
       const ticked = () => [...document.querySelectorAll('input[name=kind]')].filter(i => i.checked).map(i => i.value).join();
       const before = ticked();
+      // The second click of a double click is told from a click by its count, as the browser gives it.
+      const second = el => el.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 2}));
       next.click();
       const under = document.elementFromPoint(x, y)?.closest('label');
-      under?.click();
+      if (under) second(under);
       const out = {step, under: !!under, before, after: ticked()};
-      // Who went on by mistake goes back at once: the buttons are taken.
+      // Who went on by mistake goes back at once, and a click of its own is taken at once.
       document.getElementById('back').click(); out.back = step; next.click();
-      await new Promise(r => setTimeout(r, 600));
       under?.click(); out.later = ticked(); under?.click();
+      // It holds for every button: what a double click on one does twice, it undoes, as sharing a capture and unsharing it.
+      let pressed = 0; const button = document.createElement('button'); button.type = 'button'; button.onclick = () => pressed++;
+      document.getElementById('captureForm').append(button); button.click(); second(button); button.remove(); out.pressed = pressed;
       go(9); out.last = step; out.shown = [...document.querySelectorAll('[data-step]')].filter(f => !f.hidden).length;
       go(1); return JSON.stringify(out)`));
     if (twice.step && (twice.step !== 2 || twice.after !== twice.before)) throw new Error('a double click on "Next" changed what is recorded: ' + JSON.stringify(twice));
     if (twice.step && twice.back !== 1) throw new Error('"Back" right after "Next" was not taken: ' + JSON.stringify(twice));
+    if (twice.step && twice.pressed !== 1) throw new Error(`a double click pressed a button ${twice.pressed} times`);
     if (twice.under && twice.later === twice.before) throw new Error('a click a moment after the step changed nothing: ' + JSON.stringify(twice));
     if (twice.step && (twice.last !== 4 || twice.shown !== 1)) throw new Error('past the last step the form shows: ' + JSON.stringify(twice));
     const next = `document.getElementById('next').offsetParent && document.getElementById('next').click()`;
-    // A step takes no click for the time of a double click: a person does not click that fast either.
-    await sleep(500); await run(next); await sleep(500);
+    await run(next); await sleep(300);
     await run(`for (const box of document.querySelectorAll('input[name=kind]')) if (box.checked !== ['pod-state', 'cpu'].includes(box.value)) box.click()`);
     await run(next); await sleep(600); await run(next); await sleep(500);
     await until('the last step', `return !!document.querySelector('input[name=when]')?.offsetParent`);
@@ -274,7 +278,7 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     if (!asked.seen) throw new Error('what the chosen condition asks for is out of sight');
     // Where the fields stand is decided while the step is shown: they are there also after it was left with another kind of recording chosen.
     await run(`document.querySelector('input[name=when][value=cpu]').click()`); await sleep(200);
-    await run(`document.getElementById('back').click()`); await sleep(500); await run(next); await sleep(500);
+    await run(`document.getElementById('back').click()`); await sleep(300); await run(next); await sleep(400);
     const again = await run(`return document.getElementById('usageFields').getBoundingClientRect().top - document.querySelector('input[name=when]:checked').closest(${JSON.stringify(size === 'phone' ? 'label' : '.choice')}).getBoundingClientRect().bottom`);
     if (again < 0 || again > 40) throw new Error(`after the step was left and come back to, what the condition asks for stands ${again} px below it`);
     await run(`document.querySelector('input[name=when][value=log]').click()`); await sleep(400);
