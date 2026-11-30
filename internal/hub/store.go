@@ -663,9 +663,6 @@ func (s *Store) Watches(ctx context.Context, requester string) ([]api.Watch, err
 	return s.watches(ctx, `($1 = '' OR requester = $1)`, requester)
 }
 
-// CapturesOf returns the captures that each of the watches has made, by
-// the watch's ID, oldest first, found by the index on the captures that a
-// watch made (captures_watch).
 // InProgress counts the captures in progress among those of a requester and
 // what is shared in the given places, or among all for an empty requester.
 func (s *Store) InProgress(ctx context.Context, requester string, shared []Place) (int, error) {
@@ -680,6 +677,9 @@ func (s *Store) InProgress(ctx context.Context, requester string, shared []Place
 	return n, err
 }
 
+// CapturesOf returns the captures that each of the watches has made, by
+// the watch's ID, oldest first, found by the index on the captures that a
+// watch made (captures_watch).
 func (s *Store) CapturesOf(ctx context.Context, watches []string) (map[string][]api.WatchCapture, error) {
 	made := map[string][]api.WatchCapture{}
 	if len(watches) == 0 {
