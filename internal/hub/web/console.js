@@ -818,7 +818,11 @@ async function loadCaptures() {
       return `<div class="file${a.size ? '' : ' nothing'}"><span class="name" title="sha256 ${a.sha256}">${a.size ? `<a href="${a.viewer ? `/view?capture=${c.id}&file=${encodeURIComponent(a.name)}` : address}">${esc(name)}</a>` : esc(name)}</span><span class="is">${esc(a.size ? whatIs(name) : 'empty: nothing was recorded')}</span><span class="size"${a.stored ? ` title="${fileSize(a.size)} to download. The hub stores ${fileSize(a.stored)} of it: a core dump is as large as the memory its process mapped, and what the process never used is not stored."` : ''}>${fileSize(a.size)}</span>${open}<a href="${address}" title="A copy in the file's own format, for your tools">Download</a></div>`;
     };
     const folds = c.tasks.length > podsOpen;
-    const pods = c.tasks.map(t => {
+    // Once a capture has ended, the pods on which something failed stand first, in their order: among a
+    // hundred they are not looked for. While it runs the pods stay where they are.
+    const failedOn = t => t.state === 'Failed' || (t.recordings || []).some(r => r.state === 'Failed');
+    const tasks = inProgress(c) ? c.tasks : [...c.tasks].sort((a, b) => failedOn(b) - failedOn(a));
+    const pods = tasks.map(t => {
       const mine = c.artifacts.filter(a => a.name.startsWith(t.pod + '/'));
       // A file whose recording was not asked for, which should not be, is shown all the same.
       const from = a => { const kind = a.recording || (asked.includes('pprof') ? 'pprof' : ''); return asked.includes(kind) ? kind : ''; };
