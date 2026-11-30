@@ -106,7 +106,10 @@ async function begin() {
   $('auditNav').hidden = !me.admin;
   route();
   try {
-    await Promise.all([loadClusters().then(restoreForm), loadLists()]);
+    // What the form of a new capture cannot load, as the namespaces of a cluster whose agents are away, is
+    // the form's matter and is said there. It does not end the start: the lists are there and are followed.
+    const form = loadClusters().then(restoreForm).catch(err => { if (sessionEnded) throw err; $('whereProblem').textContent = err.message; });
+    await Promise.all([form, loadLists()]);
   } catch (err) {
     // The session ended while the page was loading: the sign-in page is shown and says so. Anything else is said at the top.
     if (!sessionEnded) $('error').textContent = err.message;
@@ -1039,7 +1042,8 @@ async function restoreForm() {
     try { sessionStorage.removeItem('newCapture'); } catch { /* nothing was kept */ }
     // From the clusters on, with none chosen: what follows is loaded for the choice that is made then.
     $('cluster').innerHTML = '';
-    await loadClusters().catch(() => {});
+    // What cannot be loaded then is said where it is chosen.
+    await loadClusters().catch(err => { $('whereProblem').textContent = err.message; });
     $('captureForm').reset();
     showParams();
     showStep(1);
