@@ -42,8 +42,8 @@ spec:
             - --users-file=/secrets/hub/users.yaml
             - --clusters-file=/secrets/hub/clusters.yaml
             - --admin-groups={{ join "," .Values.hub.adminGroups }}
-            - --retention={{ .Values.hub.retention }}
-            - --max-keep={{ .Values.hub.maxKeep }}
+            - --retention={{ include "asservat.duration" (dict "name" "hub.retention" "value" .Values.hub.retention) }}
+            - --max-keep={{ include "asservat.duration" (dict "name" "hub.maxKeep" "value" .Values.hub.maxKeep) }}
             - --work-dir=/work
             {{- if .Values.hub.metrics.enabled }}
             - --metrics-listen=:{{ .Values.hub.metrics.port }}

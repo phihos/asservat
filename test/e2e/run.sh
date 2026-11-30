@@ -111,6 +111,14 @@ if [ -n "${CORE_HANDLER:-}" ]; then
   printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nnodes:\n  - role: control-plane\n    extraMounts:\n      - {hostPath: %s, containerPath: %s}\n' "$SPOOL" "$SPOOL" >"$WORK/$EDGE.yaml"
 fi
 
+log "the chart refuses what the hub would not start with"
+# A time that the hub cannot read would leave its pod restarting with a parse error: the chart says so at once.
+for bad in hub.retention=7d hub.maxKeep=forever hub.retention=168; do
+  if said=$(helm template asservat charts/asservat --set "$bad" 2>&1); then fail "the chart takes $bad"; fi
+  case $said in *"${bad%%=*}"*"168h"*) ;; *) fail "the chart's word on $bad: $said" ;; esac
+done
+helm template asservat charts/asservat --set hub.retention=36h30m,hub.maxKeep=720h >/dev/null || fail "the chart refuses times that the hub reads"
+
 log "create clusters"
 for c in "$HUB" "$EDGE"; do
   kind get clusters 2>/dev/null | grep -qx "$c" || kind create cluster --name "$c" --wait 120s $([ -f "$WORK/$c.yaml" ] && echo "--config $WORK/$c.yaml") >/dev/null

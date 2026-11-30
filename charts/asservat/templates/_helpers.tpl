@@ -24,3 +24,17 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "asservat.agentSecret" -}}
 {{ .Values.agent.existingSecret | default (printf "%s-agent" .Release.Name) }}
 {{- end }}
+
+{{/*
+A time span as the hub reads one, or the installation fails here and says
+why: a value it cannot read would leave the hub's pod restarting with a
+parse error. Days are the usual mistake; the hub knows hours, minutes and
+seconds.
+*/}}
+{{- define "asservat.duration" -}}
+{{- $value := toString .value -}}
+{{- if not (regexMatch "^([0-9]+(\\.[0-9]+)?(h|m|s|ms))+$" $value) -}}
+{{- fail (printf "%s: %q is not a time span the hub can read. Write a number with h, m or s, as 168h for a week: there is no d for days." .name $value) -}}
+{{- end -}}
+{{- $value -}}
+{{- end }}

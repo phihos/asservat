@@ -38,7 +38,8 @@ hub:
   enabled: true
   # Members of these groups approve sensitive captures and manage clusters.
   adminGroups: [asservat-admins]
-  # How long evidence is kept (Go duration).
+  # How long evidence is kept: a number with h, m or s, as 168h for a week.
+  # There is no d for days; the chart refuses what the hub cannot read.
   retention: 168h
   # The longest that an administrator can keep one capture beyond the
   # retention, with a reason, from the day it is kept: an investigation can
