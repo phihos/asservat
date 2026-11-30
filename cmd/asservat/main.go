@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -60,6 +61,29 @@ func secret(file string) (string, error) {
 	return strings.TrimSpace(string(b)), err
 }
 
+// parsed reads the flags. One that is wrong is said in a line and nothing
+// is printed: the flag package prints the usage of all flags after its
+// error, and that is all the last lines of a restarting pod's log would
+// then show. Asked for with -h, the flags are listed.
+func parsed(f *flag.FlagSet, args []string) error {
+	out := f.Output()
+	f.SetOutput(io.Discard)
+	err := f.Parse(args)
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		f.SetOutput(out)
+		fmt.Fprintf(out, "Usage of %s:\n", f.Name())
+		f.PrintDefaults()
+		os.Exit(0)
+	case err != nil && strings.Contains(err.Error(), "parse error"):
+		// The flag package says no more of a value it cannot read: most often it is a time span.
+		return fmt.Errorf("%w: a time span is a number with h, m or s, as 168h for a week, and has no d for days; asservat %s -h lists the flags", err, f.Name())
+	case err != nil:
+		return fmt.Errorf("%w; asservat %s -h lists the flags", err, f.Name())
+	}
+	return nil
+}
+
 // needed reads a setting that the hub cannot do without from the file a
 // flag names, and says by the flag what is missing: whoever installs
 // without the chart reads this first.
@@ -86,7 +110,7 @@ func masterKey(text string) ([]byte, error) {
 }
 
 func runHub(ctx context.Context, args []string) error {
-	f := flag.NewFlagSet("hub", flag.ExitOnError)
+	f := flag.NewFlagSet("hub", flag.ContinueOnError)
 	listen := f.String("listen", ":8080", "address to serve HTTP on")
 	metricsListen := f.String("metrics-listen", "", "address to serve the hub's own figures on for Prometheus, at /metrics and without sign-in; empty: not served")
 	dsnFile := f.String("dsn-file", "", "file with the PostgreSQL connection string")
@@ -120,7 +144,9 @@ func runHub(ctx context.Context, args []string) error {
 	oidcScopes := f.String("oidc-scopes", "openid,profile", "comma-separated scopes of the browser sign-in; the issuer must return the user name and groups claims for them")
 	oidcSecretFile := f.String("oidc-client-secret-file", "", "file with the client secret, for a confidential client")
 	alertTokenFile := f.String("alert-token-file", "", "file with the secret that Alertmanager presents at /api/alerts; without it the hub accepts no alerts")
-	f.Parse(args)
+	if err := parsed(f, args); err != nil {
+		return err
+	}
 
 	dsn, err := needed("dsn-file", *dsnFile)
 	if err != nil {
@@ -295,7 +321,7 @@ var version string
 const drainTime = 20 * time.Second
 
 func runAgent(ctx context.Context, args []string) error {
-	f := flag.NewFlagSet("agent", flag.ExitOnError)
+	f := flag.NewFlagSet("agent", flag.ContinueOnError)
 	hubURL := f.String("hub-url", "", "URL of the hub")
 	tokenFile := f.String("token-file", "", "file with the cluster's join token")
 	node := f.String("node", os.Getenv("NODE_NAME"), "name of this node")
@@ -304,7 +330,9 @@ func runAgent(ctx context.Context, args []string) error {
 	debuginfod := f.String("debuginfod-urls", "", debuginfodHelp)
 	coreSpool := f.String("core-spool", "", "directory at the same path on the node and in this container; set to make this agent the node's core handler, which keeps the cores of crashed processes in watched pods")
 	corePattern := f.String("core-pattern-file", "/proc/1/root/proc/sys/kernel/core_pattern", "the node's kernel.core_pattern")
-	f.Parse(args)
+	if err := parsed(f, args); err != nil {
+		return err
+	}
 	if *hubURL == "" || *node == "" {
 		return errors.New("--hub-url and --node are not set: the agent needs both")
 	}

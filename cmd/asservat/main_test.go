@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"flag"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -60,5 +62,32 @@ func TestTheHubSaysWhatIsWrongWithItsSettings(t *testing.T) {
 	}
 	if key, err := masterKey(strings.Repeat("0a", 32)); err != nil || len(key) != 32 {
 		t.Errorf("a key of 32 bytes: %v %d", err, len(key))
+	}
+}
+
+// A flag that is wrong is said in one line and nothing else: the usage of
+// all flags, which the flag package prints after its error, is all that
+// the last lines of a restarting pod's log would show.
+func TestAWrongFlagIsSaidInOneLine(t *testing.T) {
+	flags := func() *flag.FlagSet {
+		f := flag.NewFlagSet("hub", flag.ContinueOnError)
+		f.Duration("retention", time.Hour, "how long evidence is kept")
+		return f
+	}
+	var printed bytes.Buffer
+	f := flags()
+	f.SetOutput(&printed)
+	err := parsed(f, []string{"--retention", "7d"})
+	if err == nil || !strings.Contains(err.Error(), "-retention") || !strings.Contains(err.Error(), `"7d"`) || !strings.Contains(err.Error(), "168h") || strings.Contains(err.Error(), "\n") {
+		t.Errorf("a time span that cannot be read is said as: %v", err)
+	}
+	if printed.Len() != 0 {
+		t.Errorf("printed beside the error:\n%s", printed.String())
+	}
+	if err := parsed(flags(), []string{"--no-such-flag"}); err == nil || !strings.Contains(err.Error(), "no-such-flag") || !strings.Contains(err.Error(), "hub -h") {
+		t.Errorf("a flag that is none is said as: %v", err)
+	}
+	if err := parsed(flags(), []string{"--retention", "36h30m"}); err != nil {
+		t.Errorf("a time span that can be read: %v", err)
 	}
 }
