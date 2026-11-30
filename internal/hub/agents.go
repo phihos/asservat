@@ -35,6 +35,9 @@ type agents struct {
 	// runs is what each connected agent says it runs: cluster -> node ->
 	// version, empty for an agent that does not say.
 	runs map[string]map[string]string
+	// clusters names the clusters of the installation, where it has any:
+	// one that is asked about and is none of them is told so.
+	clusters []string
 }
 
 func newAgents() *agents {
@@ -106,6 +109,10 @@ func (a *agents) send(cluster, node string, c api.Command) bool {
 // query asks the agent of a node, or with an empty node any connected agent
 // of the cluster, and waits for its reply or the end of ctx.
 func (a *agents) query(ctx context.Context, cluster, node string, q api.Query) (api.Reply, error) {
+	// A cluster that is not there has no agent connected either, and saying that sends its caller to look for agents.
+	if len(a.clusters) > 0 && !slices.Contains(a.clusters, cluster) {
+		return api.Reply{}, errStatus{http.StatusNotFound, fmt.Sprintf("there is no cluster %q: the clusters are %s", cluster, strings.Join(a.clusters, ", "))}
+	}
 	id := uuid.NewString()
 	wait := make(chan api.Reply, 1)
 	a.mu.Lock()

@@ -218,8 +218,8 @@ func (h *Hub) pushWatches(ctx context.Context, cluster string) {
 
 func (h *Hub) createWatch(w http.ResponseWriter, r *http.Request, u User) error {
 	var in api.WatchRequest
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		return errStatus{http.StatusBadRequest, "invalid JSON"}
+	if err := decode(r, &in); err != nil {
+		return err
 	}
 	watch, err := h.Watch(r.Context(), u, in)
 	if err != nil {
