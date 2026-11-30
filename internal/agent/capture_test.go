@@ -465,6 +465,11 @@ func TestLogsOfContainersThatHaveNotStarted(t *testing.T) {
 	if err := a.logs(context.Background(), context.Background(), pod, api.Recording{Kind: api.KindLogs}, false, 0, up); err != nil || !slices.Equal(names, []string{"proxy.log"}) {
 		t.Fatalf("the logs of a pod of which one container waits: %v, %v", names, err)
 	}
+	// Asked for the one that waits: the same, although another runs.
+	names = nil
+	if err := a.logs(context.Background(), context.Background(), pod, api.Recording{Kind: api.KindLogs, Params: map[string]string{"container": "app"}}, false, 0, up); !errors.As(err, &nothing{}) || len(names) != 0 {
+		t.Fatalf("the logs of the container that waits: %v, %v", names, err)
+	}
 	// No node yet: the pod has no container statuses at all.
 	for _, statuses := range [][]corev1.ContainerStatus{{{Name: "app", State: waiting}, {Name: "proxy", State: waiting}}, nil} {
 		pod.Status.ContainerStatuses, names = statuses, nil

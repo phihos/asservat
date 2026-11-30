@@ -434,13 +434,14 @@ func (a *Agent) logs(ctx, frame context.Context, pod *corev1.Pod, rec api.Record
 		restarted[status.Name] = status.LastTerminationState.Terminated != nil
 		waiting[status.Name] = status.State.Waiting != nil && !restarted[status.Name]
 	}
-	uploaded, wanted := 0, 0
+	uploaded, wanted, skipped := 0, 0, 0
 	for _, c := range pod.Spec.Containers {
 		if want := rec.Params["container"]; want != "" && want != c.Name {
 			continue
 		}
 		wanted++
 		if waiting[c.Name] {
+			skipped++
 			continue
 		}
 		instances := []instance{{opts.Previous, ".log"}}
@@ -485,7 +486,7 @@ func (a *Agent) logs(ctx, frame context.Context, pod *corev1.Pod, rec api.Record
 	switch {
 	case uploaded > 0:
 		return nil
-	case wanted > 0 && !slices.ContainsFunc(pod.Spec.Containers, func(c corev1.Container) bool { return !waiting[c.Name] }):
+	case wanted > 0 && skipped == wanted:
 		// A result, not a failure: the pod's state says what it waits for.
 		return nothing{errors.New("no container has started yet, so there are no logs")}
 	}
