@@ -121,8 +121,6 @@ function route() {
   if (view === 'new') showStep(step);
   if (view === 'audit' && me?.admin) guard(() => loadAudit(true), 'auditProblem')();
 }
-// A capture that an address names while the page is open is looked for at
-// once. At the start the list is loaded anyway, once, and finds it.
 // The second click of a double click does nothing. What the first one did
 // has by then changed what stands under the pointer: a double click on
 // "Next" ticked a recording or chose a condition of the step it led to,
@@ -132,6 +130,8 @@ function route() {
 document.addEventListener('click', e => {
   if (e.detail > 1 && e.target.closest('button, label, input, select, a, summary, .line, [data-go]')) { e.preventDefault(); e.stopPropagation(); }
 }, true);
+// A capture that an address names while the page is open is looked for at
+// once. At the start the list is loaded anyway, once, and finds it.
 window.onhashchange = () => { route(); if (sought && me) guard(loadCaptures, 'capturesProblem')(); };
 
 async function loadClusters() {
