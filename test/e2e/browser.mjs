@@ -229,8 +229,30 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     // The rest is done where this check may: in a namespace of its own.
     if (!await choose()) return;
     await until('the workload in the line of choices', `return document.getElementById('summary').innerText.includes(document.getElementById('workload').value)`, 10);
+    // A double click on "Next" is one step: its second click lands on what the next step puts under the pointer,
+    // a recording or a condition, and must not choose it. A click a moment later does. Past the last step there is none.
+    const twice = JSON.parse(await run(`const w = document.getElementById('workload'), n = document.getElementById('namespace');
+      if (!w.value) return '{}';
+      const next = document.getElementById('next'), b = next.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+      const ticked = () => [...document.querySelectorAll('input[name=kind]')].filter(i => i.checked).map(i => i.value).join();
+      const before = ticked();
+      next.click();
+      const under = document.elementFromPoint(x, y)?.closest('label');
+      under?.click();
+      const out = {step, under: !!under, before, after: ticked()};
+      // Who went on by mistake goes back at once: the buttons are taken.
+      document.getElementById('back').click(); out.back = step; next.click();
+      await new Promise(r => setTimeout(r, 600));
+      under?.click(); out.later = ticked(); under?.click();
+      go(9); out.last = step; out.shown = [...document.querySelectorAll('[data-step]')].filter(f => !f.hidden).length;
+      go(1); return JSON.stringify(out)`));
+    if (twice.step && (twice.step !== 2 || twice.after !== twice.before)) throw new Error('a double click on "Next" changed what is recorded: ' + JSON.stringify(twice));
+    if (twice.step && twice.back !== 1) throw new Error('"Back" right after "Next" was not taken: ' + JSON.stringify(twice));
+    if (twice.under && twice.later === twice.before) throw new Error('a click a moment after the step changed nothing: ' + JSON.stringify(twice));
+    if (twice.step && (twice.last !== 4 || twice.shown !== 1)) throw new Error('past the last step the form shows: ' + JSON.stringify(twice));
     const next = `document.getElementById('next').offsetParent && document.getElementById('next').click()`;
-    await run(next); await sleep(300);
+    // A step takes no click for the time of a double click: a person does not click that fast either.
+    await sleep(500); await run(next); await sleep(500);
     await run(`for (const box of document.querySelectorAll('input[name=kind]')) if (box.checked !== ['pod-state', 'cpu'].includes(box.value)) box.click()`);
     await run(next); await sleep(600); await run(next); await sleep(500);
     await until('the last step', `return !!document.querySelector('input[name=when]')?.offsetParent`);
@@ -252,7 +274,7 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     if (!asked.seen) throw new Error('what the chosen condition asks for is out of sight');
     // Where the fields stand is decided while the step is shown: they are there also after it was left with another kind of recording chosen.
     await run(`document.querySelector('input[name=when][value=cpu]').click()`); await sleep(200);
-    await run(`document.getElementById('back').click()`); await sleep(300); await run(next); await sleep(400);
+    await run(`document.getElementById('back').click()`); await sleep(500); await run(next); await sleep(500);
     const again = await run(`return document.getElementById('usageFields').getBoundingClientRect().top - document.querySelector('input[name=when]:checked').closest(${JSON.stringify(size === 'phone' ? 'label' : '.choice')}).getBoundingClientRect().bottom`);
     if (again < 0 || again > 40) throw new Error(`after the step was left and come back to, what the condition asks for stands ${again} px below it`);
     await run(`document.querySelector('input[name=when][value=log]').click()`); await sleep(400);
