@@ -989,10 +989,7 @@ pages that are loaded: every word has to be found, in the number, cluster,
 namespace, workload, requester, reason, state, a kind of evidence by its
 ID or by the name the console shows it under, or a pod. That is a scan of
 the table, which holds what the retention leaves: 5,000 captures are
-searched in under a tenth of a second. An opened capture lists its pods, each on one line
-that opens its files; once the capture has ended, the pods on which a
-recording failed stand first, so that among a hundred they are not looked
-for. Within two days of the
+searched in under a tenth of a second. Within two days of the
 end of its retention the line says when its files are deleted, which is a
 working day's notice to download them or have the capture kept; a kept
 capture's line says until when. It lists the newest 50 and
@@ -1002,7 +999,9 @@ for, each with what it was asked with in words ("CPU profile and Heap on
 port 6060", "full packets", "the last 200 lines") and not as the request
 names it, and under each recording the files it made, with their full names,
 what each file is, its size, and the ways to it: **Open** where a viewer
-exists, and **Download**; a file's name leads to the file as well. A
+exists, and **Download**; a file's name leads to the file as well. Once
+the capture has ended, the pods on which a recording failed stand first,
+so that among a hundred they are not looked for. A
 download that broke off is taken up where it stopped: the hub sends the
 rest of a file from the byte a client names (`Range: bytes=<n>-`, as
 `curl -C -` and browsers send it) and names the file's checksum as its
