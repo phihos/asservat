@@ -84,6 +84,8 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
    field whose value is of the wrong kind, a field that is none (a typing
    error would otherwise be left out without a word), a cluster that is
    not there, with the names of those that are, and which name is no name.
+   A client that sends a field which an older hub does not know yet is
+   refused the same way and told which: the hub is upgraded first.
 2. The hub checks the permission and asks an agent of the cluster for the
    workload's running pods. Each pod becomes a **task** for the agent on the
    pod's node. A pod that does not run, because it waits for its image or

@@ -558,6 +558,10 @@ func decode(r *http.Request, into any) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, io.EOF):
+		return errStatus{http.StatusBadRequest, "the request has no body"}
+	case errors.As(err, &kind) && kind.Field == "":
+		return errStatus{http.StatusBadRequest, "the request must be a JSON object, and is " + kind.Value}
 	case errors.As(err, &kind):
 		want := map[reflect.Kind]string{reflect.String: "a text", reflect.Bool: "true or false", reflect.Slice: "a list", reflect.Map: "an object", reflect.Struct: "an object"}[kind.Type.Kind()]
 		if want == "" {
