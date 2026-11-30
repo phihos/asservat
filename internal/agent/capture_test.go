@@ -508,3 +508,24 @@ func TestAPacketCaptureWithoutPacketsSaysSo(t *testing.T) {
 		t.Fatalf("a capture with a packet: %d bytes, %v", got.Len(), err)
 	}
 }
+
+// The logs of a pod are those of its init containers as well: a pod that
+// does not get past one has its reason there, and nowhere else.
+func TestLogsIncludeInitContainers(t *testing.T) {
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "api-1", Namespace: "shop"},
+		Spec: corev1.PodSpec{InitContainers: []corev1.Container{{Name: "migrate"}}, Containers: []corev1.Container{{Name: "app"}}},
+		Status: corev1.PodStatus{Phase: corev1.PodPending,
+			InitContainerStatuses: []corev1.ContainerStatus{{Name: "migrate", RestartCount: 3, State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+				LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1}}}},
+			ContainerStatuses: []corev1.ContainerStatus{{Name: "app", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "PodInitializing"}}}}}}
+	a := &Agent{Kube: fake.NewClientset(pod)}
+	var names []string
+	up := func(name string, r io.Reader) error {
+		names = append(names, name)
+		_, err := io.Copy(io.Discard, r)
+		return err
+	}
+	if err := a.logs(context.Background(), context.Background(), pod, api.Recording{Kind: api.KindLogs}, false, 0, up); err != nil || !slices.Equal(names, []string{"migrate.previous.log", "migrate.log"}) {
+		t.Fatalf("the logs of a pod that does not get past its init container: %v, %v", names, err)
+	}
+}
