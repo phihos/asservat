@@ -96,7 +96,8 @@ const signInProblems = {
 };
 // A time as the reader's clock has it, which says on request what it is in UTC: the recorded files, logs and
 // traces and packets, say their times in UTC, and a capture is looked for in them by its time.
-const clock = t => { const at = new Date(t), utc = at.toISOString(); return `<time datetime="${utc}" title="${utc.slice(0, 10)} ${utc.slice(11, 19)} UTC, as the recorded files say it">${at.toLocaleString()}</time>`; };
+// A time that is none is shown as none and does not end the list it stands in.
+const clock = t => { const at = new Date(t); if (isNaN(at)) return ''; const utc = at.toISOString(); return `<time datetime="${utc}" title="${utc.slice(0, 10)} ${utc.slice(11, 19)} UTC, as the recorded files say it">${at.toLocaleString()}</time>`; };
 async function begin() {
   try { me = await call('GET', '/api/me'); } catch { me = null; }
   $('login').hidden = !!me; $('app').hidden = !me; $('signout').hidden = !me;
