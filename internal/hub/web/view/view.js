@@ -23,7 +23,12 @@ function nameTables() {
     table.setAttribute('aria-label', (heading?.textContent || tab?.textContent || $('name').textContent).trim());
   }
 }
-new MutationObserver(nameTables).observe($('root'), {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class']});
+// A view that scrolls is scrolled with the keys as well: one that holds
+// nothing to go to, as a page of text, can be gone to itself.
+function reachViews() {
+  for (const view of document.querySelectorAll('#root .tab:not([tabindex])')) view.tabIndex = 0;
+}
+new MutationObserver(() => { nameTables(); reachViews(); }).observe($('root'), {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class']});
 
 async function open() {
   if (!capture || !file) return notice('No file was specified.');

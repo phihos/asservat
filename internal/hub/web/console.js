@@ -139,6 +139,8 @@ async function begin() {
     if (!sessionEnded) $('error').textContent = err.message;
     return;
   }
+  // The word that the page loads goes first: the place where the page stood is measured without it.
+  $('loading').hidden = true;
   comeBack();
   follow();
 }
