@@ -177,7 +177,7 @@ var mcpTools = []mcpTool{
 		}},
 	{Name: "list_captures", Description: "List your most recent captures, and those that colleagues shared with everyone who may capture in their namespace, with their state and files.", InputSchema: object(""),
 		call: func(ctx context.Context, h *Hub, u User, _ json.RawMessage) (any, error) {
-			return h.captures(ctx, u, time.Now().Add(time.Hour), defaultPage, nil)
+			return h.captures(ctx, u, time.Now().Add(time.Hour), defaultPage, nil, nil)
 		}},
 	{Name: "get_capture", Description: "Read one capture: its state, per-pod tasks and the stored files.", InputSchema: object(`"id":{"type":"string"}`, "id"),
 		call: func(ctx context.Context, h *Hub, u User, args json.RawMessage) (any, error) {

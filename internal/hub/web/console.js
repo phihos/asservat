@@ -807,7 +807,9 @@ async function loadCaptures() {
   // Not waited for: the clusters are asked for it, and the captures are not to wait for them.
   guard(loadApprovals, 'capturesProblem')();
   // The hub looks for the words, among all captures: the pages that are loaded here are the newest of what it found.
+  // So it does with those in progress and those that have ended.
   const words = $('captureFind').value.split(/\s+/).filter(Boolean), asked = new URLSearchParams(words.length ? {q: words.join(' ')} : {});
+  if (captureFilter !== 'all') asked.set('state', captureFilter);
   // Every letter of a search asks anew, and an answer may come after that to a later question: only the last one asked is shown.
   const mine = ++capturesAsked;
   let all = [];
@@ -821,8 +823,8 @@ async function loadCaptures() {
   }
   $('olderLine').hidden = all.length < pages * pageSize;
   // The count beside "Captures" is of all that are in progress, not of those that a search found.
-  if (!words.length) $('captureCount').textContent = all.filter(inProgress).length || '';
-  const list = all.filter(c => captureFilter === 'all' || (captureFilter === 'active') === inProgress(c));
+  if (!words.length && captureFilter !== 'done') $('captureCount').textContent = all.filter(inProgress).length || '';
+  const list = all;
   $('noCaptures').hidden = !!list.length;
   $('noCaptures').innerHTML = words.length ? 'No captures match.' : captureFilter === 'active' ? 'No captures in progress.' : captureFilter === 'done' ? 'No finished captures yet.'
     : 'No captures yet. <a href="#new">Start one</a>: pick a workload, choose what to record, and the files show up here.';
@@ -1150,6 +1152,8 @@ $('states').onclick = guard(async e => {
   if (!e.target.dataset.filter) return;
   captureFilter = e.target.dataset.filter;
   for (const b of $('states').children) b.classList.toggle('on', b === e.target);
+  // What is asked for anew begins with its newest page.
+  pages = 1;
   await loadCaptures();
 }, 'capturesProblem');
 $('approvals').onclick = guard(async e => {

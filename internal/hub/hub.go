@@ -933,8 +933,18 @@ func (h *Hub) listCaptures(w http.ResponseWriter, r *http.Request, u User) error
 	if err != nil {
 		return err
 	}
+	// state: those in progress ("active") or those that have ended ("done"), among all of them.
+	var active *bool
+	switch state := r.URL.Query().Get("state"); state {
+	case "":
+	case "active", "done":
+		is := state == "active"
+		active = &is
+	default:
+		return errStatus{http.StatusBadRequest, `state is "active", for captures in progress, or "done", for those that have ended`}
+	}
 	// q: the words to find, all of them, in any order.
-	list, err := h.captures(r.Context(), u, before, limit, strings.Fields(r.URL.Query().Get("q")))
+	list, err := h.captures(r.Context(), u, before, limit, strings.Fields(r.URL.Query().Get("q")), active)
 	if err != nil {
 		return err
 	}
@@ -942,7 +952,7 @@ func (h *Hub) listCaptures(w http.ResponseWriter, r *http.Request, u User) error
 }
 
 // captures lists the user's captures, or everyone's for an administrator.
-func (h *Hub) captures(ctx context.Context, u User, before time.Time, limit int, words []string) ([]api.Capture, error) {
+func (h *Hub) captures(ctx context.Context, u User, before time.Time, limit int, words []string, active *bool) ([]api.Capture, error) {
 	requester := u.Name
 	var shared []Place
 	if u.Admin {
@@ -960,7 +970,7 @@ func (h *Hub) captures(ctx context.Context, u User, before time.Time, limit int,
 			}
 		}
 	}
-	list, err := h.Store.Captures(ctx, requester, shared, before, limit, words)
+	list, err := h.Store.Captures(ctx, requester, shared, before, limit, words, active)
 	if list == nil {
 		list = []api.Capture{}
 	}

@@ -961,6 +961,15 @@ await check('desk: the search of the captures asks the hub', async () => {
   // The cookie that carries the token is for https alone where the page came over https.
   const cookies = JSON.parse(await run(`return JSON.stringify([sessionCookie('t', 'https:'), sessionCookie('t', 'http:')])`));
   if (!/; Secure$/.test(cookies[0]) || /Secure/.test(cookies[1]) || !/SameSite=Strict/.test(cookies[0])) throw new Error('the cookie of a session: ' + JSON.stringify(cookies));
+  // So are those in progress and those that have ended: the hub tells them apart, among all captures.
+  const state = JSON.parse(await run(`const real = window.fetch, urls = []; window.fetch = (url, ...more) => { urls.push(String(url)); return real(url, ...more); };
+    const press = async which => { document.querySelector('#states [data-filter=' + which + ']').click(); await new Promise(r => setTimeout(r, 900)); };
+    await press('active'); const active = [...document.querySelectorAll('.capture .state')].map(s => s.innerText);
+    await press('done'); const done = [...document.querySelectorAll('.capture .state')].map(s => s.innerText);
+    await press('all'); window.fetch = real;
+    return JSON.stringify({urls: urls.filter(u => u.includes('/api/captures?') || u.endsWith('/api/captures')), active, done})`));
+  if (!state.urls.some(u => /[?&]state=active/.test(u)) || !state.urls.some(u => /[?&]state=done/.test(u)) || state.urls.at(-1).includes('state=')) throw new Error('what the list asks the hub for: ' + JSON.stringify(state.urls));
+  if (state.active.some(s => /completed|failed|denied|cancelled/i.test(s)) || state.done.some(s => /running|queued|awaiting/i.test(s))) throw new Error('the lists by state: ' + JSON.stringify(state));
   // An answer that comes late, to a question that is no longer asked, does not write over the answer to the last one.
   const late = JSON.parse(await run(`const real = window.fetch, find = document.getElementById('captureFind'), before = document.querySelectorAll('.capture').length;
     window.fetch = async (url, ...more) => { if (String(url).includes('q=asked-first')) await new Promise(r => setTimeout(r, 600)); return real(url, ...more); };

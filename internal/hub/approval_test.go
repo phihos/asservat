@@ -668,6 +668,37 @@ func TestCapturesAreFoundAmongAllOfThem(t *testing.T) {
 	if got := found("root-token", "ledger"); !slices.Equal(got, []string{bobs}) {
 		t.Errorf("the newest capture about the ledger: %v, not %s", got, bobs)
 	}
+	// Those in progress and those that have ended are told apart by the hub as well, among all of them: the
+	// one that was withdrawn has ended, the others still wait.
+	if code, b := f.call("alice-token", "POST", "/api/captures/"+orders+"/cancel", nil); code != 200 {
+		t.Fatal("withdrawing a request:", code, string(b))
+	}
+	listed := func(query string) []string {
+		t.Helper()
+		code, b := f.call("alice-token", "GET", "/api/captures?"+query, nil)
+		var list []struct{ ID string }
+		if json.Unmarshal(b, &list) != nil || code != 200 {
+			t.Fatal(query, code, string(b))
+		}
+		ids := []string{}
+		for _, c := range list {
+			ids = append(ids, c.ID)
+		}
+		return ids
+	}
+	// Other tests leave captures of alice's in the database: what counts is where these two stand.
+	if got := listed("state=active"); !slices.Contains(got, ledger) || slices.Contains(got, orders) {
+		t.Errorf("alice's captures in progress have the one that waits: %v, and the one that was withdrawn: %v", slices.Contains(got, ledger), slices.Contains(got, orders))
+	}
+	if got := listed("state=done"); !slices.Contains(got, orders) || slices.Contains(got, ledger) {
+		t.Errorf("alice's captures that have ended have the one that was withdrawn: %v, and the one that waits: %v", slices.Contains(got, orders), slices.Contains(got, ledger))
+	}
+	if got := listed("state=done&q=ledger+loses"); slices.Contains(got, ledger) {
+		t.Errorf("ended and about the ledger: %v", got)
+	}
+	if code, _ := f.call("alice-token", "GET", "/api/captures?state=sideways", nil); code != 400 {
+		t.Errorf("a state that is none is answered %d", code)
+	}
 }
 
 // What the hub answers about evidence is kept by nobody on the way: not by
