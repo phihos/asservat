@@ -198,7 +198,10 @@ func (a *Agent) recording(ctx, frame context.Context, id string, t api.TaskAssig
 			if packets == nil {
 				return errors.New("the node agent holds no packets of this pod from before the watch's condition was met")
 			}
-			return up("capture.pcap", bytes.NewReader(packets))
+			if err := up("capture.pcap", bytes.NewReader(packets)); err != nil {
+				return err
+			}
+			return found(int64(len(packets)), rec.Params["filter"], frame.Err() != nil)
 		}
 		pid, err := a.podPID(pod, known)
 		if err != nil {
@@ -523,11 +526,21 @@ func (a *Agent) packets(ctx, frame context.Context, duration time.Duration, filt
 		written = n.n
 		return err
 	}
-	// One that was stopped before its time says that: it was not listened to for as long as was asked.
-	if err := a.record(ctx, frame, duration, "capture.pcap", counted, tool, args...); err != nil || written > pcapHeader || frame.Err() != nil {
+	if err := a.record(ctx, frame, duration, "capture.pcap", counted, tool, args...); err != nil {
 		return err
 	}
-	if filter != "" {
+	return found(written, filter, frame.Err() != nil)
+}
+
+// found is what a packet capture of so many bytes says of itself: nothing
+// if it holds a packet, and otherwise that it holds none. One that was
+// stopped before its time says that instead: it was not listened to for as
+// long as was asked.
+func found(written int64, filter string, stopped bool) error {
+	switch {
+	case written > pcapHeader || stopped:
+		return nil
+	case filter != "":
 		return nothing{fmt.Errorf("no packet matched the filter %q while the pod was listened to", filter)}
 	}
 	return nothing{errors.New("no packet went to or from the pod while it was listened to")}

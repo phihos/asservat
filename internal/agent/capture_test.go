@@ -496,6 +496,13 @@ func TestAPacketCaptureWithoutPacketsSaysSo(t *testing.T) {
 	if err := a.packets(t.Context(), t.Context(), time.Second, "tcp port 81", up, "sh", "-c", header); !errors.As(err, &nothing{}) || !strings.Contains(err.Error(), "tcp port 81") {
 		t.Fatalf("a capture with a filter that matched nothing: %v", err)
 	}
+	// The packets that a watch set aside are told the same way.
+	if err := found(24, "tcp port 81", false); !errors.As(err, &nothing{}) || !strings.Contains(err.Error(), "tcp port 81") {
+		t.Fatalf("a buffer without packets: %v", err)
+	}
+	if found(25, "", false) != nil || found(24, "", true) != nil {
+		t.Fatal("a buffer with a packet, or one that was stopped early, says that it found none")
+	}
 	got.Reset()
 	if err := a.packets(t.Context(), t.Context(), time.Second, "", up, "sh", "-c", header+"; echo a packet"); err != nil || got.Len() <= 24 {
 		t.Fatalf("a capture with a packet: %d bytes, %v", got.Len(), err)
