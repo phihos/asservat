@@ -9,6 +9,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -56,6 +58,17 @@ func (h *Hub) oauth(ctx context.Context) (*oauth2.Config, error) {
 	return &config, nil
 }
 
+// backToSignIn ends a sign-in that went wrong at the sign-in page, which
+// says what was the matter. The browser came here by following a link or
+// a redirect: answered as a program is, it would show the answer's JSON.
+// What went wrong is named by one of a few words, for which the page has
+// its sentences, and not by a text in the address, which anyone could make
+// the page say; the hub's log has the whole of it.
+func backToSignIn(w http.ResponseWriter, r *http.Request, why string, err error) {
+	slog.Info("a sign-in did not go through", "why", why, "error", err)
+	http.Redirect(w, r, "/?signin="+why, http.StatusFound)
+}
+
 func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
@@ -64,7 +77,7 @@ func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
 	}
 	oauth, err := h.oauth(r.Context())
 	if err != nil {
-		fail(w, err)
+		backToSignIn(w, r, "unreachable", err)
 		return
 	}
 	state, verifier := base64.RawURLEncoding.EncodeToString(raw), oauth2.GenerateVerifier()
@@ -76,32 +89,32 @@ func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
 func (h *Hub) loginCallback(w http.ResponseWriter, r *http.Request) {
 	c, err := r.Cookie(loginCookie)
 	if err != nil {
-		fail(w, errStatus{http.StatusBadRequest, "no sign-in is in progress in this browser"})
+		backToSignIn(w, r, "stale", errors.New("no sign-in is in progress in this browser"))
 		return
 	}
 	state, verifier, _ := strings.Cut(c.Value, ".")
 	if subtle.ConstantTimeCompare([]byte(state), []byte(r.URL.Query().Get("state"))) != 1 {
-		fail(w, errStatus{http.StatusBadRequest, "the sign-in does not match the one begun in this browser"})
+		backToSignIn(w, r, "stale", errors.New("the sign-in does not match the one begun in this browser"))
 		return
 	}
 	if msg := r.URL.Query().Get("error"); msg != "" {
-		fail(w, errStatus{http.StatusForbidden, "the identity provider refused the sign-in: " + msg})
+		backToSignIn(w, r, "refused", errors.New("the identity provider refused the sign-in: "+msg))
 		return
 	}
 	oauth, err := h.oauth(r.Context())
 	if err != nil {
-		fail(w, err)
+		backToSignIn(w, r, "unreachable", err)
 		return
 	}
 	token, err := oauth.Exchange(r.Context(), r.URL.Query().Get("code"), oauth2.VerifierOption(verifier))
 	if err != nil {
-		fail(w, errStatus{http.StatusBadGateway, "the identity provider did not accept the sign-in code"})
+		backToSignIn(w, r, "failed", fmt.Errorf("the identity provider did not accept the sign-in code: %w", err))
 		return
 	}
 	id, _ := token.Extra("id_token").(string)
 	u, err := h.Verify(r.Context(), id)
 	if err != nil {
-		fail(w, errStatus{http.StatusForbidden, "the identity provider's token was not accepted: " + err.Error()})
+		backToSignIn(w, r, "failed", fmt.Errorf("the identity provider's token was not accepted: %w", err))
 		return
 	}
 	http.SetCookie(w, h.cookie(loginCookie, "", -1))

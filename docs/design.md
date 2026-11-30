@@ -1039,7 +1039,13 @@ files asks first.
   of its start: while the issuer is away the hub runs, for those who sign
   in with a token of its own and for the agents, signing in through the
   issuer says that it cannot be reached, and it works again when the issuer
-  answers, without a restart. Argo CD and Grafana do the same.
+  answers, without a restart. Argo CD and Grafana do the same. A sign-in
+  that does not go through ends at the sign-in page, which says what was
+  the matter: that the issuer cannot be reached, that it refused, that the
+  sign-in was not begun in this browser, or that its answer was not
+  accepted. The address names which by one of those words, for which the
+  page has its sentences; a text in the address is not shown, and the hub's
+  log has the whole of it.
   The hub verifies the ID token and keeps the name and groups in a session
   cookie that it signs with a key derived from the master key. The session
   lasts 12 hours, so the groups are at most that old. Signing out ends
