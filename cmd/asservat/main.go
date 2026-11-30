@@ -75,13 +75,30 @@ func parsed(f *flag.FlagSet, args []string) error {
 		fmt.Fprintf(out, "Usage of %s:\n", f.Name())
 		f.PrintDefaults()
 		os.Exit(0)
-	case err != nil && strings.Contains(err.Error(), "parse error"):
-		// The flag package says no more of a value it cannot read: most often it is a time span.
+	case err != nil && timeSpan(f, err):
+		// The flag package says no more of a time span it cannot read than "parse error".
 		return fmt.Errorf("%w: a time span is a number with h, m or s, as 168h for a week, and has no d for days; asservat %s -h lists the flags", err, f.Name())
 	case err != nil:
 		return fmt.Errorf("%w; asservat %s -h lists the flags", err, f.Name())
 	}
 	return nil
+}
+
+// timeSpan reports whether the error is about the value of a flag that
+// takes a time span.
+func timeSpan(f *flag.FlagSet, err error) bool {
+	_, rest, found := strings.Cut(err.Error(), "for flag -")
+	name, _, _ := strings.Cut(rest, ":")
+	named := f.Lookup(name)
+	if !found || named == nil {
+		return false
+	}
+	value, gets := named.Value.(flag.Getter)
+	if !gets {
+		return false
+	}
+	_, is := value.Get().(time.Duration)
+	return is
 }
 
 // needed reads a setting that the hub cannot do without from the file a

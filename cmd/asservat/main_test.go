@@ -72,6 +72,8 @@ func TestAWrongFlagIsSaidInOneLine(t *testing.T) {
 	flags := func() *flag.FlagSet {
 		f := flag.NewFlagSet("hub", flag.ContinueOnError)
 		f.Duration("retention", time.Hour, "how long evidence is kept")
+		f.Int("approvals", 0, "how many must approve")
+		f.Bool("require-reason", false, "whether a reason is needed")
 		return f
 	}
 	var printed bytes.Buffer
@@ -86,6 +88,12 @@ func TestAWrongFlagIsSaidInOneLine(t *testing.T) {
 	}
 	if err := parsed(flags(), []string{"--no-such-flag"}); err == nil || !strings.Contains(err.Error(), "no-such-flag") || !strings.Contains(err.Error(), "hub -h") {
 		t.Errorf("a flag that is none is said as: %v", err)
+	}
+	// What is no time span is not told how one is written.
+	for _, wrong := range [][]string{{"--approvals", "two"}, {"--require-reason=perhaps"}} {
+		if err := parsed(flags(), wrong); err == nil || strings.Contains(err.Error(), "time span") || !strings.Contains(err.Error(), "hub -h") {
+			t.Errorf("%v is said as: %v", wrong, err)
+		}
 	}
 	if err := parsed(flags(), []string{"--retention", "36h30m"}); err != nil {
 		t.Errorf("a time span that can be read: %v", err)
