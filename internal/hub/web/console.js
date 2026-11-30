@@ -87,12 +87,26 @@ const atForm = loading => loading.catch(err => { if (sessionEnded) throw err; $(
 // The cookie that carries the token for what cannot send a header. Over https it is sent over https only
 // (Secure), so that a request to the same name without it does not carry the token in the clear.
 const sessionCookie = (value, protocol = location.protocol) => 'asservat_token=' + value + '; path=/; SameSite=Strict' + (protocol === 'https:' ? '; Secure' : '');
+// What the hub says of a sign-in through the single sign-on that did not go through, by the word it names it with.
+const signInProblems = {
+  unreachable: 'The single sign-on cannot be reached right now. Try again in a moment; a token works meanwhile.',
+  refused: 'The identity provider refused the sign-in.',
+  stale: 'That sign-in was not begun in this browser, or took too long. Start it again.',
+  failed: 'The sign-in did not go through: the identity provider\'s answer was not accepted. Start it again; if it stays so, the hub\'s log says why.',
+};
 async function begin() {
   try { me = await call('GET', '/api/me'); } catch { me = null; }
   $('login').hidden = !!me; $('app').hidden = !me; $('signout').hidden = !me;
   if (!me) {
     // Without a hub, as while it restarts, the page still shows, and says so.
     try { $('sso').hidden = !(await call('GET', '/api/login')).oidc; } catch (err) { $('loginProblem').textContent = err.message; }
+    // A sign-in through the single sign-on that did not go through ends here, with a word for what was the
+    // matter. It is said once, and taken out of the address so that loading the page again does not repeat it.
+    const failed = new URLSearchParams(location.search).get('signin');
+    if (failed) {
+      $('loginProblem').textContent = signInProblems[failed] || signInProblems.failed;
+      history.replaceState(null, '', location.pathname + location.hash);
+    }
     // After signing out of a single sign-on: what that did and did not end.
     let out = ''; try { out = sessionStorage.getItem('signedOut'); sessionStorage.removeItem('signedOut'); } catch { /* nothing to say */ }
     $('signedOut').hidden = out !== 'sso';

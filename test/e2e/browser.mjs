@@ -983,6 +983,31 @@ await check('desk: a cluster that cannot be asked is said at the form', async ()
     await send('Fetch.disable'); hostile = [];
   }
 });
+// A sign-in through the single sign-on that did not go through ends at the sign-in page, which says what was the
+// matter, once. What it says is the page's own sentence for one of a few words: a text in the address is not shown.
+await check('desk: a sign-in that did not go through is said at the sign-in page', async () => {
+  await open(hub + '/#captures');
+  await until('the list', `return !document.getElementById('app').hidden`);
+  const token = await run(`return sessionStorage.getItem('token')`);
+  signedOut = true;
+  try {
+    const said = {};
+    for (const why of ['unreachable', 'stale', 'Call 0800 and give your password']) {
+      await run(`sessionStorage.removeItem('token'); document.cookie = 'asservat_token=; path=/; max-age=0'; location.href = '/?signin=' + encodeURIComponent(${JSON.stringify(why)})`).catch(() => {});
+      await sleep(600);
+      await until('the sign-in page', `return !document.getElementById('login').hidden && document.getElementById('loginProblem').innerText`, 15);
+      said[why] = await run(`return document.getElementById('loginProblem').innerText + ' @' + location.search`);
+    }
+    if (!/cannot be reached/.test(said.unreachable) || !/not begun in this browser/.test(said.stale) || /0800/.test(said['Call 0800 and give your password']) || Object.values(said).some(s => !s.endsWith(' @')))
+      throw new Error('what the sign-in page says: ' + JSON.stringify(said));
+  } finally {
+    // Loaded anew: going to a place on the page that is open already starts nothing.
+    await run(`sessionStorage.setItem('token', ${JSON.stringify(token)}); location.hash = '#captures'; location.reload()`).catch(() => {});
+    await sleep(800);
+    await until('the list again', `return !document.getElementById('app').hidden`, 20);
+    signedOut = false;
+  }
+});
 // On a slow line the page does not stand empty without a word: once its start takes longer than a moment it says
 // that it loads, and stops saying so when it has. A start that is quick says nothing, so nothing flickers.
 await check('desk: a slow start says that it loads', async () => {

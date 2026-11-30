@@ -143,10 +143,12 @@ func TestOIDCBearer(t *testing.T) {
 	if res.StatusCode != 302 || to.Path != "/auth" || q.Get("client_id") != "asservat" || q.Get("code_challenge_method") != "S256" || q.Get("state") == "" {
 		t.Fatal("redirect to the issuer", res.StatusCode, to)
 	}
-	if res := get("/auth/callback?code=" + q.Get("code_challenge") + "&state=other"); res.StatusCode != 400 {
+	// A sign-in that goes wrong leads back to the sign-in page, which says what was the matter: the browser
+	// came here by a redirect and would otherwise show the hub's answer to a program.
+	if res := get("/auth/callback?code=" + q.Get("code_challenge") + "&state=other"); res.StatusCode != 302 || res.Header.Get("Location") != "/?signin=stale" {
 		t.Fatal("a callback with another state", res.StatusCode)
 	}
-	if res := get("/auth/callback?code=wrong&state=" + q.Get("state")); res.StatusCode != 502 {
+	if res := get("/auth/callback?code=wrong&state=" + q.Get("state")); res.StatusCode != 302 || res.Header.Get("Location") != "/?signin=failed" {
 		t.Fatal("a callback with a code the issuer refuses", res.StatusCode)
 	}
 	if res := get("/auth/callback?code=" + q.Get("code_challenge") + "&state=" + q.Get("state")); res.StatusCode != 302 || res.Header.Get("Location") != "/" {
@@ -209,8 +211,8 @@ func TestTheHubWorksWhileTheIssuerIsAway(t *testing.T) {
 	if code, body, _ := get("/api/me", "alice-token-of-the-hub-itself-0123456789"); code != 200 || !strings.Contains(body, "alice") {
 		t.Fatal("a token of the hub's own while the issuer is away:", code, body)
 	}
-	if code, body, _ := get("/auth/login", ""); code != 503 || !strings.Contains(body, "single sign-on") || strings.Contains(body, "<html>") {
-		t.Fatal("signing in while the issuer is away:", code, body)
+	if code, _, to := get("/auth/login", ""); code != 302 || to != "/?signin=unreachable" {
+		t.Fatal("signing in while the issuer is away:", code, to)
 	}
 	if code, _, _ := get("/api/me", "a.token.of-the-issuer"); code != 401 {
 		t.Fatal("a token of the issuer while it is away:", code)
