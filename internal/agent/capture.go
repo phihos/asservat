@@ -37,7 +37,8 @@ func (a *Agent) capture(ctx, frame context.Context, id string, t api.TaskAssignm
 	if err != nil {
 		return "", err
 	}
-	if pod.Spec.NodeName != a.Node {
+	// A pod without a node is any agent's: what is recorded of it comes from the Kubernetes API.
+	if pod.Spec.NodeName != a.Node && pod.Spec.NodeName != "" {
 		return "", fmt.Errorf("pod %s runs on node %s", t.Pod, pod.Spec.NodeName)
 	}
 	// A core dump and a trace both attach to the process, which only one

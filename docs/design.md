@@ -78,10 +78,17 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
    pod that none of those selects is offered by name: one that nobody
    owns, and one that a Job, an operator's resource or a rollout
    controller owns, whose kinds Asservat need not know. A pod that has
-   ended is offered only if nobody owns it.
+   ended well is offered only if nobody owns it; one that has failed is
+   offered, for its state and its logs.
 2. The hub checks the permission and asks an agent of the cluster for the
    workload's running pods. Each pod becomes a **task** for the agent on the
-   pod's node. A workload of which no pod runs, such as one scaled to zero,
+   pod's node. A pod that does not run, because it waits for its image or
+   for a node or because it has ended, is recorded where the request asks
+   for nothing but pod state and logs: they come from the Kubernetes API
+   and say why it does not run; a pod without a node is recorded by the
+   agent that answered. Everything else needs a running process, and a
+   request for it is told which pods do not run and what can be had of
+   them. A workload without any pod, such as one scaled to zero,
    cannot be recorded now; the answer says so and that a watch waits for a
    pod. Where pods are named and none of them runs, it names those that do.
 3. A capture with a sensitive recording waits in `PendingApproval` until an

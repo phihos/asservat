@@ -130,7 +130,7 @@ var mcpTools = []mcpTool{
 			}
 			return h.Profiles(ctx, u, in.Cluster, in.Namespace, in.Workload)
 		}},
-	{Name: "request_capture", Description: "Record evidence from the pods of a workload: one or several recordings that run together. Captures that can contain memory or payload contents (coredump, pcap with payload, strace with strings) wait in state PendingApproval until an administrator approves them; follow the state with get_capture.",
+	{Name: "request_capture", Description: "Record evidence from the pods of a workload: one or several recordings that run together. Captures that can contain memory or payload contents (coredump, pcap with payload, strace with strings) wait in state PendingApproval until an administrator approves them; follow the state with get_capture. Of a pod that does not run (Pending, Failed) only pod-state and logs can be recorded; they say why it does not run.",
 		InputSchema: object(captureProperties, "cluster", "namespace", "workload"),
 		call: func(ctx context.Context, h *Hub, u User, args json.RawMessage) (any, error) {
 			var in api.CaptureRequest

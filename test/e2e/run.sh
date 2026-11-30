@@ -250,6 +250,17 @@ fetch "$ALICE" "$id" "$name" "$WORK/pod.json"
 # The pod and its events as kubectl prints them, without the managers of their fields.
 fetch "$ALICE" "$id" "${name%pod.json}events.json" "$WORK/events.json"
 if grep -q managedFields "$WORK/pod.json" "$WORK/events.json"; then fail "pod state holds managedFields: $(grep -m2 -B3 managedFields "$WORK/pod.json" "$WORK/events.json" | head -c 500)"; fi
+
+log "a pod that does not run: its state is recorded, what needs it to run says so (edge)"
+edge -n shop create deployment stuck --image=registry.invalid/none:1 >/dev/null
+edge -n shop wait --for=jsonpath='{.status.phase}'=Pending pod -l app=stuck --timeout=60s >/dev/null
+stuck() { jq -cn --arg k "$1" '{cluster: "edge", namespace: "shop", workload: "Deployment/stuck", kind: $k}'; }
+id=$(capture "$ALICE" "$(stuck pod-state)"); completed "$ALICE" "$id"
+name=$(ok "$ALICE" GET "/api/captures/$id" | jq -r '.artifacts[] | select(.name | endswith("pod.json")) | .name')
+fetch "$ALICE" "$id" "$name" "$WORK/stuck.json"
+[ "$(jq -r .status.phase "$WORK/stuck.json")" = Pending ] || fail "the state of a pod that does not run"
+api "$ALICE" POST /api/captures "$(stuck strace)" | grep -q 'is Pending' || fail "a trace of a pod that does not run does not say that it does not"
+edge -n shop delete deployment stuck --wait=true >/dev/null
 [ "$(status "$MALLORY" GET "/api/captures/$id/artifacts/$name")" = 404 ] || fail "mallory downloaded evidence"
 id=$(capture "$ALICE" "$(target edge logs '{"params":{"tailLines":"20"}}')"); completed "$ALICE" "$id"
 fetch "$ALICE" "$id" "$(first_artifact "$ALICE" "$id")" "$WORK/web.log"

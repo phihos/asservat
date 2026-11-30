@@ -149,9 +149,17 @@ func TestCaptureFlow(t *testing.T) {
 	third.Name, third.Spec.NodeName = "api-3", "node-c"
 	fourth := pod.DeepCopy()
 	fourth.Name, fourth.Spec.NodeName = "api-4", "node-d"
-	kube := fake.NewClientset(pod, elsewhere, third, fourth, &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "api", Namespace: "payments"},
-		Spec: appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: labels},
-			Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app"}, {Name: "proxy"}}}}}},
+	// A workload whose pods do not run: one waits for its image on a node, one has no node yet.
+	pulling := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "stuck-1", Namespace: "payments", Labels: map[string]string{"app": "stuck"}, OwnerReferences: []metav1.OwnerReference{{Kind: "ReplicaSet", Name: "stuck-1a"}}},
+		Spec: corev1.PodSpec{NodeName: "node-a", Containers: []corev1.Container{{Name: "app"}}}, Status: corev1.PodStatus{Phase: corev1.PodPending}}
+	unplaced := pulling.DeepCopy()
+	unplaced.Name, unplaced.Spec.NodeName = "stuck-2", ""
+	kube := fake.NewClientset(pod, elsewhere, third, fourth, pulling, unplaced, &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "stuck", Namespace: "payments"},
+		Spec: appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "stuck"}},
+			Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app"}}}}}},
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "api", Namespace: "payments"},
+			Spec: appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: labels},
+				Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app"}, {Name: "proxy"}}}}}},
 		// Scaled to zero: a workload of which no pod runs.
 		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "idle", Namespace: "payments"},
 			Spec: appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "idle"}},
@@ -203,7 +211,7 @@ func TestCaptureFlow(t *testing.T) {
 	if code, _ := request("mallory-token", state); code != 403 {
 		t.Fatal("captured without the exec right", code)
 	}
-	if code, b := f.call("alice-token", "GET", "/api/clusters/"+cluster+"/namespaces/payments/workloads", nil); code != 200 || string(b) != `["Deployment/api","Deployment/idle","Pod/api-1","Pod/api-2","Pod/api-3","Pod/api-4"]`+"\n" {
+	if code, b := f.call("alice-token", "GET", "/api/clusters/"+cluster+"/namespaces/payments/workloads", nil); code != 200 || string(b) != `["Deployment/api","Deployment/idle","Deployment/stuck","Pod/api-1","Pod/api-2","Pod/api-3","Pod/api-4"]`+"\n" {
 		t.Fatal("workloads", code, string(b))
 	}
 	// A workload of which no pod runs cannot be recorded now, and the answer says what can be done: a watch waits
@@ -211,6 +219,21 @@ func TestCaptureFlow(t *testing.T) {
 	idle := api.CaptureRequest{Cluster: cluster, Namespace: "payments", Workload: "Deployment/idle", Recordings: []api.Recording{{Kind: api.KindPodState}}}
 	if code, b := f.call("alice-token", "POST", "/api/captures", idle); code != 422 || !strings.Contains(string(b), "no pod of Deployment/idle is running") || !strings.Contains(string(b), "condition") {
 		t.Fatal("a capture of a workload without pods:", code, string(b))
+	}
+	// Pods that do not run, waiting for an image or for a node, are what their state and logs explain: those two
+	// are recorded of them, from the Kubernetes API. What needs a running process says that it does, and what can be had.
+	stuck := api.CaptureRequest{Cluster: cluster, Namespace: "payments", Workload: "Deployment/stuck", Recordings: []api.Recording{{Kind: api.KindCPU}}}
+	if code, b := f.call("alice-token", "POST", "/api/captures", stuck); code != 422 || !strings.Contains(string(b), "stuck-1 is Pending") || !strings.Contains(string(b), "pod state and logs") {
+		t.Fatal("a CPU profile of pods that do not run:", code, string(b))
+	}
+	stuck.Recordings = []api.Recording{{Kind: api.KindPodState}}
+	code, b := f.call("alice-token", "POST", "/api/captures", stuck)
+	var waits api.Capture
+	if json.Unmarshal(b, &waits) != nil || code != 201 || len(waits.Tasks) != 2 {
+		t.Fatal("the pod state of pods that do not run:", code, string(b))
+	}
+	if got := f.wait("alice-token", waits.ID, api.StateCompleted, api.StateFailed); got.State != api.StateCompleted || len(got.Artifacts) != 4 {
+		t.Fatalf("the pod state of pods that do not run: %s %q, %d files", got.State, got.Message, len(got.Artifacts))
 	}
 	gone := target
 	gone.Kind, gone.Pods = api.KindPodState, []string{"api-9"}
@@ -248,7 +271,7 @@ func TestCaptureFlow(t *testing.T) {
 	if c.State != api.StateCompleted || len(c.Artifacts) != 2 || c.Artifacts[1].Name != "api-1/pod.json" {
 		t.Fatal("pod-state capture", c.State, c.Message, c.Tasks, c.Artifacts)
 	}
-	code, b := f.call("alice-token", "GET", "/api/captures/"+c.ID+"/artifacts/api-1/pod.json", nil)
+	code, b = f.call("alice-token", "GET", "/api/captures/"+c.ID+"/artifacts/api-1/pod.json", nil)
 	sum := sha256.Sum256(b)
 	if code != 200 || !strings.Contains(string(b), `"nodeName": "node-a"`) || hex.EncodeToString(sum[:]) != c.Artifacts[1].SHA256 || int64(len(b)) != c.Artifacts[1].Size {
 		t.Fatal("download", code, string(b))

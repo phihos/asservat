@@ -87,6 +87,13 @@ func (r *CaptureRequest) Normalize() {
 	r.Kind, r.Params = "", nil
 }
 
+// NeedsRunning reports whether the recording needs the pod to run. The
+// pod's state and its logs come from the Kubernetes API, and say why a pod
+// does not run or how it ended.
+func (rec Recording) NeedsRunning() bool {
+	return rec.Kind != KindPodState && rec.Kind != KindLogs
+}
+
 // Timed reports whether the recording runs for the request's time frame.
 func (rec Recording) Timed(followLogs bool) bool {
 	switch rec.Kind {
@@ -702,6 +709,10 @@ type Trigger struct {
 type Pod struct {
 	Name string `json:"name"`
 	Node string `json:"node"`
+	// Phase is the phase of a pod that does not run ("Pending",
+	// "Succeeded", "Failed"), and empty for one that does. Such pods are
+	// named only where they were asked for (Query.All).
+	Phase string `json:"phase,omitempty"`
 }
 
 // Command is a message from the hub to a node agent on its stream.
@@ -735,7 +746,8 @@ type Query struct {
 	// user), "review" (may the user exec into pods of the namespace),
 	// "approves" (may the user approve requests for the namespace) or
 	// "peers" (what the IPs belong to: Services and pods of the namespace,
-	// or of all namespaces with All). About Pods of the agent's node:
+	// or of all namespaces with All; "resolve" with All names the pods
+	// that do not run as well). About Pods of the agent's node:
 	// "processes" (what runs in them), "traffic" (their connections, from
 	// the packet headers of Seconds) or "profiles" (the profile endpoints
 	// that the first of them serves, and the diagnostics of its JVMs).
