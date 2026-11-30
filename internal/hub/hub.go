@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"maps"
 	"math"
+	"net"
 	"net/http"
 	"os"
 	"path"
@@ -24,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
@@ -243,7 +245,7 @@ func (h *Hub) Handler() http.Handler {
 				return
 			}
 			if err := f(w, r, u); err != nil {
-				fail(w, err)
+				failed(w, r, err)
 			}
 		})
 	}
@@ -323,7 +325,7 @@ func (h *Hub) Handler() http.Handler {
 				return
 			}
 			if err := f(w, r, cluster); err != nil {
-				fail(w, err)
+				failed(w, r, err)
 			}
 		})
 	}
@@ -355,6 +357,35 @@ type errStatus struct {
 }
 
 func (e errStatus) Error() string { return e.msg }
+
+// failed answers a request that ended with an error, unless nobody is
+// there to be answered.
+func failed(w http.ResponseWriter, r *http.Request, err error) {
+	if clientGone(err, r) {
+		slog.Debug("the client went away before its answer", "error", err)
+		return
+	}
+	fail(w, err)
+}
+
+// clientGone reports whether a request ended because its client went
+// away, as a browser that closes a page in the middle of a download:
+// nobody reads the answer, and nothing failed. That shows as a request
+// that was called off, or as the client's connection that was reset or
+// closed while the hub wrote to it. A connection of the hub's own that is
+// reset, to its database or its store, is a failure and is told as one:
+// the two are told apart by whose address the connection has.
+func clientGone(err error, r *http.Request) bool {
+	if err == nil {
+		return false
+	}
+	if r.Context().Err() != nil {
+		return true
+	}
+	var op *net.OpError
+	return errors.As(err, &op) && op.Addr != nil && op.Addr.String() == r.RemoteAddr &&
+		(errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE))
+}
 
 func fail(w http.ResponseWriter, err error) {
 	s := told(err)
