@@ -985,7 +985,9 @@ its page says how the name is read (point at the box) and how the box is
 made wide (click it), which pprof itself does not say.
 
 The list of captures shows one line per capture: its number, state, what
-was recorded and why, where, when and by whom. It is loaded a page at a
+was recorded and why, where, when and by whom. Times in the console are
+those of the reader's clock, and say on request what they are in UTC, in
+which the recorded files say theirs. It is loaded a page at a
 time, the newest first. Its search asks the hub (`GET /api/captures?q=`),
 which looks through all captures that the user may see and not through the
 pages that are loaded: every word has to be found, in the number, cluster,

@@ -949,6 +949,15 @@ await check('desk: the search of the captures asks the hub', async () => {
     find.value = ''; find.dispatchEvent(new Event('input', {bubbles: true})); window.fetch = real; await new Promise(r => setTimeout(r, 800)); return JSON.stringify(out)`));
   if (!asked.urls.some(u => /[?&]q=no-capture-is-called-this[+%20]+core[+%20]+dump/.test(u)) || asked.rows || !/No captures match/.test(asked.said)) throw new Error('a search for what no capture is called: ' + JSON.stringify(asked));
   if (!asked.names) throw new Error('the console and the hub name the kinds of evidence differently');
+  // The console says times as the reader's clock has them; the files say them in UTC. A time in the list says
+  // on request what it is in UTC, so that a capture is found in its files without reckoning.
+  const times = JSON.parse(await run(`const t = document.querySelector('.capture .when time'); return JSON.stringify(t ? {title: t.title, iso: t.dateTime, text: t.innerText} : {})`));
+  if (times.iso !== undefined && (!/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC/.test(times.title) || !times.title.startsWith(times.iso.slice(0, 10)) || !times.text)) throw new Error('the time of a capture: ' + JSON.stringify(times));
+  if (times.iso === undefined && await run(`return document.querySelectorAll('.capture').length`)) throw new Error('the time of a capture does not say what it is in UTC');
+  // The three lists say their times through one function: what it makes of a time, and of what is none.
+  const made = JSON.parse(await run(`const of = t => { const e = document.createElement('div'); e.innerHTML = clock(t); const time = e.querySelector('time'); return time ? [time.dateTime, time.title, time.innerText] : [e.innerHTML]; };
+    return JSON.stringify({is: of('2026-11-29T13:02:22.5Z'), none: of(undefined), odd: of('yesterday'), lists: ['#auditRows td.when time, #auditRows td.when:empty', '#watches td time'].map(q => document.querySelectorAll(q).length)})`));
+  if (made.is[0] !== '2026-11-29T13:02:22.500Z' || !made.is[1].startsWith('2026-11-29 13:02:22 UTC') || !made.is[2] || made.none[0] !== '' || made.odd[0] !== '') throw new Error('what the console makes of a time: ' + JSON.stringify(made));
   // The cookie that carries the token is for https alone where the page came over https.
   const cookies = JSON.parse(await run(`return JSON.stringify([sessionCookie('t', 'https:'), sessionCookie('t', 'http:')])`));
   if (!/; Secure$/.test(cookies[0]) || /Secure/.test(cookies[1]) || !/SameSite=Strict/.test(cookies[0])) throw new Error('the cookie of a session: ' + JSON.stringify(cookies));
