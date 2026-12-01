@@ -29,6 +29,27 @@ function reachViews() {
   for (const view of document.querySelectorAll('#root .tab:not([tabindex])')) view.tabIndex = 0;
 }
 new MutationObserver(() => { nameTables(); reachViews(); }).observe($('root'), {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class']});
+// Where the keyboard stands in a pane that scrolls is seen. The pane's own
+// ring lies under its rows and its heading, which left one or two of its
+// sides: one is laid over the pane, and follows it when its size changes.
+const ring = document.body.appendChild(Object.assign(document.createElement('div'), {id: 'ring', hidden: true}));
+let ringed = null;
+function placeRing() {
+  const at = ringed?.getBoundingClientRect();
+  ring.hidden = !at?.width;
+  if (!ring.hidden) Object.assign(ring.style, {left: at.left + 'px', top: at.top + 'px', width: at.width + 'px', height: at.height + 'px'});
+}
+const paneSized = new ResizeObserver(placeRing);
+function ringAt(pane) {
+  paneSized.disconnect();
+  ringed = pane;
+  if (pane) paneSized.observe(pane);
+  placeRing();
+}
+// With the keyboard only: a pane that is clicked into shows where it is by what is selected in it.
+document.addEventListener('focusin', e => ringAt(e.target.matches?.('#root [tabindex="0"]:focus-visible') ? e.target : null));
+document.addEventListener('focusout', () => ringAt(null));
+addEventListener('resize', placeRing);
 
 async function open() {
   if (!capture || !file) return notice('No file was specified.');

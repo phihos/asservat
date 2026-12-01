@@ -85,3 +85,25 @@ func TestNoFunctionOfTheConsoleIsDeclaredTwice(t *testing.T) {
 		}
 	}
 }
+
+// Where the keyboard stands is seen: the pages draw a ring around it, and
+// no style takes that ring away from a part. The viewers' panes that are
+// moved in with the arrow keys once did, so that nothing told which of two
+// panes the keys went to.
+func TestNoStyleTakesTheFocusRingAway(t *testing.T) {
+	styles, _ := filepath.Glob("web/view/*.css")
+	styles = append(styles, "web/index.html", "web/view.html")
+	if len(styles) < 5 {
+		t.Fatalf("styles found: %v", styles)
+	}
+	removed := regexp.MustCompile(`(?m)^.*outline(?:-style|-width)?:\s*(?:none|0)\b.*$`)
+	for _, style := range styles {
+		source, err := os.ReadFile(style)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range removed.FindAllString(string(source), -1) {
+			t.Errorf("%s takes the ring away: %s", style, strings.TrimSpace(line))
+		}
+	}
+}

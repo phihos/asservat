@@ -21,7 +21,7 @@ table.plain td:first-child { color: var(--quiet); white-space: nowrap; }
 .histogram.head button, .histogram.head span { border: 0; background: none; padding: 0; text-align: left; font: inherit; text-transform: inherit; letter-spacing: inherit; color: inherit; }
 .histogram.head button { cursor: pointer; } .histogram.head button:nth-child(2), .histogram.head button:nth-child(3) { text-align: right; }
 .histogram.head button.sorted { color: var(--ink); } .histogram.head button.sorted::after { content: " ▾"; }
-#scroll { flex: 1; overflow: auto; outline: none; }
+#scroll { flex: 1; overflow: auto; }
 #rows { position: relative; }
 #rows .histogram { position: absolute; left: 0; right: 0; height: 22px; border-bottom: 1px solid var(--soft); }
 #rows .histogram:hover { background: var(--soft); }

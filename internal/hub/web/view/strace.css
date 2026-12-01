@@ -1,6 +1,6 @@
 /* The trace viewer: a table of calls and the summary of "strace -c". */
 #calls { display: flex; flex-direction: column; overflow: hidden; }
-#table { flex: 1; min-height: 0; overflow: auto; font: 12px var(--mono); outline: none; }
+#table { flex: 1; min-height: 0; overflow: auto; font: 12px var(--mono); }
 #thead, .c { display: grid; grid-template-columns: 140px 70px 150px minmax(300px, 1fr) minmax(120px, 280px) 100px; padding: 0 10px; }
 #thead span, .c span { padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #thead span:last-child { text-align: right; }
