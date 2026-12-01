@@ -382,6 +382,18 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
         for (const t of document.querySelectorAll('#root .tab')) if (t.offsetParent && t.tabIndex < 0 && !t.querySelector('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])')) out.keyless.add(t.id || 'a view'); }
       document.querySelector('#root [data-tab]')?.click(); return JSON.stringify({skipped: out.skipped, unnamed: [...out.unnamed].join(), keyless: [...out.keyless].join()})`));
     if (read.keyless) throw new Error(`views of the ${file.viewer} viewer that the keys cannot scroll: ${read.keyless}`);
+    // Where the keyboard stands in a pane is seen on all four sides: gone to with Tab, as its user does, the
+    // pane has a ring around it that its rows do not lie over.
+    for (let i = 0; i < 40; i++) {
+      for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', {type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9});
+      await sleep(60);
+      const pane = JSON.parse(await run(`const e = document.activeElement; if (!e.matches('#root [tabindex="0"]')) return 'null';
+        await new Promise(r => setTimeout(r, 100));
+        const ring = document.getElementById('ring'), a = e.getBoundingClientRect(), b = ring?.getBoundingClientRect(), over = b && document.elementsFromPoint(b.left + 1, b.top + b.height / 2);
+        return JSON.stringify({pane: e.id || e.className, ringed: !!ring && !ring.hidden && Math.abs(a.left - b.left) < 1 && Math.abs(a.top - b.top) < 1 && Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1 && getComputedStyle(ring).outlineStyle === 'solid',
+          passes: getComputedStyle(ring || e).pointerEvents === 'none'})`));
+      if (pane && (!pane.ringed || !pane.passes)) throw new Error(`the ${file.viewer} viewer's pane ${pane.pane}, gone to with Tab: ${JSON.stringify(pane)}`);
+    }
     if (read.skipped.length || read.unnamed) throw new Error(`the ${file.viewer} viewer's headings skip a level on ${read.skipped.join('; ') || 'no view'} and its lists without a name are: ${read.unnamed || 'none'}`);
     // Text without timestamps, as a class histogram, offers no switch for them.
     if (file.viewer === 'log') {

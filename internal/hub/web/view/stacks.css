@@ -1,6 +1,6 @@
 /* The viewer for goroutine and thread dumps: stacks on the left, the selected one on the right. */
 #split { flex: 1; display: flex; min-height: 0; background: var(--surface); }
-#groups { flex: 0 0 min(640px, 46%); overflow: auto; border-right: 1px solid var(--line); outline: none; }
+#groups { flex: 0 0 min(640px, 46%); overflow: auto; border-right: 1px solid var(--line); }
 .g { display: grid; grid-template-columns: 44px 150px 1fr auto; gap: 12px; align-items: baseline; padding: 0 16px; line-height: 22px; border-bottom: 1px solid var(--soft); cursor: default; white-space: nowrap; }
 .g span { overflow: hidden; text-overflow: ellipsis; }
 .g .n { text-align: right; font: 700 15px/22px var(--display); }

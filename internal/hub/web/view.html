@@ -19,6 +19,7 @@ body { display: flex; flex-direction: column; font: 13px/1.45 var(--text); color
 button, input, select { font: inherit; color: inherit; border-radius: 0; }
 input[type=checkbox], input[type=radio] { accent-color: var(--ink); }
 :focus-visible { outline: 2px solid var(--custody); outline-offset: -2px; }
+#ring { position: fixed; z-index: 100; pointer-events: none; outline: 2px solid var(--custody); outline-offset: -2px; }
 [hidden] { display: none !important; }
 .muted { color: var(--quiet); }
 .grow { flex: 1; }

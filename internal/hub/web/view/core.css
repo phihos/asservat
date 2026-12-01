@@ -17,8 +17,8 @@
 #side h2 input { flex: 1; height: 26px; padding: 0 8px; border: 1px solid var(--line); background: var(--surface); font: 12px var(--mono); text-transform: none; letter-spacing: 0; }
 #kinds button { padding: 0; margin-right: 12px; border: 0; background: none; color: var(--quiet); font: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
 #kinds button.on { color: var(--ink); box-shadow: inset 0 -2px 0 var(--marker); }
-#threads { flex: 2; overflow: auto; outline: none; border-bottom: 1px solid var(--line); }
-#stack { flex: 3; overflow: auto; outline: none; }
+#threads { flex: 2; overflow: auto; border-bottom: 1px solid var(--line); }
+#stack { flex: 3; overflow: auto; }
 .row { display: flex; gap: 12px; justify-content: space-between; padding: 0 16px; line-height: 22px; border-bottom: 1px solid var(--soft); white-space: nowrap; cursor: default; }
 .row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .row > span:first-child { flex: 1 1 auto; } .row > span:last-child:not(:first-child) { flex: 0 1 auto; max-width: 50%; font: 12px/22px var(--mono); color: var(--quiet); }

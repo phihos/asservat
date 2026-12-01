@@ -2,7 +2,7 @@
    of Lens and the Kubernetes dashboard have them. */
 .narrow #up, .narrow #down { width: 28px; padding: 0; }
 .narrow #found { min-width: 110px; color: var(--quiet); font: 12px var(--mono); }
-#log { flex: 1; min-height: 0; overflow: auto; font: 12px/20px var(--mono); outline: none; }
+#log { flex: 1; min-height: 0; overflow: auto; font: 12px/20px var(--mono); }
 #lines { position: relative; min-width: 100%; }
 .l { position: absolute; left: 0; min-width: 100%; height: 20px; padding-right: 16px; white-space: pre; cursor: default; }
 .l:hover { background: var(--soft); }

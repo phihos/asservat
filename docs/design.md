@@ -1130,7 +1130,9 @@ files asks first.
   something went wrong is announced to assistive technology as an alert,
   what it confirms as a status, and a file's viewer has the file's name
   for its heading and announces why a file did not open. Text meets WCAG
-  AA contrast in both themes, and everything is reached by keyboard. The
+  AA contrast in both themes, and everything is reached by keyboard, with
+  a ring around where the keyboard stands, also around a viewer's pane
+  that is moved in with the arrow keys. The
   keyboard goes on where a key press led to: at the form's heading after
   the button that opens it, at a step's name after "Next" and "Back", and
   at the new capture after the request is sent, which is also what a
