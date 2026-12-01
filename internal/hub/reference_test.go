@@ -54,4 +54,32 @@ func TestTheAPIReferenceNamesEveryRoute(t *testing.T) {
 			t.Errorf("docs/api.md names %s, which the hub does not answer", route)
 		}
 	}
+	// The tools that an agent is offered: the page's table has each of them, and no other.
+	tools, err := os.ReadFile("mcp.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	offered := map[string]bool{}
+	for _, m := range regexp.MustCompile(`\{Name: "([a-z_]+)"`).FindAllStringSubmatch(string(tools), -1) {
+		offered[m[1]] = true
+	}
+	_, table, found := strings.Cut(string(page), "## MCP tools")
+	table, _, _ = strings.Cut(table, "\n## ")
+	listed := map[string]bool{}
+	for _, m := range regexp.MustCompile("(?m)^\\| `([a-z_]+)` \\|").FindAllStringSubmatch(table, -1) {
+		listed[m[1]] = true
+	}
+	if !found || len(offered) < 10 {
+		t.Fatalf("the page's table of tools was found: %v; tools read from mcp.go: %d", found, len(offered))
+	}
+	for tool := range offered {
+		if !listed[tool] {
+			t.Errorf("docs/api.md does not list the tool %s", tool)
+		}
+	}
+	for tool := range listed {
+		if !offered[tool] {
+			t.Errorf("docs/api.md lists the tool %s, which the hub does not offer", tool)
+		}
+	}
 }
