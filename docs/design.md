@@ -1141,7 +1141,10 @@ files asks first.
 - What the console asks before it acts (why a request is denied, for how
   long and why a capture is kept, whether to delete) it asks in a dialog
   of its own, which says what will happen and does not go on without what
-  is required. The browser's own question boxes are not used.
+  is required. A question before something is deleted starts with the
+  keyboard at "Cancel", as the ARIA Authoring Practices advise for what
+  cannot be undone: a second Enter deletes nothing. The browser's own
+  question boxes are not used.
 - Nobody approves their own request, unless the installation allows it to
   its administrators (`hub.allowSelfApproval`, for a single administrator). Where it
   does, an administrator's sensitive requests and watches start without a
