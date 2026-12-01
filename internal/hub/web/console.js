@@ -799,7 +799,9 @@ function ask({title, text = '', fields = [], ok = 'OK'}) {
   dialog.querySelector('.fields').innerHTML = fields.map(f => `<label>${esc(f.label)}<input name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" placeholder="${esc(f.placeholder || '')}"${f.min != null ? ` min="${f.min}"` : ''}${f.max != null ? ` max="${f.max}"` : ''}${f.required ? ' required' : ''} autocomplete="off"></label>`).join('');
   dialog.returnValue = 'cancel';
   dialog.showModal();
-  (dialog.querySelector('.fields input') || dialog.querySelector('button[value=ok]')).focus();
+  // A question without fields stands before something is deleted for good: the keyboard starts at the way
+  // out, so that Enter pressed twice on "Delete" deletes nothing.
+  (dialog.querySelector('.fields input') || dialog.querySelector('button[value=cancel]')).focus();
   return new Promise(answer => dialog.addEventListener('close', () => answer(dialog.returnValue === 'ok' ? Object.fromEntries(new FormData(dialog.querySelector('form'))) : null), {once: true}));
 }
 // Who may approve a request for a namespace, as far as the hub knows it by name, and that they have to be asked.

@@ -739,7 +739,7 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
       try {
         await loadCaptures();
         document.querySelector('.capture.open [data-act=keep]').click(); await wait(300);
-        out.open = dialog.open; out.title = dialog.querySelector('h2').innerText; out.most = dialog.querySelector('input[name=days]')?.max; out.must = dialog.querySelector('[name=reason]')?.required;
+        out.open = dialog.open; out.title = dialog.querySelector('h2').innerText; out.stands = document.activeElement.name; out.most = dialog.querySelector('input[name=days]')?.max; out.must = dialog.querySelector('[name=reason]')?.required;
         dialog.querySelector('button[value=ok]').click(); await wait(300);
         out.withoutReason = dialog.open ? 'stays open' : 'closed'; out.sentWithout = sent.length;
         dialog.querySelector('button[value=cancel]').click(); await wait(300);
@@ -748,11 +748,15 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
         dialog.querySelector('input[name=days]').value = '14'; dialog.querySelector('[name=reason]').value = 'the vendor looks at it';
         dialog.querySelector('button[value=ok]').click(); await wait(600);
         out.sent = sent.join();
+        // A question without fields is one before something is deleted: Enter does not answer it with yes.
+        const answer = ask({title: 'Delete capture 0001?', text: 'This cannot be undone.', ok: 'Delete'}); await wait(300);
+        out.standsWithoutFields = document.activeElement.value; dialog.close(); out.answered = await answer;
       } finally { window.fetch = real; [me.admin, me.maxKeepDays] = was; if (dialog.open) dialog.close(); }
       return JSON.stringify(out)`));
     if (!asked.open || !/keep/i.test(asked.title) || asked.most !== '90' || !asked.must) throw new Error('what keeping asks: ' + JSON.stringify(asked));
     if (asked.withoutReason !== 'stays open' || asked.sentWithout || asked.calledOff !== 'closed' || asked.sentCalledOff) throw new Error('keeping without a reason, and called off: ' + JSON.stringify(asked));
     if (asked.sent !== '{"days":14,"reason":"the vendor looks at it"}') throw new Error('what keeping sent: ' + asked.sent);
+    if (asked.stands !== 'days' || asked.standsWithoutFields !== 'cancel' || asked.answered !== null) throw new Error('where the keyboard stands in a question: ' + JSON.stringify(asked));
     if (!kept.includes('by root: “the vendor looks at it next week”') || !/\|\| .*\brelease\b/.test(kept) || kept.includes('Keep longer')) throw new Error('a kept capture says: ' + kept.replace(/\n+/g, ' | ').slice(0, 400));
   });
   // A request that was denied says by whom and why, and nothing about an approval or about how long it took.
