@@ -234,7 +234,11 @@ function route() {
   }
   for (const v of document.querySelectorAll('[data-view]')) v.hidden = v.dataset.view !== view;
   for (const a of document.querySelectorAll('[data-nav]')) a.classList.toggle('on', a.dataset.nav === view);
+  // The button that led to the form goes away with it: the keyboard goes on at the form's heading, not at
+  // the top of the page.
+  const led = document.activeElement === $('newButton') && view === 'new';
   $('newButton').hidden = !me || view === 'new';
+  if (led) document.querySelector('[data-view=new] h2').focus({preventScroll: true});
   if (view === 'new') showStep(step);
   if (view === 'audit' && me?.admin) guard(() => loadAudit(true), 'auditProblem')();
 }
@@ -1125,6 +1129,9 @@ function go(to) {
   while (!stepNeeded(to)) to += to > step ? 1 : -1;
   // There are four steps.
   showStep(Math.max(1, Math.min(4, to)));
+  // The keyboard goes on at the step that came, and a screen reader says its name: "Next" stays where it
+  // was, below what changed.
+  document.querySelector(`fieldset[data-step="${step}"] legend`).focus({preventScroll: true});
   window.scrollTo({top: 0, behavior: 'smooth'});
 }
 $('next').onclick = () => go(step + 1);

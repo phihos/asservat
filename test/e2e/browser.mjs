@@ -451,6 +451,35 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
 // A step of the new capture that has nothing to set for what is chosen, as
 // "Details" has for the pod state that is chosen at first, says so. Struck
 // through, as it was, it read as something broken.
+// With the keyboard alone: what Enter leads to is where the keyboard goes on. The button that opens the form
+// goes away with that, and "Next" stays while the step above it changes; without a place to stand, the next Tab
+// began at the top of the page and a screen reader said nothing of what had come.
+await check('desk: the keyboard goes on where Enter led to', async () => {
+  await send('Emulation.setDeviceMetricsOverride', {width: 1400, height: 900, deviceScaleFactor: 1, mobile: false});
+  await open(hub + '/#captures');
+  await until('the list', `return !document.getElementById('app').hidden && !document.getElementById('newButton').hidden`);
+  const press = async (key, code, text) => {
+    await send('Input.dispatchKeyEvent', {type: text ? 'keyDown' : 'rawKeyDown', key, code: key, windowsVirtualKeyCode: code, ...(text ? {text} : {})});
+    await send('Input.dispatchKeyEvent', {type: 'keyUp', key, code: key, windowsVirtualKeyCode: code});
+    await sleep(150);
+  };
+  const stands = () => run(`const e = document.activeElement; return e.tagName + ' ' + e.textContent.replace(/\\s+/g, ' ').trim().slice(0, 30) + (e.offsetParent ? '' : ' (not shown)')`);
+  await run(`document.getElementById('newButton').focus()`);
+  await press('Enter', 13, '\r');
+  await until('the form', `return !document.querySelector('[data-view=new]').hidden`);
+  const opened = await stands();
+  if (!(await choose())) throw new Error('no workload to choose');
+  await run(`document.getElementById('next').focus()`);
+  await press('Enter', 13, '\r');
+  const second = await stands();
+  await press('Tab', 9);
+  const then = await run(`return document.activeElement.name || document.activeElement.id || document.activeElement.tagName`);
+  await run(`document.getElementById('back').focus()`);
+  await press('Enter', 13, '\r');
+  const first = await stands();
+  if (opened !== 'H2 New capture' || second !== 'LEGEND 2 · What to record' || then !== 'kind' || first !== 'LEGEND 1 · Where')
+    throw new Error(`after opening the form the keyboard stands at "${opened}", after Next at "${second}" and one Tab on at "${then}", after Back at "${first}"`);
+});
 await check('desk: a step with nothing to set says so', async () => {
   await send('Emulation.setDeviceMetricsOverride', {width: 1400, height: 900, deviceScaleFactor: 1, mobile: false});
   await open(hub + '/#new');

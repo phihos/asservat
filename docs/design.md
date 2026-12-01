@@ -1131,6 +1131,9 @@ files asks first.
   what it confirms as a status, and a file's viewer has the file's name
   for its heading and announces why a file did not open. Text meets WCAG
   AA contrast in both themes, and everything is reached by keyboard. The
+  keyboard goes on where a key press led to: at the form's heading after
+  the button that opens it, and at a step's name after "Next" and "Back",
+  which is also what a screen reader then says. The
   console's pages and the viewers pass axe-core's rules for WCAG 2.1 A and
   AA and its best practices, in both themes; that is a check by rule, not
   a reading with a screen reader.
