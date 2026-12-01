@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -73,6 +74,31 @@ func (i *Issuer) Endpoint(ctx context.Context) (oauth2.Endpoint, error) {
 		return oauth2.Endpoint{}, err
 	}
 	return provider.Endpoint(), nil
+}
+
+// SignOutAt is where a browser ends its session at the issuer (OpenID
+// Connect RP-Initiated Logout), or nothing: for an issuer that names no
+// such place, and as long as the issuer has not been asked what it serves,
+// which this does not do.
+func (i *Issuer) SignOutAt() string {
+	i.mu.Lock()
+	provider := i.provider
+	i.mu.Unlock()
+	var serves struct {
+		EndSession string `json:"end_session_endpoint"`
+	}
+	if provider == nil || provider.Claims(&serves) != nil || serves.EndSession == "" {
+		return ""
+	}
+	at, err := url.Parse(serves.EndSession)
+	if err != nil {
+		return ""
+	}
+	// The client says for whom the session ends; the issuer asks its user before it ends it.
+	q := at.Query()
+	q.Set("client_id", i.ClientID)
+	at.RawQuery = q.Encode()
+	return at.String()
 }
 
 // Verify accepts an ID token of the issuer for the client.

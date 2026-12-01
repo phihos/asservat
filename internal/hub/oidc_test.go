@@ -2,6 +2,7 @@ package hub_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -230,5 +231,60 @@ func TestTheHubWorksWhileTheIssuerIsAway(t *testing.T) {
 	time.Sleep(30 * time.Millisecond)
 	if code, _, to := get("/auth/login", ""); code != 302 || !strings.HasPrefix(to, issuer.URL+"/auth?") {
 		t.Fatal("signing in once the issuer answers:", code, to)
+	}
+}
+
+// Signing out of Asservat leaves the single sign-on's own session: the
+// console says so and has to say where that one is ended. The hub passes on
+// the place that the issuer names for it, and none where it names none.
+func TestWhereTheSingleSignOnIsSignedOutOf(t *testing.T) {
+	for name, ends := range map[string]bool{"an issuer that names the place": true, "an issuer that names none": false} {
+		t.Run(name, func(t *testing.T) {
+			var issuer *httptest.Server
+			issuer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				says := map[string]any{"issuer": issuer.URL, "jwks_uri": issuer.URL + "/keys", "authorization_endpoint": issuer.URL + "/auth", "token_endpoint": issuer.URL + "/token"}
+				if ends {
+					says["end_session_endpoint"] = issuer.URL + "/logout"
+				}
+				json.NewEncoder(w).Encode(says)
+			}))
+			defer issuer.Close()
+			sso := &hub.Issuer{URL: issuer.URL, ClientID: "the client", UserClaim: "preferred_username", GroupsClaim: "groups"}
+			h, err := hub.New(hub.Config{MasterKey: bytes.Repeat([]byte{1}, 32), Retention: time.Hour, Verify: sso.Verify, Endpoint: sso.Endpoint, SignOutAt: sso.SignOutAt,
+				OAuth: &oauth2.Config{ClientID: "the client"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			server := httptest.NewServer(h.Handler())
+			defer server.Close()
+			info := func() (said struct {
+				OIDC      bool   `json:"oidc"`
+				SignOutAt string `json:"signOutAt"`
+			}) {
+				res, err := http.Get(server.URL + "/api/login")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer res.Body.Close()
+				if err := json.NewDecoder(res.Body).Decode(&said); err != nil {
+					t.Fatal(err)
+				}
+				return said
+			}
+			// Before anyone signed in the issuer has not been asked, and is not asked for this.
+			if said := info(); !said.OIDC || said.SignOutAt != "" {
+				t.Fatalf("before the issuer was asked: %+v", said)
+			}
+			if _, err := sso.Discover(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			want := ""
+			if ends {
+				want = issuer.URL + "/logout?client_id=the+client"
+			}
+			if said := info(); said.SignOutAt != want {
+				t.Fatalf("signOutAt is %q, want %q", said.SignOutAt, want)
+			}
+		})
 	}
 }

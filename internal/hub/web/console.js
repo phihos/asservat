@@ -103,7 +103,8 @@ async function begin() {
   $('login').hidden = !!me; $('app').hidden = !me; $('signout').hidden = !me;
   if (!me) {
     // Without a hub, as while it restarts, the page still shows, and says so.
-    try { $('sso').hidden = !(await call('GET', '/api/login')).oidc; } catch (err) { $('loginProblem').textContent = err.message; }
+    let signIn = {};
+    try { signIn = await call('GET', '/api/login'); $('sso').hidden = !signIn.oidc; } catch (err) { $('loginProblem').textContent = err.message; }
     // A sign-in through the single sign-on that did not go through ends here, with a word for what was the
     // matter. It is said once, and taken out of the address so that loading the page again does not repeat it.
     const failed = new URLSearchParams(location.search).get('signin');
@@ -115,6 +116,10 @@ async function begin() {
     // After signing out of a single sign-on: what that did and did not end.
     let out = ''; try { out = sessionStorage.getItem('signedOut'); sessionStorage.removeItem('signedOut'); } catch { /* nothing to say */ }
     $('signedOut').hidden = out !== 'sso';
+    // Where the single sign-on names the place to sign out of it, the words lead there.
+    const there = /^https?:\/\//.test(signIn.signOutAt || '') ? signIn.signOutAt : '';
+    $('signOutThere').hidden = !there; $('signOutThereSaid').hidden = !!there;
+    if (there) $('signOutThere').href = there;
     return;
   }
   // Signed in: what an ended session left written is gone, and the hub has just answered.

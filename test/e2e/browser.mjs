@@ -1057,6 +1057,34 @@ await check('desk: a sign-in that did not go through is said at the sign-in page
     signedOut = false;
   }
 });
+// Signing out of Asservat leaves the single sign-on's session. The notice that says so leads to where that one is
+// ended, if the issuer names such a place, and to nowhere that is no web address.
+await check('desk: the notice after signing out leads to where the single sign-on is signed out of', async () => {
+  await open(hub + '/#captures');
+  await until('the list', `return !document.getElementById('app').hidden`);
+  const token = await run(`return sessionStorage.getItem('token')`);
+  signedOut = true;
+  await send('Fetch.enable', {patterns: [{urlPattern: '*/api/login'}]});
+  try {
+    const said = {};
+    for (const [name, at] of [['named', 'https://sso.example.test/logout?client_id=asservat'], ['none', ''], ['script', 'javascript:window.scripted=1']]) {
+      hostile = [[/^\/api\/login$/, {oidc: true, signOutAt: at}]];
+      await run(`sessionStorage.removeItem('token'); sessionStorage.setItem('signedOut', 'sso'); document.cookie = 'asservat_token=; path=/; max-age=0'; location.reload()`).catch(() => {});
+      await sleep(600);
+      await until('the notice', `return !document.getElementById('login').hidden && !document.getElementById('signedOut').hidden`, 15);
+      said[name] = await run(`const a = document.getElementById('signOutThere'); return (a.offsetParent ? a.getAttribute('href') : 'no link') + ' | ' + document.getElementById('signedOut').innerText`);
+    }
+    if (!said.named.startsWith('https://sso.example.test/logout?client_id=asservat | ') || !said.none.startsWith('no link | ') || !said.script.startsWith('no link | ')
+      || Object.values(said).some(s => !s.endsWith('on a shared computer, sign out there as well.')))
+      throw new Error('what the notice says and leads to: ' + JSON.stringify(said));
+  } finally {
+    await send('Fetch.disable'); hostile = [];
+    await run(`sessionStorage.setItem('token', ${JSON.stringify(token)}); location.hash = '#captures'; location.reload()`).catch(() => {});
+    await sleep(800);
+    await until('the list again', `return !document.getElementById('app').hidden`, 20);
+    signedOut = false;
+  }
+});
 // On a slow line the page does not stand empty without a word: once its start takes longer than a moment it says
 // that it loads, and stops saying so when it has. A start that is quick says nothing, so nothing flickers.
 await check('desk: a slow start says that it loads', async () => {

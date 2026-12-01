@@ -253,6 +253,7 @@ func runHub(ctx context.Context, args []string) error {
 		c.Verify = issuer.Verify
 		if *oidcRedirect != "" {
 			c.Endpoint = issuer.Endpoint
+			c.SignOutAt = issuer.SignOutAt
 			c.OAuth = &oauth2.Config{ClientID: *oidcClient, RedirectURL: *oidcRedirect, Scopes: strings.Split(*oidcScopes, ",")}
 			if *oidcSecretFile != "" {
 				if c.OAuth.ClientSecret, err = secret(*oidcSecretFile); err != nil {
