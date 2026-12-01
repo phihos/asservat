@@ -234,7 +234,11 @@ function route() {
   }
   for (const v of document.querySelectorAll('[data-view]')) v.hidden = v.dataset.view !== view;
   for (const a of document.querySelectorAll('[data-nav]')) a.classList.toggle('on', a.dataset.nav === view);
+  // The button that led to the form goes away with it: the keyboard goes on at the form's heading, not at
+  // the top of the page.
+  const led = document.activeElement === $('newButton') && view === 'new';
   $('newButton').hidden = !me || view === 'new';
+  if (led) document.querySelector('[data-view=new] h2').focus({preventScroll: true});
   if (view === 'new') showStep(step);
   if (view === 'audit' && me?.admin) guard(() => loadAudit(true), 'auditProblem')();
 }
@@ -738,6 +742,20 @@ setInterval(countdown, 1000);
 // What was just created is highlighted for a few seconds, also when the list is drawn again meanwhile.
 let fresh = {id: '', until: 0};
 const freshClass = id => id === fresh.id && Date.now() < fresh.until ? ' fresh' : '';
+// made is the capture that was just requested, until the keyboard stands at it: the list may be drawn
+// with it only a moment after the form is left, as when the hub tells of the new capture at the same time.
+let made = '';
+function standAtMade() {
+  if (!made) return;
+  // Only while the keyboard stands nowhere, or at what is not shown any more, as the form's button: someone
+  // who has gone on meanwhile is not taken away from there.
+  const at = document.activeElement;
+  if (at && at !== document.body && at.getClientRects().length) { made = ''; return; }
+  const details = document.querySelector(`.capture[data-capture="${CSS.escape(made)}"] .chev`);
+  if (!details?.offsetParent) return;
+  details.focus({preventScroll: true});
+  made = '';
+}
 
 // Which captures are opened: those in progress by themselves, any other by a click.
 // What the user opened stays open over a visit to one of its files and the
@@ -941,6 +959,7 @@ async function loadCaptures() {
       $('capturesProblem').textContent = 'This capture is not there any more, or not yours to see.';
     }
   }
+  standAtMade();
   if (focused) {
     const card = document.querySelector(`.capture[data-capture="${focused.id}"]`), near = $('captures').children[Math.min(focused.place, $('captures').children.length - 1)];
     (card ? [...card.querySelectorAll(controls)].find(c => control(c) === focused.control) || card.querySelector('.chev') : near?.querySelector('.chev') || $('captureFind')).focus();
@@ -1022,12 +1041,21 @@ $('captureForm').onsubmit = guard(async () => {
   // Sent: the next one starts from a form that nobody has filled in.
   try { sessionStorage.removeItem('newCapture'); } catch { /* nothing was kept */ }
   fresh = {id: created.id, until: Date.now() + 4000};
-  captureFilter = 'all';
+  // Whatever narrows the list could hide it.
+  captureFilter = 'all'; $('captureFind').value = '';
   for (const b of $('states').children) b.classList.toggle('on', b.dataset.filter === 'all');
   await loadLists();
   location.hash = watching ? '#watches' : '#captures';
+  // The list is shown now, not when the browser gets to say that the address changed: what is not shown
+  // cannot be gone to.
+  route();
   showStep(1);
-  document.querySelector(watching ? `tr[data-watch="${created.id}"]` : `.capture[data-capture="${created.id}"]`)?.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  const row = document.querySelector(watching ? `tr[data-watch="${created.id}"]` : `.capture[data-capture="${created.id}"]`);
+  row?.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  // The form went away with what it said last. The keyboard goes on at what was made, and a screen reader
+  // says its name.
+  if (watching) row?.querySelector('button')?.focus({preventScroll: true});
+  else { made = created.id; standAtMade(); }
 }, 'formProblem');
 function problemAt(id, message) {
   showStep(Number($(id).closest('[data-step]').dataset.step));
@@ -1125,6 +1153,9 @@ function go(to) {
   while (!stepNeeded(to)) to += to > step ? 1 : -1;
   // There are four steps.
   showStep(Math.max(1, Math.min(4, to)));
+  // The keyboard goes on at the step that came, and a screen reader says its name: "Next" stays where it
+  // was, below what changed.
+  document.querySelector(`fieldset[data-step="${step}"] legend`).focus({preventScroll: true});
   window.scrollTo({top: 0, behavior: 'smooth'});
 }
 $('next').onclick = () => go(step + 1);

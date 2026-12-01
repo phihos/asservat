@@ -220,14 +220,14 @@
 
 <section id="app" hidden>
  <section data-view="new" hidden>
-  <h2>New capture</h2>
+  <h2 tabindex="-1">New capture</h2>
   <ol id="steps">
     <li data-go="1"><b>1</b> Where</li><li data-go="2"><b>2</b> What to record</li><li data-go="3"><b>3</b> <span>Details<span class="none">: none needed</span></span></li><li data-go="4"><b>4</b> When</li>
   </ol>
   <p id="summary" class="muted"></p>
   <form id="captureForm">
     <fieldset data-step="1">
-      <legend>1 · Where</legend>
+      <legend tabindex="-1">1 · Where</legend>
       <div class="fields">
         <label>Cluster<select id="cluster" required></select></label>
         <label>Namespace<select id="namespace" required></select></label>
@@ -238,7 +238,7 @@
     </fieldset>
 
     <fieldset data-step="2">
-      <legend>2 · What to record</legend>
+      <legend tabindex="-1">2 · What to record</legend>
       <p class="muted lead">Pick one or more. They all start together on the same pods and share one time frame and, where needed, one approval.</p>
       <div class="kinds" id="kinds">
         <label><input type="checkbox" name="kind" value="pod-state" checked>Pod state<small>The pod's status and its Kubernetes events.</small></label>
@@ -254,7 +254,7 @@
     </fieldset>
 
     <fieldset id="optionsSet" data-step="3">
-      <legend>3 · Details</legend>
+      <legend tabindex="-1">3 · Details</legend>
       <div class="options">
         <section data-kinds="logs">
           <h3>Logs</h3>
@@ -320,7 +320,7 @@
     </fieldset>
 
     <fieldset data-step="4">
-      <legend>4 · When</legend>
+      <legend tabindex="-1">4 · When</legend>
       <div class="choice">
         <label><input type="radio" name="when" value="now" checked>Now<small>Starts right away on every pod of the workload.</small></label>
       </div>
