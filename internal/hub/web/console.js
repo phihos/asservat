@@ -747,8 +747,10 @@ const freshClass = id => id === fresh.id && Date.now() < fresh.until ? ' fresh' 
 let made = '';
 function standAtMade() {
   if (!made) return;
-  // Only while the keyboard stands nowhere: someone who has gone on meanwhile is not taken away from there.
-  if (document.activeElement !== document.body) { made = ''; return; }
+  // Only while the keyboard stands nowhere, or at what is not shown any more, as the form's button: someone
+  // who has gone on meanwhile is not taken away from there.
+  const at = document.activeElement;
+  if (at && at !== document.body && at.getClientRects().length) { made = ''; return; }
   const details = document.querySelector(`.capture[data-capture="${CSS.escape(made)}"] .chev`);
   if (!details?.offsetParent) return;
   details.focus({preventScroll: true});
