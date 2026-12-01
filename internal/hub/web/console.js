@@ -742,6 +742,15 @@ setInterval(countdown, 1000);
 // What was just created is highlighted for a few seconds, also when the list is drawn again meanwhile.
 let fresh = {id: '', until: 0};
 const freshClass = id => id === fresh.id && Date.now() < fresh.until ? ' fresh' : '';
+// made is the capture that was just requested, until the keyboard stands at it: the list may be drawn
+// with it only a moment after the form is left, as when the hub tells of the new capture at the same time.
+let made = '';
+function standAtMade() {
+  const details = made && document.querySelector(`.capture[data-capture="${CSS.escape(made)}"] .chev`);
+  if (!details?.offsetParent) return;
+  details.focus({preventScroll: true});
+  made = '';
+}
 
 // Which captures are opened: those in progress by themselves, any other by a click.
 // What the user opened stays open over a visit to one of its files and the
@@ -945,6 +954,7 @@ async function loadCaptures() {
       $('capturesProblem').textContent = 'This capture is not there any more, or not yours to see.';
     }
   }
+  standAtMade();
   if (focused) {
     const card = document.querySelector(`.capture[data-capture="${focused.id}"]`), near = $('captures').children[Math.min(focused.place, $('captures').children.length - 1)];
     (card ? [...card.querySelectorAll(controls)].find(c => control(c) === focused.control) || card.querySelector('.chev') : near?.querySelector('.chev') || $('captureFind')).focus();
@@ -1030,8 +1040,16 @@ $('captureForm').onsubmit = guard(async () => {
   for (const b of $('states').children) b.classList.toggle('on', b.dataset.filter === 'all');
   await loadLists();
   location.hash = watching ? '#watches' : '#captures';
+  // The list is shown now, not when the browser gets to say that the address changed: what is not shown
+  // cannot be gone to.
+  route();
   showStep(1);
-  document.querySelector(watching ? `tr[data-watch="${created.id}"]` : `.capture[data-capture="${created.id}"]`)?.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  const row = document.querySelector(watching ? `tr[data-watch="${created.id}"]` : `.capture[data-capture="${created.id}"]`);
+  row?.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  // The form went away with what it said last. The keyboard goes on at what was made, and a screen reader
+  // says its name.
+  if (watching) row?.querySelector('button')?.focus({preventScroll: true});
+  else { made = created.id; standAtMade(); }
 }, 'formProblem');
 function problemAt(id, message) {
   showStep(Number($(id).closest('[data-step]').dataset.step));

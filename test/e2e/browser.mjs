@@ -479,6 +479,22 @@ await check('desk: the keyboard goes on where Enter led to', async () => {
   const first = await stands();
   if (opened !== 'H2 New capture' || second !== 'LEGEND 2 · What to record' || then !== 'kind' || first !== 'LEGEND 1 · Where')
     throw new Error(`after opening the form the keyboard stands at "${opened}", after Next at "${second}" and one Tab on at "${then}", after Back at "${first}"`);
+  // Sent, the form goes away: the keyboard stands at the capture that was made. The pod's state is recorded,
+  // which holds nothing sensitive and is done at once; the capture is deleted again.
+  await run(`for (const box of document.querySelectorAll('input[name=kind]')) box.checked = box.value === 'pod-state'; document.querySelector('input[name=kind]').dispatchEvent(new Event('change', {bubbles: true}));
+    document.querySelector('#steps li[data-go="4"]').click()`);
+  await sleep(300);
+  const were = await run(`return [...document.querySelectorAll('.capture')].map(c => c.dataset.capture)`);
+  await run(`document.querySelector('input[name=when][value=now]').click(); document.getElementById('submit').focus()`);
+  await press('Enter', 13, '\r');
+  // The list may be drawn with the new capture a moment after it is shown.
+  await until('the new capture in the list', `const were = ${JSON.stringify(were)}; return !document.querySelector('[data-view=captures]').hidden && [...document.querySelectorAll('.capture')].some(c => !were.includes(c.dataset.capture))`, 30);
+  await sleep(500);
+  const sent = JSON.parse(await run(`const were = ${JSON.stringify(were)}, e = document.activeElement, card = [...document.querySelectorAll('.capture')].find(c => !were.includes(c.dataset.capture));
+    return JSON.stringify({at: e.className + ' ' + (e.getAttribute('aria-label') || e.tagName), id: card.dataset.capture, own: e.closest('.capture') === card, open: card.classList.contains('open')})`));
+  await until('the capture to end', `return /Completed|Failed/i.test(document.querySelector('.capture[data-capture="${sent.id}"]').innerText)`, 60).catch(() => {});
+  await run(`await call('DELETE', '/api/captures/${sent.id}')`);
+  if (!/^chev Details and files of capture \d+$/.test(sent.at) || !sent.own || !sent.open) throw new Error('after the request was sent the keyboard stands at: ' + JSON.stringify(sent));
 });
 await check('desk: a step with nothing to set says so', async () => {
   await send('Emulation.setDeviceMetricsOverride', {width: 1400, height: 900, deviceScaleFactor: 1, mobile: false});

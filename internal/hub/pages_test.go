@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -54,5 +56,32 @@ func TestPagesRunOnlyTheHubsOwnScripts(t *testing.T) {
 			t.Errorf("%s: %v %v", script, res.StatusCode, err)
 		}
 		res.Body.Close()
+	}
+}
+
+// A script of the console may name a function once. A second one of the
+// same name replaces the first without a word, in the whole script: a new
+// "reach" for where the keyboard goes once took the place of the one that
+// asks the hub again after the line was lost.
+func TestNoFunctionOfTheConsoleIsDeclaredTwice(t *testing.T) {
+	scripts, _ := filepath.Glob("web/*.js")
+	more, _ := filepath.Glob("web/view/*.js")
+	scripts = append(scripts, more...)
+	if len(scripts) < 2 {
+		t.Fatalf("scripts found: %v", scripts)
+	}
+	declared := regexp.MustCompile(`(?m)^(?:async )?function\*? ([A-Za-z0-9_$]+)\(`)
+	for _, script := range scripts {
+		source, err := os.ReadFile(script)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := map[string]bool{}
+		for _, m := range declared.FindAllStringSubmatch(string(source), -1) {
+			if seen[m[1]] {
+				t.Errorf("%s declares the function %s twice", script, m[1])
+			}
+			seen[m[1]] = true
+		}
 	}
 }
