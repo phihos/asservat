@@ -158,6 +158,35 @@ Administrators only.
 To send the audit log to a SIEM, see
 [the operations guide](operations.md#sending-the-audit-log-to-a-siem).
 
+## MCP tools
+
+An AI agent connects to `POST /mcp` (Model Context Protocol over HTTP) with
+the same bearer token as a person and may do what that person may. The
+tools describe themselves to the agent; this table is for whoever decides
+what to let an agent do.
+
+| Tool | What it does |
+| --- | --- |
+| `list_clusters` | The clusters and the nodes whose agent is connected. |
+| `list_namespaces` | The namespaces of a cluster in which the user may capture. |
+| `list_workloads` | The workloads of a namespace. |
+| `list_processes` | The programs that run in a workload's pods. |
+| `sample_traffic` | The connections of a workload's pods during a few seconds, each with a packet filter for it. |
+| `find_profile_endpoints` | The profile endpoints that a workload's pods serve. |
+| `request_capture` | Requests a capture. One with sensitive recordings waits for a person's approval. |
+| `get_capture` | One capture: its state, pods and files. |
+| `list_captures` | The user's most recent captures and those shared with them. |
+| `stop_capture` | Ends a running capture early and keeps what it recorded. |
+| `read_artifact` | Reads a file: text as it is, 64 KiB at a time; a system call trace, profile, heap dump, packet capture or core dump as a summary or the part that is asked for. |
+| `watch` | Creates a watch. |
+| `list_watches` | The user's watches, with those that await approval or were refused. |
+| `record_now` | Makes a watch record at once. |
+| `delete_watch` | Ends a watch. |
+
+Approving, denying, cancelling, deleting, sharing and keeping are not
+offered as tools: they decide about sensitive data or lose evidence, and
+stay with people.
+
 ## Other endpoints
 
 | Request | For |
