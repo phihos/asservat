@@ -38,7 +38,11 @@ func (h *Hub) cookie(name, value string, maxAge int) *http.Cookie {
 
 // loginInfo tells the console which ways to sign in exist.
 func (h *Hub) loginInfo(w http.ResponseWriter, r *http.Request) {
-	reply(w, map[string]bool{"oidc": h.OAuth != nil})
+	info := map[string]any{"oidc": h.OAuth != nil}
+	if h.OAuth != nil && h.SignOutAt != nil {
+		info["signOutAt"] = h.SignOutAt()
+	}
+	reply(w, info)
 }
 
 // oauth is the configuration of the browser sign-in with the issuer's

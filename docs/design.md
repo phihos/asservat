@@ -1062,7 +1062,11 @@ files asks first.
   takes keeping the ID token for the hint and a further address to
   register at the issuer, and Argo CD and Grafana end theirs only where a
   logout address is configured. The sign-in page says so after signing
-  out. A watch records
+  out, and where the issuer names the place to end its session
+  (`end_session_endpoint`) the words lead there: a plain link with the
+  client's ID, without hint or return address, so nothing is kept or
+  registered for it and the issuer asks its user before it ends the
+  session. A watch records
   for its requester for as long as it waits. For a user of the hub's own
   list it does so with the groups the list gives them at that moment, and
   not at all once they are off the list. For a user of an identity

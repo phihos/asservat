@@ -72,6 +72,9 @@ type Config struct {
 	// (OAuth), asked for when someone signs in: the issuer may have been
 	// away when the hub started. Without it OAuth holds them.
 	Endpoint func(ctx context.Context) (oauth2.Endpoint, error)
+	// SignOutAt returns where a browser ends its session at the issuer, or
+	// nothing if that is not known. Nil: nowhere.
+	SignOutAt func() string
 	// OAuth lets browsers sign in at the OIDC provider whose tokens Verify
 	// accepts. Nil offers no such sign-in.
 	OAuth *oauth2.Config

@@ -211,7 +211,7 @@
   <p id="sso" hidden><button class="primary" id="ssoButton">Sign in with single sign-on</button></p>
   <form id="loginForm" class="row"><label>Access token<input id="token" type="password" autocomplete="off" required></label><button>Sign in with a token</button></form>
   <p class="problem" role="alert" id="loginProblem"></p>
-  <p class="muted" id="signedOut" role="status" hidden>You are signed out of Asservat. Your single sign-on session goes on: on a shared computer, sign out there as well.</p>
+  <p class="muted" id="signedOut" role="status" hidden>You are signed out of Asservat. Your single sign-on session goes on: on a shared computer, <a id="signOutThere" hidden>sign out there as well</a><span id="signOutThereSaid">sign out there as well</span>.</p>
 </section>
 
 <!-- What the console asks before it acts: a question, what it needs to know, and the way out. -->
