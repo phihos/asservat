@@ -746,7 +746,10 @@ const freshClass = id => id === fresh.id && Date.now() < fresh.until ? ' fresh' 
 // with it only a moment after the form is left, as when the hub tells of the new capture at the same time.
 let made = '';
 function standAtMade() {
-  const details = made && document.querySelector(`.capture[data-capture="${CSS.escape(made)}"] .chev`);
+  if (!made) return;
+  // Only while the keyboard stands nowhere: someone who has gone on meanwhile is not taken away from there.
+  if (document.activeElement !== document.body) { made = ''; return; }
+  const details = document.querySelector(`.capture[data-capture="${CSS.escape(made)}"] .chev`);
   if (!details?.offsetParent) return;
   details.focus({preventScroll: true});
   made = '';
@@ -1036,7 +1039,8 @@ $('captureForm').onsubmit = guard(async () => {
   // Sent: the next one starts from a form that nobody has filled in.
   try { sessionStorage.removeItem('newCapture'); } catch { /* nothing was kept */ }
   fresh = {id: created.id, until: Date.now() + 4000};
-  captureFilter = 'all';
+  // Whatever narrows the list could hide it.
+  captureFilter = 'all'; $('captureFind').value = '';
   for (const b of $('states').children) b.classList.toggle('on', b.dataset.filter === 'all');
   await loadLists();
   location.hash = watching ? '#watches' : '#captures';
