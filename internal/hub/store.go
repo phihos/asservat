@@ -410,13 +410,16 @@ func (s *Store) Running(ctx context.Context) ([]string, error) {
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// StillRunning counts those of the captures that still run.
-func (s *Store) StillRunning(ctx context.Context, ids []string) (int, error) {
-	if len(ids) == 0 {
+// DrainingCaptures counts captures with unfinished work on a connected node.
+// The cluster and node arrays describe pairs: node names can repeat across clusters.
+func (s *Store) DrainingCaptures(ctx context.Context, ids, clusters, nodes []string) (int, error) {
+	if len(nodes) == 0 {
 		return 0, nil
 	}
 	var n int
-	err := s.db.QueryRow(ctx, `SELECT count(*) FROM captures WHERE id = ANY($1::text[]::uuid[]) AND state = 'Running'`, ids).Scan(&n)
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM captures c WHERE c.id = ANY($1::text[]::uuid[]) AND c.state = 'Running'
+ AND EXISTS (SELECT 1 FROM tasks t WHERE t.capture_id = c.id AND t.state IN ('Queued','Running')
+ AND (c.cluster, t.node) IN (SELECT * FROM unnest($2::text[], $3::text[])))`, ids, clusters, nodes).Scan(&n)
 	return n, err
 }
 

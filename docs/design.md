@@ -1333,7 +1333,8 @@ files asks first.
   a profile from an endpoint) cannot be read again: a hub that is told to
   stop therefore ends the running captures as a user's stop does and waits
   for connected agents to finish sending their files, including when a user
-  already asked the capture to stop. It waits up to 20 seconds of the 30 that
+  already asked the capture to stop. Once only tasks on disconnected nodes
+  remain, shutdown can finish as soon as the active uploads are done. It waits up to 20 seconds of the 30 that
   Kubernetes gives it, so that they keep what they recorded. Only a hub
   that is killed cuts such an upload off; it is then lost, and its
   recording is reported as failed.

@@ -101,6 +101,19 @@ func nodeNames(streams map[string]agentStream) []string {
 	return out
 }
 
+// connectedNodes snapshots the paired cluster and node names used during shutdown.
+func (a *agents) connectedNodes() (clusters, nodes []string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for cluster, streams := range a.streams {
+		for node := range streams {
+			clusters = append(clusters, cluster)
+			nodes = append(nodes, node)
+		}
+	}
+	return clusters, nodes
+}
+
 // send pushes a command to one node's agent and reports whether it is
 // connected. A stream that does not drain is closed: its agent reconnects
 // and learns the node's open tasks from the sync.
