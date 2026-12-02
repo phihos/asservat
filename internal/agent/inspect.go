@@ -205,36 +205,35 @@ func (a *Agent) profiles(ctx context.Context, q api.Query) (found []api.ProfileT
 // once, and returns the endpoints of the families that answered, in the
 // order of the ports and the catalog.
 func probeProfiles(ports []int, get func(port int, path string) string) []api.ProfileTarget {
-	answers := make([][]string, len(ports))
+	matches := make([][]api.ProfileTarget, len(ports)*len(api.ProfileFamilies))
 	// Each probe is a process on the node: at most 32 at a time, so that a
 	// pod with hundreds of ports cannot exhaust the agent's process limit.
 	running := make(chan struct{}, 32)
 	var wg sync.WaitGroup
 	for i, port := range ports {
-		answers[i] = make([]string, len(api.ProfileFamilies))
 		for j, family := range api.ProfileFamilies {
+			running <- struct{}{}
 			wg.Go(func() {
-				running <- struct{}{}
 				defer func() { <-running }()
-				answers[i][j] = get(port, family.Probe)
+				body := get(port, family.Probe)
+				matches[i*len(api.ProfileFamilies)+j] = profileMatches(port, family, body)
 			})
 		}
 	}
 	wg.Wait()
+	return slices.Concat(matches...)
+}
+
+func profileMatches(port int, family api.ProfileFamily, body string) []api.ProfileTarget {
+	if !strings.Contains(body, family.Marker) {
+		return nil
+	}
 	var found []api.ProfileTarget
-	for i, port := range ports {
-		for j, family := range api.ProfileFamilies {
-			body := answers[i][j]
-			if !strings.Contains(body, family.Marker) {
-				continue
-			}
-			for _, e := range family.Endpoints {
-				// A listed endpoint appears as the end of a link in the page.
-				path, _, _ := strings.Cut(e.Path, "?")
-				if !family.Listed || strings.Contains(body, path+`"`) {
-					found = append(found, api.ProfileTarget{Port: port, ProfileEndpoint: e})
-				}
-			}
+	for _, e := range family.Endpoints {
+		// A listed endpoint appears as the end of a link in the page.
+		path, _, _ := strings.Cut(e.Path, "?")
+		if !family.Listed || strings.Contains(body, path+`"`) {
+			found = append(found, api.ProfileTarget{Port: port, ProfileEndpoint: e})
 		}
 	}
 	return found

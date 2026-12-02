@@ -439,7 +439,8 @@ same permission as a capture and store nothing.
 
 - **Profile endpoints.** An agent asks every TCP port that a pod listens on
   for the index or information page of each family of endpoints it knows,
-  with a two-second limit. That starts no profiling. It also reads from the
+  with a two-second limit. The agent keeps the endpoints it recognizes
+  and releases each probe page as soon as it has read it. That starts no profiling. It also reads from the
   node's `/proc` whether a container runs a HotSpot JVM, which can be asked
   for its own diagnostics, and says why a JVM cannot be asked; nothing is
   written or signalled for that. It is written to the audit log.
