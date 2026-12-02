@@ -724,7 +724,7 @@ await check('desk: a saved process and profile endpoint survive discovery on rel
 await check('desk: the keyboard goes on where Enter led to', async () => {
   await send('Emulation.setDeviceMetricsOverride', {width: 1400, height: 900, deviceScaleFactor: 1, mobile: false});
   await open(hub + '/#captures');
-  await until('the list', `return !document.getElementById('app').hidden && !document.getElementById('newButton').hidden`);
+  await until('the list', `return document.getElementById('loading').hidden && !document.getElementById('app').hidden && !document.getElementById('newButton').hidden`);
   const press = async (key, code, text) => {
     await send('Input.dispatchKeyEvent', {type: text ? 'keyDown' : 'rawKeyDown', key, code: key, windowsVirtualKeyCode: code, ...(text ? {text} : {})});
     await send('Input.dispatchKeyEvent', {type: 'keyUp', key, code: key, windowsVirtualKeyCode: code});
