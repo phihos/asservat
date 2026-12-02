@@ -122,9 +122,12 @@ export default async function (root, {capture, artifact}) {
   }
   const sum = (rows, all, said = '') => {
     const line = (s, name) => `<td class="name">${name}</td><td>${all.seconds ? (s.seconds * 100 / all.seconds).toFixed(2) : '0.00'}</td><td>${s.seconds.toFixed(6)}</td><td>${s.calls ? Math.round(s.seconds * 1e6 / s.calls) : 0}</td><td>${s.calls}</td><td>${s.errors || ''}</td>`;
-    const row = s => per.has(s.name)
-      ? `<tr data-name="${esc(s.name)}" title="Show these calls">${line(s, esc(s.name))}</tr>`
-      : `<tr>${line(s, esc(s.name) + ' (outside preview)')}</tr>`;
+    const row = s => {
+      const name = esc(s.name);
+      if (!per.has(s.name)) return `<tr>${line(s, name + ' (outside preview)')}</tr>`;
+      const button = `<button type="button" aria-label="Show ${name} calls">${name}</button>`;
+      return `<tr data-name="${name}" title="Show these calls">${line(s, button)}</tr>`;
+    };
     $('summary').innerHTML = (said && `<p class="said">${esc(said)}</p>`) + `<table><thead><tr><th>syscall</th><th>% time</th><th>seconds</th><th>usecs/call</th><th>calls</th><th>errors</th></tr></thead>
       <tbody>${rows.map(row).join('')}</tbody>
       <tfoot><tr>${line(all, 'total')}</tr></tfoot></table>`;
@@ -149,7 +152,7 @@ export default async function (root, {capture, artifact}) {
   $('summary').onclick = e => { const r = e.target.closest('tr[data-name]'); if (!r) return;
     // The calls of that name, all of them: the other narrowing is dropped.
     $('text').value = ''; $('pid').value = ''; $('failed').checked = false; $('slower').value = '';
-    $('syscall').value = r.dataset.name; tab('calls'); narrow();
+    $('syscall').value = r.dataset.name; tab('calls'); narrow(); $('syscall').focus();
   };
   if (truncated) { $('note').hidden = false; $('note').textContent = truncatedNote; }
   if (!calls.length && !truncated) { $('note').hidden = false; $('note').textContent = 'This trace holds no calls.'; }

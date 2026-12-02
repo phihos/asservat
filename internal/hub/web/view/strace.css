@@ -22,6 +22,7 @@
 #summary .said { margin: 0 0 10px; color: var(--quiet); font-size: 13px; }
 #summary td.name, #summary th:first-child { text-align: left; }
 #summary td.name { color: var(--custody-ink); font-weight: 500; }
+#summary td.name button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 #summary tr[data-name] { cursor: pointer; }
 #summary tr[data-name]:hover { background: var(--soft); }
 /* On a phone the table is wider than the screen and scrolls by itself, not the page with it. */
