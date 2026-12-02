@@ -434,6 +434,16 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       if (plain.join('|') !== 'ERROR red|OK|shown|kept [31m as written|ab') throw new Error('lines written for a terminal read: ' + JSON.stringify(plain));
       const offered = JSON.parse(await run(`const s = document.getElementById('stamps'); return JSON.stringify({shown: !!s.offsetParent, stamped: !!document.querySelector('#root .l .ts')})`));
       if (offered.shown !== offered.stamped) throw new Error(`timestamps ${offered.stamped ? 'are there and no switch is offered' : 'are not there and a switch is offered'}`);
+      if (size === 'desk') {
+        const late = await run(`const view = (await import('/view/log.js')).default;
+          const root = document.getElementById('root'), fetchFile = window.fetch;
+          try {
+            window.fetch = async () => new Response('context\\n'.repeat(20) + '2026-01-03T01:02:03Z fatal error');
+            await view(root);
+            return !document.getElementById('stamps').closest('label').hidden;
+          } finally { window.fetch = fetchFile; }`);
+        if (!late) throw new Error('a log with a timestamp after its preamble hides the timestamp switch');
+      }
     }
     // A viewer whose session has ended says that, and not that the file could not be opened: the file is fine.
     if (size === 'desk' && file.viewer === 'pcap') {
