@@ -374,6 +374,17 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     if (rowKey && !await run(`return document.getElementById('${rowKey === 'l' ? 'line' : 'call'}').hidden`)) {
       throw new Error('a fractional row number selected an entry in ' + file.viewer);
     }
+    if (file.viewer === 'kube') {
+      const reused = await run(`const root = document.getElementById('tree');
+        if (root.firstChild) return false;
+        const tab = name => document.querySelector('[data-tab="' + name + '"]').click();
+        tab('json');
+        const tree = root.querySelector('details');
+        tab('overview'); tab('json');
+        const same = tree && root.firstChild === tree;
+        tab('overview'); return same;`);
+      if (!reused) throw new Error('the JSON tree must be built on first use and retained across tab switches');
+    }
     // The pod's events are read on a phone without moving the page sideways: what happened stands below its reason.
     if (size === 'phone' && file.name.endsWith('/events.json')) {
       const wider = await run(`const page = document.querySelector('#overview .page'); return page.scrollWidth - page.clientWidth`);
