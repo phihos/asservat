@@ -1303,7 +1303,7 @@ files asks first.
   passes (the hub's pod, a pod on the host's network) would otherwise
   record its own upload.
 - **Limits.** `read_artifact` over MCP returns 64 KiB of a text file per
-  call. A negative byte offset starts at zero. An offset past the end returns
+  call. A negative byte offset starts at zero. An offset at or past the end uses the stored size and returns
   an empty page at the file size. Summaries return up to 60 functions of a
   profile, classes of a heap dump or packets and conversations of a packet
   capture, so that a result fits a model's context. A watch's packet buffer is 16 MiB per pod

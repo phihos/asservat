@@ -757,12 +757,20 @@ func TestATraceIsReadAsItsSummary(t *testing.T) {
 }
 
 func TestMCPTextPageOffsets(t *testing.T) {
-	f, capture, _ := viewed(t, map[string][]byte{"api-1/api.log": []byte("a line\n")})
+	var blobs countingBlobs
+	f, capture, _ := viewed(t, map[string][]byte{"api-1/api.log": []byte("a line\n")}, func(c *hub.Config) {
+		blobs.Blobs = c.Blobs
+		c.Blobs = &blobs
+	})
 	for _, tc := range []struct {
 		offset, want int64
 		text         string
-	}{{20, 7, ""}, {2, 2, "line\n"}, {-1, 0, "a line\n"}} {
+	}{{7, 7, ""}, {20, 7, ""}, {2, 2, "line\n"}, {-1, 0, "a line\n"}} {
+		before := blobs.gets.Load()
 		text, failed := f.readArtifact(capture, map[string]any{"name": "api-1/api.log", "offset": tc.offset})
+		if tc.text == "" && blobs.gets.Load() != before {
+			t.Errorf("empty page at %d opened the stored file", tc.offset)
+		}
 		var page struct {
 			Offset int64
 			Text   string
