@@ -69,6 +69,10 @@ function draw(root, heap) {
     const c = rows[i];
     return `<div class="histogram" style="top:${i * rowHeight}px"><span class="name" title="${esc(c.name)}">${esc(c.name)}</span><span class="n">${number(c.instances)}</span><span class="n">${size(c.bytes)}</span><span class="track labelled"><i style="width:calc((100% - 58px) * ${(share(c.bytes) / 100).toFixed(4)})"></i><em>${share(c.bytes).toFixed(1)} %</em></span></div>`;
   });
+  const remember = tab => {
+    if (tab === 'classes') spot.write({tab, find: $('find').value.trim(), sort: sort === 'bytes' ? '' : sort});
+    else spot.write({tab: tab === 'overview' ? '' : tab});
+  };
   const narrow = () => {
     const typed = $('find').value.trim(), re = /^\/(.*)\/$/.exec(typed);
     let matches = () => true;
@@ -79,7 +83,7 @@ function draw(root, heap) {
     const bytes = rows.reduce((sum, c) => sum + c.bytes, 0);
     $('shown').textContent = `${number(rows.length)} of ${number(heap.classes.length)} ${classes} · ${size(bytes)} · ${share(bytes).toFixed(1)} % of the heap`;
     list.count(rows.length);
-    spot.write({tab: 'classes', find: typed, sort: sort === 'bytes' ? '' : sort});
+    remember('classes');
   };
   $('find').oninput = narrow;
   for (const b of root.querySelectorAll('[data-sort]')) b.onclick = () => {
@@ -103,7 +107,7 @@ function draw(root, heap) {
   root.querySelector('.tabs').onclick = e => {
     if (!e.target.dataset.tab) return;
     open(e.target.dataset.tab);
-    spot.write({tab: e.target.dataset.tab === 'overview' ? '' : e.target.dataset.tab});
+    remember(e.target.dataset.tab);
   };
   // The address names the tab, and for the classes what narrows and sorts them.
   const at = spot.read();

@@ -944,7 +944,8 @@ If serialization would round a number or discard a repeated key, the viewer
 shows the original message.
 
 A viewer's address names the spot it shows (the packet and display filter,
-the log line, the trace entry, the stack, the base of a comparison), so a
+the log line, the trace entry, the stack, the heap histogram’s filter and sort,
+the base of a comparison), so a
 copied link leads there. A log or system call trace ignores an invalid row
 number and uses the moment in the link if one is given. Logs, packets and system calls of a capture share
 a clock: for a selected line, packet, call or event, the page offers the
