@@ -92,7 +92,7 @@ function otherFiles(c) {
 // first. They are offered once the viewer tells the moment of a selection.
 function sameMoment(c) {
   const pod = file.split('/')[0];
-  const timed = c.artifacts.filter(a => ['log', 'strace', 'pcap'].includes(a.viewer) && a.name !== file)
+  const timed = c.artifacts.filter(a => a.name !== file && (a.recording === 'logs' || a.viewer === 'strace' || a.viewer === 'pcap'))
     .sort((a, b) => (b.name.startsWith(pod + '/') - a.name.startsWith(pod + '/')) || a.name.localeCompare(b.name));
   let at = null;
   $('moment').innerHTML = '<option value="">Jump to the same moment in …</option>' + timed.map(a => {

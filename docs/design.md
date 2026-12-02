@@ -944,7 +944,8 @@ capture's other such files at that moment, and each opens at the first
 entry from then on. A system call trace takes its date from the start of the pod's recording.
 Older captures without that field use the request date.
 The file's name in the viewer's bar is the choice among the capture's files
-that have a viewer.
+that have a viewer. A JVM class histogram is available there only. Its rows
+carry no timestamps.
 
 A packet capture or a profile is not sent to the browser. It is opened as a
 **view**.
