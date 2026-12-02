@@ -391,9 +391,9 @@ func (s *Store) Stop(ctx context.Context, id string) (bool, error) {
 	return tag.RowsAffected() == 1, err
 }
 
-// Running returns the captures that run and were not stopped.
+// Running returns captures whose agents have yet to finish, including those asked to stop.
 func (s *Store) Running(ctx context.Context) ([]string, error) {
-	rows, err := s.db.Query(ctx, `SELECT id::text FROM captures WHERE state = 'Running' AND stopped_at IS NULL`)
+	rows, err := s.db.Query(ctx, `SELECT id::text FROM captures WHERE state = 'Running'`)
 	if err != nil {
 		return nil, err
 	}

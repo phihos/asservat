@@ -417,7 +417,7 @@ func TestAHubThatIsToldToStopKeepsWhatItsCapturesRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	t.Cleanup(store.Close)
 	cluster := fmt.Sprintf("drn%x", time.Now().UnixNano())
 	joined := hub.Cluster{Name: cluster, Token: "join-token-of-the-cluster-whose-hub-stops-0123456789"}
 	h, err := hub.New(hub.Config{Store: store, Blobs: hub.DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, AdminGroups: []string{"admins"}, Clusters: []hub.Cluster{joined},
@@ -538,7 +538,22 @@ func TestAHubThatIsToldToStopKeepsWhatItsCapturesRecorded(t *testing.T) {
 		res.Body.Close()
 	}
 	tell(api.TaskStatus{Pod: "api-1", State: api.StateRunning, Recordings: []api.RecordingStatus{{Kind: api.KindPcap, State: api.StateRunning}, {Kind: api.KindPodState, State: api.StateCompleted}}})
+	// The user has already stopped this capture. Its agent still owes the
+	// terminal report, even though no upload is currently open.
+	if code, b := f.call("root-token", "POST", "/api/captures/"+lost.ID+"/stop", nil); code != 200 {
+		t.Fatal("stop before shutdown", code, string(b))
+	}
+	next("stop")
+	go func() { stopped <- h.Drain(ctx) }()
+	select {
+	case err := <-stopped:
+		t.Fatal("shutdown left a stopped capture before its agent finished:", err)
+	case <-time.After(500 * time.Millisecond):
+	}
 	tell(api.TaskStatus{Pod: "api-1", State: api.StateFailed, Message: "the node agent restarted during the capture, or its result did not reach the hub"})
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
 	recs := f.capture("root-token", lost.ID).Tasks[0].Recordings
 	// The recording says why it ended, which is what its task was told.
 	if len(recs) != 2 || recs[0].State != api.StateFailed || !strings.Contains(recs[0].Message, "the node agent restarted") || recs[1].State != api.StateCompleted {
