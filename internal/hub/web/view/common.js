@@ -71,13 +71,24 @@ const textLimit = 64 << 20;
 export async function loadText(from = address) {
   const res = await fetch(from, {headers});
   if (!res.ok) throw Object.assign(new Error('Could not read the file.'), {status: res.status});
-  const reader = res.body.getReader(), parts = [];
+  return textPreview(res.body, textLimit);
+}
+
+export async function textPreview(body, limit) {
+  const reader = body.getReader(), parts = [];
   let size = 0, truncated = false;
   for (;;) {
     const {done, value} = await reader.read();
     if (done) break;
-    parts.push(value); size += value.length;
-    if (size >= textLimit) { truncated = true; reader.cancel(); break; }
+    const remaining = limit - size;
+    if (value.length > remaining) {
+      parts.push(value.slice(0, remaining));
+      truncated = true;
+      await reader.cancel();
+      break;
+    }
+    parts.push(value);
+    size += value.length;
   }
   return {text: await new Blob(parts).text(), truncated};
 }
