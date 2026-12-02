@@ -1439,6 +1439,31 @@ await check('desk: administrators see the approval controls they can use', async
     throw new Error('approval buttons with self-approval disabled, enabled and already given: ' + JSON.stringify(result));
   }
 });
+await check('desk: an unavailable approvals list reports the failure and recovers', async () => {
+  await open(hub + '/?synthetic-approval-failure#captures');
+  await until('the console', `return formRestored && $('loading').hidden`);
+  const result = await run(`const user = me, real = window.fetch;
+    try {
+      me = {...me, admin:false};
+      const response = () => Response.json({captures:[{id:'one', requester:'fixture', recordings:[]}], watches:[]});
+      window.fetch = async () => response();
+      await loadApprovals();
+      const offered = !$('approvals').hidden && !!$('approvals').querySelector('[data-act=approve]');
+      window.fetch = async () => Response.json({error:'fixture unavailable'}, {status:503});
+      await loadApprovals();
+      const failed = {hidden:$('approvals').hidden, message:$('approvalsProblem')?.textContent || ''};
+      let finish;
+      window.fetch = () => new Promise(resolve => { finish = resolve; });
+      const stale = loadApprovals();
+      window.fetch = async () => response();
+      await loadApprovals();
+      finish(Response.json({error:'old failure'}, {status:503}));
+      await stale;
+      return {offered, failed, recovered:!$('approvals').hidden && !$('approvalsProblem')?.textContent};
+    } finally { me = user; window.fetch = real; }`);
+  if (!result.offered || !result.failed.hidden || !/approvals/i.test(result.failed.message) ||
+      !result.failed.message.includes('fixture unavailable') || !result.recovered) throw new Error(JSON.stringify(result));
+});
 await check('desk: a delayed approval list cannot bring back a withdrawn request', async () => {
   await open(hub + '/?synthetic-approval-list#captures');
   await until('the form has loaded', `return formRestored && document.getElementById('loading').hidden`);
