@@ -669,17 +669,17 @@ async function takeAudit() {
   const known = new Set(auditEntries.map(e => e.id));
   const news = page.filter(e => !known.has(e.id));
   // A whole page of new entries reaches none that is shown: more may lie between.
-  const beyond = auditEntries.length > 0 && page.length === auditPage && news.length === page.length;
+  const beyond = page.length === auditPage && news.length === page.length;
   // Paused, what waits is counted from the entries themselves, not from the hints, of which one can be missed.
   if (!auditLive) { auditHeld = beyond ? Infinity : news.length; return showAuditLive(); }
-  if (beyond) return loadAudit(true);
+  if (beyond) return showAuditPage(page, true);
   if (!news.length) return;
   auditEntries = news.concat(auditEntries);
   auditNew = new Set(news.map(e => e.id));
   drawAudit();
 }
 function showAuditLive() {
-  $('auditLive').textContent = auditLive ? 'Pause' : auditHeld ? `Resume · ${auditHeld === Infinity ? `more than ${auditPage}` : auditHeld} new ${auditHeld === 1 ? 'entry' : 'entries'}` : 'Resume';
+  $('auditLive').textContent = auditLive ? 'Pause' : auditHeld ? `Resume · ${auditHeld === Infinity ? `at least ${auditPage}` : auditHeld} new ${auditHeld === 1 ? 'entry' : 'entries'}` : 'Resume';
   $('auditLive').setAttribute('aria-pressed', String(!auditLive));
   $('auditLive').title = auditLive ? 'Hold the list still to read it. New entries wait until you resume.' : 'Show what happened meanwhile and follow again.';
   $('auditState').textContent = auditLive ? 'Live: new entries appear as they happen.' : 'Paused.';
@@ -691,6 +691,9 @@ async function loadAudit(fresh) {
   const of = auditNarrow();
   const page = await call('GET', `/api/audit?limit=${auditPage}${of}${before}`);
   if (of !== auditNarrow()) return; // asked for another narrowing than the one that is shown now
+  showAuditPage(page, fresh);
+}
+function showAuditPage(page, fresh) {
   auditEntries = fresh ? page : auditEntries.concat(page);
   if (fresh) { auditHeld = 0; auditNew = new Set(); }
   $('auditOlderLine').hidden = page.length < auditPage;
