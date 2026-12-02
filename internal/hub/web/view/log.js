@@ -35,7 +35,7 @@ export default async function (root) {
   let pattern = null, matches = [], at = -1, visible = null, selected = -1;
   // Words such as "error" tell a log line's level. Text that is no log, as
   // a class histogram with its exception classes, has no timestamps.
-  const leveled = lines.slice(0, 20).some(line => stamp.test(line));
+  const leveled = lines.some(line => stamp.test(line));
   // The switch for timestamps is there where there are some.
   $('stamps').closest('label').hidden = !leveled;
 
