@@ -186,11 +186,14 @@ func (d Describer) Describe(ctx context.Context, core, root string) ([]byte, err
 // runtimes adds to a description the stacks of the language runtimes that
 // are read with a tool of their own. Where the tool is not installed, as
 // in the agent's image, or fails, the description says that it awaits them.
-func (d Describer) runtimes(ctx context.Context, report []byte, core, root string) []byte {
+func (d Describer) runtimes(ctx context.Context, report []byte, core, root string, requested ...string) []byte {
 	for _, runtime := range []struct {
 		name     string
 		describe func(context.Context, []byte, string, string) ([]byte, error)
 	}{{runtimePython, d.describePython}, {runtimeDotnet, d.describeDotnet}} {
+		if requested != nil && !slices.Contains(requested, runtime.name) {
+			continue
+		}
 		with, err := runtime.describe(ctx, report, core, root)
 		if err != nil {
 			// What the tool failed at this time it may read another time:
@@ -266,6 +269,10 @@ func (d Describer) Complete(ctx context.Context, report []byte, core, root strin
 	if json.Unmarshal(report, &fields) != nil {
 		return report
 	}
+	var requested []string
+	if json.Unmarshal(fields["awaits"], &requested) != nil || len(requested) == 0 {
+		return report
+	}
 	delete(fields, "awaits")
 	if d.ThreadIDs == nil {
 		d.ThreadIDs = ThreadIDs(report)
@@ -274,7 +281,7 @@ func (d Describer) Complete(ctx context.Context, report []byte, core, root strin
 	if err != nil {
 		return report
 	}
-	return d.runtimes(ctx, without, core, root)
+	return d.runtimes(ctx, without, core, root, requested...)
 }
 
 // view makes a directory that holds, for every file that gdb looks for
