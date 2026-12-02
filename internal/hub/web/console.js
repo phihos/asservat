@@ -1106,7 +1106,11 @@ function problemAt(id, message) {
 // every change, and put back when the page starts. What depends on the
 // cluster's answer (a container, a process, the endpoints found) is asked
 // for anew and falls back to its first choice where it is gone.
-const formKey = el => el.type === 'radio' || el.name === 'kind' ? `${el.name}=${el.value}` : el.id || (el.dataset.param ? `${el.dataset.of}.${el.dataset.param}` : '');
+function formKey(el) {
+  if (el.dataset.endpoint) return 'endpoint=' + el.dataset.endpoint;
+  if (el.type === 'radio' || el.name === 'kind') return el.name + '=' + el.value;
+  return el.id || (el.dataset.param ? el.dataset.of + '.' + el.dataset.param : '');
+}
 const ticks = el => el.type === 'radio' || el.type === 'checkbox';
 // Nothing is kept before what was kept is put back: the empty form of a page that starts would take its place.
 let formRestored = false;
@@ -1120,9 +1124,14 @@ async function restoreKept() {
   let kept = null;
   try { kept = JSON.parse(sessionStorage.getItem('newCapture')); } catch { /* nothing was kept */ }
   if (!kept?.entered) { formRestored = true; return; }
+  const savedEndpoints = Object.keys(kept.entered).some(key => key.startsWith('endpoint='));
   const put = el => {
     const was = kept.entered[formKey(el)];
-    if (was === undefined) return false;
+    if (was === undefined) {
+      // A newly discovered default must not add another recording to the draft.
+      if (el.dataset.endpoint && (savedEndpoints || kept.entered.profilePath)) el.checked = false;
+      return false;
+    }
     if (ticks(el)) el.checked = was;
     else if (el.tagName !== 'SELECT' || [...el.options].some(o => o.value === was)) el.value = was;
     return el.value === was && was !== '';
@@ -1131,6 +1140,10 @@ async function restoreKept() {
   if (put($('cluster'))) await loadNamespaces();
   if (put($('namespace'))) await loadWorkloads();
   if (put($('workload'))) await workloadChanged();
+  // The recording kinds and trigger decide which lists to discover. Restore the
+  // saved process, ports and endpoint checkboxes once those choices exist.
+  for (const el of $('captureForm').querySelectorAll('[name=kind], [name=when]')) put(el);
+  await Promise.all([loadProcesses(), loadProfiles()]);
   for (const el of $('captureForm').elements) if (formKey(el) && !['cluster', 'namespace', 'workload'].includes(el.id)) put(el);
   showParams();
   // At the step it was at, if what the steps before it need is there.
@@ -1138,7 +1151,6 @@ async function restoreKept() {
   while (at < kept.step && !stepProblem(at)) at++;
   formRestored = true;
   showStep(at);
-  await Promise.all([loadProcesses(), loadProfiles()]);
 }
 // What was kept may name a place that is gone or no longer this user's: the
 // form then starts anew, and nothing of that keeps the page from starting.

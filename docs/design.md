@@ -1120,7 +1120,8 @@ files asks first.
   it, and the cursor goes to a field that was left empty. What is entered
   is kept for the browser's session and put back when the page is loaded
   anew, as when a phone puts the page away, until the request is sent or
-  its user signs out. Where there is
+  its user signs out. The form restores the chosen process, profile port and
+  profile endpoints after it discovers what the workload still offers. Where there is
   no namespace, the console
   says so in the first step of a new capture, names the right that is
   missing (`pods/exec`) and does not go on to the next step.
