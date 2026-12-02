@@ -96,19 +96,7 @@ func (h *Hub) renew(ctx context.Context, u User, capture, name string) <-chan re
 		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Minute)
 		defer cancel()
 		described, reason, err := h.describeAgain(work, capture, name)
-		var cannot undescribable
-		switch {
-		case errors.As(err, &cannot):
-			// The description as it is still shows. What the core or its
-			// files make fail fails again: it is not tried for this core
-			// until the hub starts anew. Other failures, as of the store,
-			// pass.
-			slog.Warn("core not described again", "capture", capture, "name", name, "error", err)
-			h.mu.Lock()
-			h.undescribed[capture+"/"+name] = true
-			h.mu.Unlock()
-			described, reason, err = false, "this version of Asservat could not describe the core dump again", nil
-		case err == nil && described:
+		if err == nil && described {
 			// The description is stored: that is the answer, whatever
 			// becomes of its audit entry. Completing what the agent sent
 			// is part of the recording, no one's act.
@@ -127,6 +115,8 @@ func (h *Hub) renew(ctx context.Context, u User, capture, name string) <-chan re
 // undescribable is the failure to describe a core that lies in the core or
 // its files, not in what the hub needs around them.
 type undescribable struct{ error }
+
+const cannotDescribe = "this version of Asservat could not describe the core dump again"
 
 // describeAgainAfter is how long a core whose runtime's tool failed is
 // left alone. What the tool failed at may pass, as a symbol server that is
@@ -153,7 +143,7 @@ func (h *Hub) describeAgain(ctx context.Context, capture, name string) (describe
 		h.mu.Lock()
 		if h.undescribed[key] {
 			h.mu.Unlock()
-			return false, "this version of Asservat could not describe the core dump again", nil
+			return false, cannotDescribe, nil
 		}
 		if at, failed := h.awaited[key]; failed && time.Since(at) < describeAgainAfter {
 			h.mu.Unlock()
@@ -168,7 +158,17 @@ func (h *Hub) describeAgain(ctx context.Context, capture, name string) (describe
 			h.describing[key] = running
 			h.mu.Unlock()
 			defer func() {
+				var cannot undescribable
+				permanent := errors.As(err, &cannot)
+				if permanent {
+					slog.Warn("core not described again", "capture", capture, "name", name, "error", err)
+					reason, err = cannotDescribe, nil
+				}
 				h.mu.Lock()
+				// Publish a permanent failure before another caller can claim the core.
+				if permanent {
+					h.undescribed[key] = true
+				}
 				delete(h.describing, key)
 				h.mu.Unlock()
 				close(running)
