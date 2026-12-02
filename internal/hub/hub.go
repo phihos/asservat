@@ -655,36 +655,51 @@ func (h *Hub) Request(ctx context.Context, u User, in api.CaptureRequest) (api.C
 	if err != nil {
 		return api.Capture{}, err
 	}
+	pods, err := recordingPods(in, res.Pods)
+	if err != nil {
+		return api.Capture{}, err
+	}
+	return h.record(ctx, u, in, pods, "capture.request", "")
+}
+
+func recordingPods(in api.CaptureRequest, resolved []api.Pod) ([]api.Pod, error) {
 	// The pod's state and its logs are recorded of a pod that does not run
 	// as well: they say why it does not. Everything else needs it to run.
 	needsRunning := slices.ContainsFunc(in.Recordings, api.Recording.NeedsRunning)
+	requested := make(map[string]bool, len(in.Pods))
+	for _, name := range in.Pods {
+		requested[name] = true
+	}
+	pods := resolved[:0]
+	for _, pod := range resolved {
+		if (!needsRunning || pod.Phase == "") && (len(requested) == 0 || requested[pod.Name]) {
+			pods = append(pods, pod)
+		}
+	}
+	if len(pods) > 0 {
+		return pods, nil
+	}
+
+	// No pod matched, so resolved still contains the original list for the diagnostic.
 	var running, idle []string
-	for _, p := range res.Pods {
+	for _, p := range resolved {
 		if p.Phase == "" {
 			running = append(running, p.Name)
 		} else {
 			idle = append(idle, p.Name+" is "+p.Phase)
 		}
 	}
-	if needsRunning {
-		res.Pods = slices.DeleteFunc(res.Pods, func(p api.Pod) bool { return p.Phase != "" })
-	}
-	pods := slices.DeleteFunc(res.Pods, func(p api.Pod) bool { return len(in.Pods) > 0 && !slices.Contains(in.Pods, p.Name) })
 	switch {
 	case len(running) == 0 && len(idle) == 0:
-		return api.Capture{}, errStatus{http.StatusUnprocessableEntity, "no pod of " + in.Workload + " is running, so there is nothing to record now: record once one runs, or choose a condition, and the watch waits for a pod"}
+		return nil, errStatus{http.StatusUnprocessableEntity, "no pod of " + in.Workload + " is running, so there is nothing to record now: record once one runs, or choose a condition, and the watch waits for a pod"}
 	case len(running) == 0 && needsRunning:
-		return api.Capture{}, errStatus{http.StatusUnprocessableEntity, "no pod of " + in.Workload + " is running (" + strings.Join(idle, ", ") + "): only pod state and logs can be recorded of a pod that does not run, and they say why it does not"}
+		return nil, errStatus{http.StatusUnprocessableEntity, "no pod of " + in.Workload + " is running (" + strings.Join(idle, ", ") + "): only pod state and logs can be recorded of a pod that does not run, and they say why it does not"}
 	}
-	if len(pods) == 0 {
-		// What can be chosen for this request: the pods that do not run as well where it needs none to.
-		have, what := running, "running are "
-		if !needsRunning {
-			have, what = append(slices.Clone(running), idle...), "its pods are "
-		}
-		return api.Capture{}, errStatus{http.StatusUnprocessableEntity, fmt.Sprintf("none of the pods named (%s) is a pod of %s that can be recorded; %s%s", strings.Join(in.Pods, ", "), in.Workload, what, strings.Join(have, ", "))}
+	have, what := running, "running are "
+	if !needsRunning {
+		have, what = append(running, idle...), "its pods are "
 	}
-	return h.record(ctx, u, in, pods, "capture.request", "")
+	return nil, errStatus{http.StatusUnprocessableEntity, fmt.Sprintf("none of the pods named (%s) is a pod of %s that can be recorded; %s%s", strings.Join(in.Pods, ", "), in.Workload, what, strings.Join(have, ", "))}
 }
 
 // record stores a checked capture for the pods, under the audit action, and
