@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"testing"
 	"time"
@@ -86,5 +87,19 @@ func TestWindowWriteCount(t *testing.T) {
 	n, err := w.Write([]byte("0123456789"))
 	if n != 5 || !errors.Is(err, errWindowFull) || out.String() != "234" {
 		t.Fatalf("consumed %d bytes, wrote %q, error %v", n, out.String(), err)
+	}
+}
+
+func BenchmarkWindowSkip(b *testing.B) {
+	for name, skip := range map[string]int64{"before range": 4096, "inside range": 0} {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				w := window{w: io.Discard, skip: skip, max: 8192}
+				if err := w.Skip(4096); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
