@@ -89,9 +89,11 @@ func readArtifact(ctx context.Context, h *Hub, u User, args json.RawMessage) (an
 	}
 	from := pageOffset(in.Offset, a.Size)
 	var buf bytes.Buffer
-	text := &window{w: &buf, skip: from, max: mcpReadLimit}
-	if err := h.plain(ctx, a, text); err != nil && !text.full() {
-		return nil, fmt.Errorf("read %s: %w", a.Name, err)
+	if from < a.Size {
+		text := &window{w: &buf, skip: from, max: mcpReadLimit}
+		if err := h.plain(ctx, a, text); err != nil && !text.full() {
+			return nil, fmt.Errorf("read %s: %w", a.Name, err)
+		}
 	}
 	if bytes.IndexByte(buf.Bytes(), 0) >= 0 {
 		return nil, errStatus{http.StatusUnprocessableEntity, fmt.Sprintf("%s is binary; download /api/captures/%s/artifacts/%s", a.Name, c.ID, a.Name)}
