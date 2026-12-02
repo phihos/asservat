@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -26,53 +25,58 @@ import (
 
 var errNoAgent = errors.New("no agent of this cluster is connected")
 
+type agentStream struct {
+	commands chan api.Command
+	version  string
+}
+
 // agents tracks the connected node agents. Each holds one outbound stream on
 // which the hub pushes commands.
 type agents struct {
 	mu      sync.Mutex
-	streams map[string]map[string]chan api.Command // cluster -> node -> stream
-	replies map[string]chan api.Reply              // cluster + query ID -> waiting caller
-	// runs is what each connected agent says it runs: cluster -> node ->
-	// version, empty for an agent that does not say.
-	runs map[string]map[string]string
+	streams map[string]map[string]agentStream // cluster -> node -> stream
+	replies map[string]chan api.Reply         // cluster + query ID -> waiting caller
 	// clusters names the clusters of the installation, where it has any:
 	// one that is asked about and is none of them is told so.
 	clusters []string
 }
 
 func newAgents() *agents {
-	return &agents{streams: map[string]map[string]chan api.Command{}, replies: map[string]chan api.Reply{}, runs: map[string]map[string]string{}}
+	return &agents{streams: map[string]map[string]agentStream{}, replies: map[string]chan api.Reply{}}
 }
 
 func (a *agents) connect(cluster, node, version string) chan api.Command {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.streams[cluster] == nil {
-		a.streams[cluster], a.runs[cluster] = map[string]chan api.Command{}, map[string]string{}
+		a.streams[cluster] = map[string]agentStream{}
 	}
-	a.runs[cluster][node] = version
-	if old := a.streams[cluster][node]; old != nil {
+	if old := a.streams[cluster][node].commands; old != nil {
 		close(old) // a reconnect replaces the node's previous stream
 	}
 	ch := make(chan api.Command, 64)
-	a.streams[cluster][node] = ch
+	a.streams[cluster][node] = agentStream{commands: ch, version: version}
 	return ch
 }
 
 func (a *agents) disconnect(cluster, node string, ch chan api.Command) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.streams[cluster][node] == ch {
+	if a.streams[cluster][node].commands == ch {
 		delete(a.streams[cluster], node)
-		delete(a.runs[cluster], node)
 	}
 }
 
-// versions returns what the cluster's connected agents say they run, by node.
-func (a *agents) versions(cluster string) map[string]string {
+// nodesAndVersions reports both parts of the cluster listing from the same connections.
+func (a *agents) nodesAndVersions(cluster string) ([]string, map[string]string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return maps.Clone(a.runs[cluster])
+	streams := a.streams[cluster]
+	versions := make(map[string]string, len(streams))
+	for node, stream := range streams {
+		versions[node] = stream.version
+	}
+	return nodeNames(streams), versions
 }
 
 // connectedCount reads the number of open streams without collecting their node names.
@@ -85,9 +89,13 @@ func (a *agents) connectedCount(cluster string) int {
 func (a *agents) nodes(cluster string) []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	out := []string{}
-	for n := range a.streams[cluster] {
-		out = append(out, n)
+	return nodeNames(a.streams[cluster])
+}
+
+func nodeNames(streams map[string]agentStream) []string {
+	out := make([]string, 0, len(streams))
+	for node := range streams {
+		out = append(out, node)
 	}
 	slices.Sort(out)
 	return out
@@ -99,7 +107,7 @@ func (a *agents) nodes(cluster string) []string {
 func (a *agents) send(cluster, node string, c api.Command) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	ch := a.streams[cluster][node]
+	ch := a.streams[cluster][node].commands
 	if ch == nil {
 		return false
 	}
