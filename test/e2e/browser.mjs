@@ -475,7 +475,8 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
   });
 }
 await check('desk: a slow previous target does not replace the current choices', async () => {
-  await open(hub + '/#new');
+  // The next check navigates back to the real form with its original choices.
+  await open(hub + '/?synthetic-targets#new');
   await until('the form', `return formRestored && document.getElementById('loading').hidden && document.getElementById('cluster').options.length > 0`);
   const result = await run(`const real = window.fetch;
     try {
