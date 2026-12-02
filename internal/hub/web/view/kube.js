@@ -121,6 +121,7 @@ export default async function (root) {
     const name = e.target.dataset.tab;
     if (!name) return;
     for (const b of root.querySelectorAll('[data-tab]')) b.classList.toggle('on', b === e.target);
+    if (name === 'json' && !$('tree').firstChild) draw(false);
     $('overview').hidden = name !== 'overview'; $('json').hidden = name !== 'json';
   };
   // An event's moment leads to what the pod's other files recorded then.
@@ -134,6 +135,5 @@ export default async function (root) {
   $('filter').oninput = () => draw(false);
   $('expand').onclick = () => draw(true);
   $('collapse').onclick = () => { $('filter').value = ''; draw(false); };
-  draw(false);
   show();
 }
