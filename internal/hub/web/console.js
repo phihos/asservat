@@ -1178,9 +1178,14 @@ async function restoreKept() {
     return el.value === was && was !== '';
   };
   // The place first: each choice loads what the next one is chosen from.
-  if (put($('cluster'))) await loadNamespaces();
-  if (put($('namespace'))) await loadWorkloads();
-  if (put($('workload'))) await workloadChanged();
+  let missingTarget = '';
+  for (const [field, load] of [['cluster', loadNamespaces], ['namespace', loadWorkloads], ['workload', workloadChanged]]) {
+    if (put($(field))) await load();
+    else if (kept.entered[field]) {
+      missingTarget = field;
+      break;
+    }
+  }
   // The recording kinds and trigger decide which lists to discover. Restore the
   // saved process, ports and endpoint checkboxes once those choices exist.
   for (const el of $('captureForm').querySelectorAll('[name=kind], [name=when]')) put(el);
@@ -1189,9 +1194,10 @@ async function restoreKept() {
   showParams();
   // At the step it was at, if what the steps before it need is there.
   let at = 1;
-  while (at < kept.step && !stepProblem(at)) at++;
+  while (!missingTarget && at < kept.step && !stepProblem(at)) at++;
   formRestored = true;
   showStep(at);
+  if (missingTarget) $('whereProblem').textContent = 'The saved ' + missingTarget + ' is no longer available. Review the target before continuing.';
 }
 // What was kept may name a place that is gone or no longer this user's: the
 // form then starts anew, and nothing of that keeps the page from starting.
