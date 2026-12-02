@@ -90,20 +90,24 @@ func coreText(report []byte) string {
 		}
 		fmt.Fprintf(&b, "\n%s (%d)%s\n", title, len(threads), more)
 		// Those with the same state and stack, in the order of the first.
+		type stackKey struct {
+			status, frames, individual string
+		}
 		type group struct {
-			first thread
-			ids   []string
+			first  thread
+			frames string
+			ids    []string
 		}
 		var groups []*group
-		by := map[string]*group{}
+		by := map[stackKey]*group{}
 		for _, t := range threads {
-			key := t.Status + "\x00" + stack(t)
+			key := stackKey{status: t.Status, frames: stack(t)}
 			if t.Current || t.Name != "" {
-				key += fmt.Sprint("\x00", t.ID) // told on its own
+				key.individual = fmt.Sprint(t.ID) // told on its own
 			}
 			g := by[key]
 			if g == nil {
-				g = &group{first: t}
+				g = &group{first: t, frames: key.frames}
 				by[key] = g
 				groups = append(groups, g)
 			}
@@ -131,7 +135,7 @@ func coreText(report []byte) string {
 				}
 				b.WriteString("\n")
 			}
-			b.WriteString(stack(t))
+			b.WriteString(g.frames)
 		}
 	}
 	for _, runtime := range core.RuntimeStacks {
