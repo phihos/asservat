@@ -72,3 +72,42 @@ func TestCapturePageContinuesWithinTimestamp(t *testing.T) {
 		t.Fatalf("timestamp-only cursor included its boundary: %+v", captures)
 	}
 }
+
+func TestActiveCaptureListAndCountUsePairedSharedPlaces(t *testing.T) {
+	dsn := os.Getenv("ASSERVAT_TEST_DSN")
+	if dsn == "" {
+		t.Skip("ASSERVAT_TEST_DSN is not set")
+	}
+	ctx := t.Context()
+	store, err := OpenStore(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	owner, reader := uuid.NewString(), uuid.NewString()
+	defer store.db.Exec(ctx, "DELETE FROM captures WHERE requester = $1", owner)
+	east, west := uuid.NewString(), uuid.NewString()
+	for _, place := range []Place{{Cluster: east, Namespace: "one"}, {Cluster: west, Namespace: "two"}, {Cluster: east, Namespace: "two"}} {
+		_, err := store.db.Exec(ctx, `INSERT INTO captures (id, requester, cluster, request, sensitive, shared, state, expires_at)
+ VALUES ($1, $2, $3, jsonb_build_object('kind', 'logs', 'namespace', $4::text), false, true, 'Running', now() + interval '1 hour')`,
+			uuid.NewString(), owner, place.Cluster, place.Namespace)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	shared := []Place{{Cluster: east, Namespace: "one"}, {Cluster: west, Namespace: "two"}}
+	active := true
+	captures, err := store.Captures(ctx, reader, shared, time.Now().Add(time.Hour), 0, 10, nil, &active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count, err := store.InProgress(ctx, reader, shared)
+	if err != nil || count != 2 || len(captures) != count {
+		t.Fatalf("shared active captures: list %d, count %d, error %v", len(captures), count, err)
+	}
+	for _, c := range captures {
+		if c.Cluster == east && c.Namespace == "two" {
+			t.Fatal("listed a cluster and namespace from different grants")
+		}
+	}
+}

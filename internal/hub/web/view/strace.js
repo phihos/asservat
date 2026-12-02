@@ -122,8 +122,11 @@ export default async function (root, {capture, artifact}) {
   }
   const sum = (rows, all, said = '') => {
     const line = (s, name) => `<td class="name">${name}</td><td>${all.seconds ? (s.seconds * 100 / all.seconds).toFixed(2) : '0.00'}</td><td>${s.seconds.toFixed(6)}</td><td>${s.calls ? Math.round(s.seconds * 1e6 / s.calls) : 0}</td><td>${s.calls}</td><td>${s.errors || ''}</td>`;
+    const row = s => per.has(s.name)
+      ? `<tr data-name="${esc(s.name)}" title="Show these calls">${line(s, esc(s.name))}</tr>`
+      : `<tr>${line(s, esc(s.name) + ' (outside preview)')}</tr>`;
     $('summary').innerHTML = (said && `<p class="said">${esc(said)}</p>`) + `<table><thead><tr><th>syscall</th><th>% time</th><th>seconds</th><th>usecs/call</th><th>calls</th><th>errors</th></tr></thead>
-      <tbody>${rows.map(s => `<tr data-name="${esc(s.name)}" title="Show these calls">${line(s, esc(s.name))}</tr>`).join('')}</tbody>
+      <tbody>${rows.map(row).join('')}</tbody>
       <tfoot><tr>${line(all, 'total')}</tr></tfoot></table>`;
   };
   const rows = [...per.values()].sort((a, b) => b.seconds - a.seconds);
@@ -131,7 +134,7 @@ export default async function (root, {capture, artifact}) {
     truncated ? 'Of the beginning of the trace that is shown.' : '');
   // Of a trace larger than is loaded, the hub sums up the whole.
   if (truncated) fetch(`/api/captures/${capture.id}/summaries/${filePath}`, {headers}).then(r => r.ok ? r.json() : null).then(whole => {
-    if (whole) sum(whole.calls, whole.total, 'Of the whole trace. The list of calls holds its beginning only.');
+    if (whole) sum(whole.calls || [], whole.total, 'Of the whole trace. The list of calls holds its beginning only.');
   }).catch(() => {});
 
   for (const id of ['text', 'syscall', 'pid', 'failed', 'slower']) $(id).oninput = narrow;
@@ -149,7 +152,7 @@ export default async function (root, {capture, artifact}) {
     $('syscall').value = r.dataset.name; tab('calls'); narrow();
   };
   if (truncated) { $('note').hidden = false; $('note').textContent = truncatedNote; }
-  if (!calls.length) { $('note').hidden = false; $('note').textContent = 'This trace holds no calls.'; }
+  if (!calls.length && !truncated) { $('note').hidden = false; $('note').textContent = 'This trace holds no calls.'; }
   show();
   narrow();
   const to = spot.row('e', calls, momentOf);

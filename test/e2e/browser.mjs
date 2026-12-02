@@ -129,7 +129,7 @@ const open = async url => { await send('Page.navigate', {url}); await until('the
 // says whether there was one.
 const choose = async () => {
   // Of several clusters none is chosen for the user either.
-  await until('clusters to choose from', `return [...document.getElementById('cluster').options].some(o => o.value)`);
+  await until('clusters to choose from', `return !document.getElementById('captureForm').inert && [...document.getElementById('cluster').options].some(o => o.value)`);
   await run(`const c = document.getElementById('cluster'); if (!c.value) { c.value = [...c.options].find(o => o.value).value; c.dispatchEvent(new Event('change', {bubbles: true})); }`);
   await until('namespaces to choose from', `return [...document.getElementById('namespace').options].some(o => o.value)`);
   const namespace = (await run(`return [...document.getElementById('namespace').options].map(o => o.value)`)).find(n => n && new RegExp(process.env.ONLY_NAMESPACES || '').test(n));
@@ -1248,6 +1248,18 @@ await check('desk: a damaged capture or audit link still opens the captures list
     await until('captures loaded from a damaged link', `return !document.querySelector('[data-view=captures]').hidden && document.querySelector('.capture')`);
   }
 });
+await check('desk: leaving the console closes its stream and Back follows again', async () => {
+  await open(hub + '/?stream-history#captures');
+  await until('the open stream', `return events?.readyState === EventSource.OPEN`);
+  await run(`sessionStorage.removeItem('streamOnLeave');
+    addEventListener('pagehide', () => sessionStorage.setItem('streamOnLeave', events.readyState === EventSource.CLOSED), {once:true})`);
+  await open(hub + '/?stream-away#captures');
+  const state = await run(`return sessionStorage.getItem('streamOnLeave')`);
+  if (state !== 'true') throw new Error('the console kept its stream open after navigation');
+  await run(`history.back()`);
+  await until('the restored stream', `return location.search === '?stream-history' && events?.readyState === EventSource.OPEN`);
+  await run(`sessionStorage.removeItem('streamOnLeave')`);
+});
 // When the line to the hub drops, the page says so by itself, without anything being pressed: what it shows
 // may be old from then on. When the line is back it says so no more, has anew what it missed, and what was
 // said of a hub that cannot be reached is gone.
@@ -1278,6 +1290,23 @@ await check('desk: a line that drops is said, and one that is back is followed a
     window.EventSource = Real; await new Promise(r => setTimeout(r, 5000)); out.after = !document.getElementById('away').hidden; return JSON.stringify(out)`));
   if (stuck.opened < 2 || stuck.opened > 4 || !stuck.said || stuck.after) throw new Error('a stream that fails while the hub answers: ' + JSON.stringify(stuck));
 });
+await check('desk: a delayed approval list cannot bring back a withdrawn request', async () => {
+  await open(hub + '/?synthetic-approval-list#captures');
+  await until('the form has loaded', `return formRestored && document.getElementById('loading').hidden`);
+  const result = await run(`const real = window.fetch, user = me;
+    try {
+      me = {...me, admin:false};
+      let finish;
+      window.fetch = () => new Promise(resolve => { finish = resolve; });
+      const previous = loadApprovals();
+      window.fetch = async () => Response.json({captures:[], watches:[]});
+      await loadApprovals();
+      finish(Response.json({captures:[{id:'withdrawn', number:1, recordings:[]}], watches:[]}));
+      await previous;
+      return $('approvals').hidden ? 'current' : 'withdrawn request displayed';
+    } finally { window.fetch = real; me = user; }`);
+  if (result !== 'current') throw new Error(result);
+});
 await check('desk: a link to an older capture reads each page once', async () => {
   await open(hub + '/#captures');
   await until('the list', `return document.querySelector('.capture')`);
@@ -1301,6 +1330,28 @@ await check('desk: a link to an older capture reads each page once', async () =>
       return JSON.stringify({pages: cursors.length, found: !!document.querySelector('.capture.open[data-capture="' + target + '"]')});
     } finally { window.fetch = real; pages = 1; sought = ''; toggled.delete(target); }`);
   if (result !== '{"pages":3,"found":true}') throw new Error('opening the third page: ' + result);
+});
+await check('desk: refining the capture list leaves approvals alone', async () => {
+  await open(hub + '/?synthetic-capture-search#captures');
+  await until('the form has loaded', `return formRestored && document.getElementById('loading').hidden`);
+  const result = await run(`const real = window.fetch, user = me;
+    let approvals = 0, lists = 0;
+    try {
+      me = {...me, admin:false};
+      window.fetch = async path => {
+        if (path === '/api/approvals') { approvals++; return Response.json({captures:[], watches:[]}); }
+        if (path === '/api/captures/progress') return Response.json({active:0});
+        lists++; return Response.json([]);
+      };
+      for (const word of ['h', 'hu', 'hub']) {
+        $('captureFind').value = word;
+        await $('captureFind').oninput();
+      }
+      const searches = approvals;
+      await loadCaptures();
+      return JSON.stringify([lists, searches, approvals]);
+    } finally { window.fetch = real; me = user; $('captureFind').value = ''; }`);
+  if (result !== '[4,0,1]') throw new Error('list and approval requests during search and refresh: ' + result);
 });
 // The search of the captures asks the hub, which looks through all of them and not through the page that is
 // loaded; the hub finds a kind of evidence by the name the console shows it under, so the two name them alike.
@@ -1349,6 +1400,29 @@ await check('desk: the search of the captures asks the hub', async () => {
     await new Promise(r => setTimeout(r, 1500)); window.fetch = real;
     return JSON.stringify({before, after: document.querySelectorAll('.capture').length, said: document.getElementById('noCaptures').hidden ? '' : document.getElementById('noCaptures').innerText})`));
   if (late.after !== late.before || /match/.test(late.said)) throw new Error('an answer that came late was shown: ' + JSON.stringify(late));
+});
+await check('desk: capture search shows errors only for the current search', async () => {
+  await open(hub + '/?synthetic-search-errors#captures');
+  await until('the form has loaded', `return formRestored && document.getElementById('loading').hidden`);
+  const result = await run(`const real = window.fetch, find = $('captureFind');
+    let finish;
+    const failure = () => Response.json({error:'search failed'}, {status:503});
+    try {
+      window.fetch = async path => {
+        if (path.includes('q=old')) return new Promise(resolve => { finish = resolve; });
+        if (path.includes('q=broken')) return failure();
+        if (path === '/api/approvals') return Response.json({captures:[], watches:[]});
+        if (path === '/api/captures/progress') return Response.json({active:0});
+        return Response.json([]);
+      };
+      find.value = 'old'; const pending = find.oninput();
+      find.value = 'current'; await find.oninput();
+      finish(failure()); await pending;
+      const after = $('capturesProblem').textContent;
+      find.value = 'broken'; await find.oninput();
+      return JSON.stringify([after, $('capturesProblem').textContent]);
+    } finally { window.fetch = real; find.value = ''; }`);
+  if (result !== JSON.stringify(['', 'search failed'])) throw new Error('search errors: ' + result);
 });
 // A cluster whose agents are away cannot name its namespaces. That is the form's matter and is said there, where
 // a namespace is chosen: it is not written in red above the list of captures, which has nothing to do with it.
@@ -1427,6 +1501,36 @@ await check('desk: the notice after signing out leads to where the single sign-o
 });
 // On a slow line the page does not stand empty without a word: once its start takes longer than a moment it says
 // that it loads, and stops saying so when it has. A start that is quick says nothing, so nothing flickers.
+await check('desk: the capture target becomes editable when its draft is ready', async () => {
+  await open(hub + '/?synthetic-form-start#new');
+  await until('the form', `return formRestored && document.getElementById('loading').hidden`);
+  const result = await run(`const real = window.fetch, previous = sessionStorage.getItem('newCapture');
+    let ready, release;
+    const asked = new Promise(resolve => { ready = resolve; });
+    const answer = new Promise(resolve => { release = resolve; });
+    try {
+      $('cluster').innerHTML = '';
+      sessionStorage.setItem('newCapture', JSON.stringify({step:1, entered:{cluster:'saved'}}));
+      formRestored = false;
+      window.fetch = async (path, opts) => {
+        if (path === '/api/clusters') return Response.json([{name:'saved',nodes:[]},{name:'other',nodes:[]}]);
+        if (path === '/api/clusters/saved/namespaces') { ready(); await answer; return Response.json(['one','two']); }
+        return real(path, opts);
+      };
+      const starting = start();
+      await asked;
+      const cluster = $('cluster');
+      cluster.focus();
+      const during = document.activeElement === cluster;
+      release(); await starting;
+      cluster.focus();
+      return JSON.stringify([during, document.activeElement === cluster, cluster.value]);
+    } finally {
+      release(); window.fetch = real;
+      if (previous === null) sessionStorage.removeItem('newCapture'); else sessionStorage.setItem('newCapture', previous);
+    }`);
+  if (result !== JSON.stringify([false,true,'saved'])) throw new Error('editable during and after restoration: ' + result);
+});
 await check('desk: a slow start says that it loads', async () => {
   await open(hub + '/#captures');
   await until('the list', `return !document.getElementById('app').hidden`);

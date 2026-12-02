@@ -158,7 +158,9 @@ the line dropped or the hub restarts, the page says so by itself: it learns
 of it from the stream of events that breaks, from the browser, and from a
 request that does not get through. No event tells when the hub is back, so
 the page asks every three seconds until it is answered; then it follows
-the events again and has anew what it missed. What the form of a new
+the events again and has anew what it missed. Leaving the console releases
+its event stream, even if the browser caches the page for Back. Returning
+reopens the stream and refreshes the lists. What the form of a new
 capture cannot load at the start, as the namespaces of a cluster whose
 agents are away, is said at the form and does not keep the page from
 following the hub. A file's viewer whose
@@ -651,7 +653,7 @@ shows what the tool would show.
 | Packet capture | Like Wireshark's main window: display filter with validation and field completion, packet list with the colouring rules, packet details and bytes side by side or stacked, follow stream; conversations, endpoints, protocol hierarchy and expert information, whose rows filter the list | Wireshark's `sharkd` in the hub |
 | Logs | Like the log panels of Lens and the Kubernetes dashboard: numbered lines with a timestamp switch whenever the file contains timestamps, the time range in UTC, search by text or regular expression, only the matching lines, the selected line wrapped (JSON spread out). What a program writes for a terminal, colours and other control sequences, is left out of what is shown and searched; the file keeps it. The JVM's class histogram, text as well, opens in it | The browser |
 | Pod object, events | Like the detail panels of Lens and the Kubernetes dashboard: properties, conditions, containers with their states, volumes; events as a table with the occurrence count and most recent observation for each series; the object as a folding JSON tree with a filter | The browser |
-| System call trace | A table of calls, narrowed by system call, process, failure, duration and text, with interrupted calls joined; and the summary that `strace -c` prints, which the hub makes of the whole trace where it is larger than the viewer loads | The browser |
+| System call trace | A table of calls, narrowed by system call, process, failure, duration and text, with interrupted calls joined; and the summary that `strace -c` prints, which the hub makes of the whole trace where it is larger than the viewer loads. Calls found only beyond the preview are marked in the summary | The browser |
 | Profile in pprof's format (`*.pprof`) | pprof's own web interface: flame graph, top, graph, peek; against a base, another profile of the same kind from the user's captures, the difference (pprof's `-diff_base`) | pprof in the hub (`dot` draws the graph) |
 | JVM flight recording (`*.jfr`) | pprof's web interface, as for a profile: the hub turns what the recorder sampled into a profile with two kinds of value, where the threads ran (`samples`, of `jdk.ExecutionSample`) and where they allocated (`allocated`, of `jdk.ObjectAllocationSample` or, before JDK 16, the events about allocation buffers). The recording's other events (locks, garbage collection, I/O) are for JDK Mission Control; a recording without such samples says so instead of opening | The hub, then pprof |
 | .NET trace (`*.nettrace`) | pprof's web interface, as for a profile: the hub turns the runtime's samples of the threads' stacks into a profile, with the methods' names that the trace holds. This is the view of PerfView's thread time stacks and of `dotnet-trace report`; the trace's other events are not shown | The hub, then pprof |
@@ -965,7 +967,8 @@ opens. The reader can load older captures a page at a time.
 
 A packet capture or a profile is not sent to the browser. It is opened as a
 **view**.
-The browser opens it with an event stream; the view lives as long as that stream, so nothing has to guess when somebody
+Navigating away from a tool-backed viewer releases its stream and tool.
+Returning with Back reopens the file at its URL. The browser opens it with an event stream; the view lives as long as that stream, so nothing has to guess when somebody
 stopped looking, and it ends early when the capture is deleted or its
 retention ends. The viewer's questions about the file go to the view and
 only its opener may ask them. For a packet capture, the hub decrypts the
@@ -1027,7 +1030,8 @@ pages that are loaded: every word has to be found, in the number, cluster,
 namespace, workload, requester, reason, state, a kind of evidence by its
 ID or by the name the console shows it under, or a pod. That is a scan of
 the table, which holds what the retention leaves: 5,000 captures are
-searched in under a tenth of a second. The same holds for those in
+searched in under a tenth of a second. The console shows results and errors
+for the latest search. The same holds for those in
 progress and those that have ended (`state=active`, `state=done`): the hub
 tells them apart, among all captures. How many are in progress, the number
 beside "Captures", is the hub's count of all that the user sees
@@ -1129,7 +1133,8 @@ files asks first.
   it, and the cursor goes to a field that was left empty. What is entered
   is kept for the browser's session and put back when the page is loaded
   anew, as when a phone puts the page away, until the request is sent or
-  its user signs out. The form restores the chosen process, profile port and
+  its user signs out. The form accepts edits once its initial choices and
+  draft have loaded. The form restores the chosen process, profile port and
   profile endpoints after it discovers what the workload still offers. Where there is
   no namespace, the console
   says so in the first step of a new capture, names the right that is
@@ -1150,7 +1155,8 @@ files asks first.
   namespaces without being an administrator. Who may approve is shown the
   requests that wait there (`GET /api/approvals`: who asks, for what and
   why) and sees such a request until it is decided; what is recorded is
-  not theirs, and with the decision the capture is gone for them. Their
+  not theirs, and with the decision the capture is gone for them. The console
+  ignores older replies when refreshing the list of pending approvals. Their
   approvals and administrators' count alike where several are needed. A
   cluster whose agents do not answer lets nobody but administrators
   approve.
@@ -1316,7 +1322,8 @@ files asks first.
   again from its beginning then. What a tool writes while it runs (packets,
   a profile from an endpoint) cannot be read again: a hub that is told to
   stop therefore ends the running captures as a user's stop does and waits
-  for the files that are on their way, up to 20 seconds of the 30 that
+  for connected agents to finish sending their files, including when a user
+  already asked the capture to stop. It waits up to 20 seconds of the 30 that
   Kubernetes gives it, so that they keep what they recorded. Only a hub
   that is killed cuts such an upload off; it is then lost, and its
   recording is reported as failed.

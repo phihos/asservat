@@ -138,7 +138,12 @@ async function begin() {
   try {
     // What the form of a new capture cannot load, as the namespaces of a cluster whose agents are away, is
     // the form's matter and is said there. It does not end the start: the lists are there and are followed.
-    await Promise.all([atForm(loadClusters().then(restoreForm)), loadLists()]);
+    // Startup can replace the selected target and entered fields with a saved
+    // draft. Let the rest of the console remain usable while this form loads.
+    const form = $('captureForm');
+    form.inert = true;
+    const loadingForm = loadClusters().then(restoreForm).finally(() => { form.inert = false; });
+    await Promise.all([atForm(loadingForm), loadLists()]);
   } catch (err) {
     // The session ended while the page was loading: the sign-in page is shown and says so. Anything else is said at the top.
     if (!sessionEnded) $('error').textContent = err.message;
@@ -184,13 +189,14 @@ async function reach() {
 }
 addEventListener('offline', lost);
 addEventListener('online', reach);
-function follow() {
+function follow(refresh = false) {
   events?.close();
   events = new EventSource('/api/events');
   events.onmessage = guard(e => e.data === 'audit' ? followAudit() : e.data === 'agents' ? loadWatches() : loadLists());
   events.onerror = lost;
   events.onopen = guard(async () => {
-    if (!away) return;
+    if (!away && !refresh) return;
+    refresh = false;
     found();
     for (const said of document.querySelectorAll('.problem, #error')) if (said.textContent === unreachable) said.textContent = '';
     await Promise.all([atForm(loadClusters()), loadLists()]);
@@ -202,7 +208,12 @@ function follow() {
 // or loads the page anew, finds the page where it stood. The browser cannot put it there itself:
 // the lists are filled after the page has loaded.
 history.scrollRestoration = 'manual';
-addEventListener('pagehide', () => { try { sessionStorage.setItem('stood', JSON.stringify({at: scrollY, view: location.hash})); } catch { /* then it starts at the top */ } });
+addEventListener('pagehide', () => {
+  events?.close();
+  clearTimeout(asking);
+  try { sessionStorage.setItem('stood', JSON.stringify({at: scrollY, view: location.hash})); } catch { /* then it starts at the top */ }
+});
+addEventListener('pageshow', e => { if (e.persisted && me) follow(true); });
 function comeBack() {
   // Also after a reload, which the browser would have put back itself.
   if (!['back_forward', 'reload'].includes(performance.getEntriesByType('navigation')[0]?.type)) return;
@@ -258,7 +269,7 @@ document.addEventListener('click', e => {
 }, true);
 // A capture that an address names while the page is open is looked for at
 // once. At the start the list is loaded anyway, once, and finds it.
-window.onhashchange = () => { route(); if (sought && me) guard(loadCaptures, 'capturesProblem')(); };
+window.onhashchange = () => { route(); if (sought && me) guard(loadCapturePage, 'capturesProblem')(); };
 
 async function loadClusters() {
   const clusters = await call('GET', '/api/clusters');
@@ -844,8 +855,11 @@ const pageSize = 50;
 // The requests of others that wait for this user's word. An administrator
 // has them in the list of captures and of watches; for someone whom a
 // cluster lets approve in a namespace they are shown here.
+let approvalsAsked = 0;
 async function loadApprovals() {
+  const mine = ++approvalsAsked;
   const waiting = me.admin ? {captures: [], watches: []} : await call('GET', '/api/approvals').catch(() => ({captures: [], watches: []}));
+  if (mine !== approvalsAsked) return;
   // What still waits for this user's word comes first; what they have approved and that waits for others after it.
   const asks = [...waiting.captures.map(c => ({...c, path: 'captures', is: `capture ${String(c.number).padStart(4, '0')}`})), ...waiting.watches.map(w => ({...w, path: 'watches', is: `a watch (${told(w.when)})`}))]
     .sort((a, b) => approvedByMe(a) - approvedByMe(b));
@@ -858,9 +872,14 @@ async function loadApprovals() {
       : `<button class="primary" data-path="${a.path}" data-id="${a.id}" data-act="approve" title="${me.approvalsNeeded > 1 ? 'Give your approval. It starts with the last one it needs.' : 'Let it start'}">Approve</button><button data-path="${a.path}" data-id="${a.id}" data-act="deny" title="Refuse the request. It will not start.">Deny</button>`}</span></div>`).join('');
 }
 let capturesAsked = 0;
-async function loadCaptures() {
-  // Not waited for: the clusters are asked for it, and the captures are not to wait for them.
+function loadCaptures() {
+  // Ask the clusters about approvals when refreshing capture data. Changing
+  // the search, filter or page only changes which captures are listed.
   guard(loadApprovals, 'capturesProblem')();
+  return loadCapturePage();
+}
+
+async function loadCapturePage() {
   // The hub looks for the words, among all captures: the pages that are loaded here are the newest of what it found.
   // So it does with those in progress and those that have ended.
   const words = $('captureFind').value.split(/\s+/).filter(Boolean), asked = new URLSearchParams(words.length ? {q: words.join(' ')} : {});
@@ -875,7 +894,9 @@ async function loadCaptures() {
       asked.set('before', last.createdAt);
       asked.set('beforeNumber', last.number);
     }
-    const page = await call('GET', '/api/captures' + (asked.size ? '?' + asked : ''));
+    const page = await call('GET', '/api/captures' + (asked.size ? '?' + asked : '')).catch(err => {
+      if (mine === capturesAsked) throw err;
+    });
     // Asked anew meanwhile: this answer changes nothing, also not how many pages are loaded.
     if (mine !== capturesAsked) return;
     all.push(...page);
@@ -1231,7 +1252,7 @@ $('watches').onclick = guard(async e => {
   await loadWatches();
 }, 'watchesProblem');
 // A search begins with its newest page.
-$('captureFind').oninput = guard(() => { pages = 1; return loadCaptures(); }, 'capturesProblem');
+$('captureFind').oninput = guard(() => { pages = 1; return loadCapturePage(); }, 'capturesProblem');
 $('auditOlder').onclick = guard(() => loadAudit(false), 'auditProblem');
 $('auditLive').onclick = guard(async () => {
   auditLive = !auditLive;
@@ -1240,14 +1261,14 @@ $('auditLive').onclick = guard(async () => {
   // What happened meanwhile is asked for anew: also what no hint told of.
   if (auditLive) await followAudit();
 }, 'auditProblem');
-$('older').onclick = guard(async () => { pages++; await loadCaptures(); }, 'capturesProblem');
+$('older').onclick = guard(async () => { pages++; await loadCapturePage(); }, 'capturesProblem');
 $('states').onclick = guard(async e => {
   if (!e.target.dataset.filter) return;
   captureFilter = e.target.dataset.filter;
   for (const b of $('states').children) b.classList.toggle('on', b === e.target);
   // What is asked for anew begins with its newest page.
   pages = 1;
-  await loadCaptures();
+  await loadCapturePage();
 }, 'capturesProblem');
 $('approvals').onclick = guard(async e => {
   const {path, id, act} = e.target.dataset;
