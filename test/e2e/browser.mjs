@@ -1036,6 +1036,30 @@ await check('desk: a line that drops is said, and one that is back is followed a
     window.EventSource = Real; await new Promise(r => setTimeout(r, 5000)); out.after = !document.getElementById('away').hidden; return JSON.stringify(out)`));
   if (stuck.opened < 2 || stuck.opened > 4 || !stuck.said || stuck.after) throw new Error('a stream that fails while the hub answers: ' + JSON.stringify(stuck));
 });
+await check('desk: a link to an older capture reads each page once', async () => {
+  await open(hub + '/#captures');
+  await until('the list', `return document.querySelector('.capture')`);
+  const result = await run(`const real = window.fetch, cursors = [];
+    const rows = Array.from({length: 2 * pageSize + 1}, (_, i) => ({
+      id: 'linked-' + i, number: 200 - i, createdAt: new Date(1700000000000 - i * 1000).toISOString(),
+      state: 'Completed', recordings: [], tasks: [], artifacts: []
+    }));
+    window.fetch = (url, ...args) => {
+      const address = new URL(url, location.href);
+      if (address.pathname !== '/api/captures') return real(url, ...args);
+      const before = address.searchParams.get('before');
+      cursors.push(before);
+      const offset = before ? rows.findIndex(c => c.createdAt === before) + 1 : 0;
+      return Promise.resolve(new Response(JSON.stringify(rows.slice(offset, offset + pageSize))));
+    };
+    const target = rows.at(-1).id;
+    try {
+      pages = 1; sought = target; toggled.set(target, true);
+      await loadCaptures();
+      return JSON.stringify({pages: cursors.length, found: !!document.querySelector('.capture.open[data-capture="' + target + '"]')});
+    } finally { window.fetch = real; pages = 1; sought = ''; toggled.delete(target); }`);
+  if (result !== '{"pages":3,"found":true}') throw new Error('opening the third page: ' + result);
+});
 // The search of the captures asks the hub, which looks through all of them and not through the page that is
 // loaded; the hub finds a kind of evidence by the name the console shows it under, so the two name them alike.
 await check('desk: the search of the captures asks the hub', async () => {

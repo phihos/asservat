@@ -839,14 +839,17 @@ async function loadCaptures() {
   if (captureFilter !== 'all') asked.set('state', captureFilter);
   // Every letter of a search asks anew, and an answer may come after that to a later question: only the last one asked is shown.
   const mine = ++capturesAsked;
-  let all = [];
+  const all = [];
+  let lookingFor = sought;
   for (let i = 0; i < pages; i++) {
     if (all.length) asked.set('before', all.at(-1).createdAt);
     const page = await call('GET', '/api/captures' + (asked.size ? '?' + asked : ''));
     // Asked anew meanwhile: this answer changes nothing, also not how many pages are loaded.
     if (mine !== capturesAsked) return;
-    all = all.concat(page);
+    all.push(...page);
     if (page.length < pageSize) { pages = i + 1; break; }
+    if (lookingFor && page.some(c => c.id === lookingFor)) lookingFor = '';
+    if (lookingFor && i + 1 === pages) pages++;
   }
   $('olderLine').hidden = all.length < pages * pageSize;
   // The count beside "Captures" is the hub's, of all that are in progress and not of what is listed: one that
@@ -953,9 +956,6 @@ async function loadCaptures() {
     const card = document.querySelector(`.capture[data-capture="${CSS.escape(sought)}"]`);
     if (card) {
       card.scrollIntoView({block: 'center'}); card.classList.add('fresh'); sought = '';
-    } else if (!$('olderLine').hidden) {
-      pages++;
-      return loadCaptures(); // it is further back
     } else {
       sought = '';
       $('capturesProblem').textContent = 'This capture is not there any more, or not yours to see.';
