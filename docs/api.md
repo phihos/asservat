@@ -112,6 +112,9 @@ are listed in the [design](design.md#evidence-kinds).
 | `GET /api/captures/<id>/artifacts/<pod>/<file>` | Downloads a file in its own format. `X-Checksum-Sha256` and the `ETag` carry its checksum. |
 | `GET /api/captures/<id>/archive` | Downloads all files of the capture as one tar, with `SHA256SUMS`. |
 
+Both download paths accept `HEAD` for their headers. A file reports its full
+size and checksum even when the request includes `Range`.
+
 A download that broke off can be taken up where it stopped: the hub answers
 a request for one range of bytes (`Range: bytes=<n>-`), which `curl -C -`
 sends for you.
