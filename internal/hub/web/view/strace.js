@@ -64,14 +64,18 @@ function finish(c, tail) {
 }
 const duration = s => s === undefined ? '' : s >= 1 ? s.toFixed(3) + ' s' : s >= 0.001 ? (s * 1000).toFixed(3) + ' ms' : Math.round(s * 1e6) + ' µs';
 
-export default async function (root, {capture}) {
+export default async function (root, {capture, artifact}) {
   const {text, truncated} = await loadText();
   const calls = parse(text);
-  // strace prints the time of day, in UTC as the agent runs; the capture gives the day.
-  const requested = Date.parse(capture.createdAt) / 1000, midnight = Date.parse(capture.createdAt.slice(0, 10) + 'T00:00:00Z') / 1000;
+  // strace prints UTC time of day. A capture can wait for approval or
+  // an agent, so use the start of this pod's recording when it is known.
+  const pod = artifact.name.split('/')[0];
+  const task = capture.tasks?.find(t => t.pod === pod);
+  const started = Date.parse(task?.recordings?.find(r => r.kind === 'strace')?.startedAt || capture.createdAt) / 1000;
+  const midnight = Math.floor(started / 86400) * 86400;
   const momentOf = c => {
     const [h, m, s] = c.time.split(':').map(Number), at = midnight + h * 3600 + m * 60 + s;
-    return at < requested - 43200 ? at + 86400 : at; // past midnight
+    return at < started - 43200 ? at + 86400 : at; // past midnight
   };
   root.innerHTML = markup;
   let visible = calls, selected = null;

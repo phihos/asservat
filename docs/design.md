@@ -939,7 +939,8 @@ the log line, the trace entry, the stack, the base of a comparison), so a
 copied link leads there. Logs, packets and system calls of a capture share
 a clock: for a selected line, packet, call or event, the page offers the
 capture's other such files at that moment, and each opens at the first
-entry from then on. A trace's times of day are placed on the capture's day.
+entry from then on. A system call trace takes its date from the start of the pod's recording.
+Older captures without that field use the request date.
 The file's name in the viewer's bar is the choice among the capture's files
 that have a viewer.
 
