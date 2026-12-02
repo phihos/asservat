@@ -1376,11 +1376,7 @@ func (h *Hub) remove(ctx context.Context, id string) error {
 }
 
 func (h *Hub) download(w http.ResponseWriter, r *http.Request, u User) error {
-	c, err := h.visible(r.Context(), u, r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	a, err := h.Store.Artifact(r.Context(), c.ID, r.PathValue("name"))
+	c, a, err := h.visibleArtifact(r.Context(), u, r.PathValue("id"), r.PathValue("name"))
 	if err != nil {
 		return err
 	}

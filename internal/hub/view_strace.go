@@ -161,11 +161,7 @@ var errNoTrace = errStatus{http.StatusBadRequest, "summary is for system call tr
 // summary serves a trace's summary to the viewer, which loads only the
 // beginning of a large trace and could not sum up the rest.
 func (h *Hub) summary(w http.ResponseWriter, r *http.Request, u User) error {
-	c, err := h.visible(r.Context(), u, r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	a, err := h.Store.Artifact(r.Context(), c.ID, r.PathValue("name"))
+	c, a, err := h.visibleArtifact(r.Context(), u, r.PathValue("id"), r.PathValue("name"))
 	if err != nil {
 		return err
 	}
