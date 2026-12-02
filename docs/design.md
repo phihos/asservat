@@ -658,9 +658,9 @@ shows what the tool would show.
 | Heap dump of Java (`*.hprof`) or of .NET (`*.gcdump`) | Like the first views of a heap analyser (VisualVM, Eclipse MAT, PerfView): a summary, the histogram of classes with the number and size of their objects, narrowed by name and sorted, the biggest single objects, and for Java the kinds of GC roots and the threads' stacks | The hub |
 | Core dump | Like a debugger's view of a stopped program (Visual Studio Code): threads, for a Go program goroutines, call stack, the frame's variables, instructions and registers, modules, memory map | gdb, and Delve for a Go program, on the node, when the core is recorded |
 
-The hub reads a heap dump itself, once and as a stream, so its memory does
-not grow with the dump: it counts the objects of each class and keeps no
-object. The sizes are the objects' own ("shallow"), computed as heap
+The hub reads a heap dump once as a stream and counts objects by class.
+It retains summary data and metadata, including a table of Java names
+indexed by the string IDs in the dump. It discards object contents. The sizes are the objects' own ("shallow"), computed as heap
 analysers do; for a JVM with compressed references, which is taken to be so
 when the objects lie within 32 GiB, they are the figures of the JVM's own
 class histogram. What an object keeps alive ("retained size", dominators,

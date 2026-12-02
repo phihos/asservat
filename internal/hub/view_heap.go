@@ -168,7 +168,7 @@ func summarizeHeap(dump io.Reader) (*heapSummary, error) {
 	}
 	sum := &heapSummary{Format: strings.TrimSuffix(format, "\x00"), IDSize: h.idSize, Time: int64(binary.BigEndian.Uint64(stamp)), Roots: map[string]int{}, Threads: []heapThread{}}
 
-	strs := map[uint64]string{}       // the names of classes, methods and files
+	strs := map[uint64]string{}       // strings by ID, which other records refer to
 	classNames := map[uint64]uint64{} // class object -> name
 	classSerials := map[uint32]uint64{}
 	classes := map[uint64]*heapTally{} // by class object; primitive arrays by their type's number
@@ -183,8 +183,6 @@ func summarizeHeap(dump io.Reader) (*heapSummary, error) {
 	frames := map[uint64]frame{}
 	traces := map[uint32][]uint64{} // stack trace -> frames
 	threads := map[uint32]uint32{}  // thread -> stack trace
-	wanted := map[uint64]bool{}     // strings that name a class, a method or a file
-	pending := map[uint64][]byte{}  // strings read before it was known whether they are wanted
 	align := func(n int64) int64 { return (n + 7) &^ 7 }
 	// count adds an object: an array by its size both ways, an object of a
 	// class by its size in the dump until the classes' layouts are known.
@@ -233,24 +231,19 @@ func summarizeHeap(dump io.Reader) (*heapSummary, error) {
 			// short: of a longer string its beginning, so that a dump of
 			// strings is not held in memory whole.
 			size := int64(length) - int64(h.idSize)
-			text, err := io.ReadAll(io.LimitReader(h.r, min(size, heapName)))
-			if err == nil && int64(len(text)) != min(size, heapName) {
-				err = io.ErrUnexpectedEOF
-			}
-			if err == nil && size > heapName {
-				if n, e := io.CopyN(io.Discard, h.r, size-heapName); e != nil || n != size-heapName {
-					err = io.ErrUnexpectedEOF
-				}
-			}
+			// A name fits in the reader's buffer. Copy its actual bytes once:
+			// the record that uses this ID may precede or follow the string.
+			keep := int(min(size, heapName))
+			text, err := h.r.Peek(keep)
 			if err != nil {
 				return nil, truncated(err)
 			}
-			// Most strings name fields. Kept are those that a class, a
-			// method or a file is named by, which is known later.
-			if wanted[id] {
-				strs[id] = string(text)
-			} else {
-				pending[id] = text
+			strs[id] = string(text)
+			h.r.Discard(keep) // Peek found all keep bytes.
+			if size > int64(keep) {
+				if err := h.skip(size - int64(keep)); err != nil {
+					return nil, truncated(err)
+				}
 			}
 		case 0x02: // a loaded class
 			serial, _ := h.u4()
@@ -262,7 +255,6 @@ func summarizeHeap(dump io.Reader) (*heapSummary, error) {
 			}
 			classNames[class], classSerials[serial] = name, class
 			sum.Loaded++
-			want(name, wanted, pending, strs)
 		case 0x04: // a stack frame
 			id, _ := h.id()
 			method, _ := h.id()
@@ -274,8 +266,6 @@ func summarizeHeap(dump io.Reader) (*heapSummary, error) {
 				return nil, truncated(err)
 			}
 			frames[id] = frame{method: method, file: file, class: class, line: int32(line)}
-			want(method, wanted, pending, strs)
-			want(file, wanted, pending, strs)
 		case 0x05: // a stack trace
 			serial, _ := h.u4()
 			h.u4()
@@ -519,15 +509,6 @@ func summarizeHeap(dump io.Reader) (*heapSummary, error) {
 	}
 	sort.Slice(sum.Threads, func(i, j int) bool { return sum.Threads[i].Serial < sum.Threads[j].Serial })
 	return sum, nil
-}
-
-// want keeps the string with an ID, now or when it is read.
-func want(id uint64, wanted map[uint64]bool, pending map[uint64][]byte, strs map[uint64]string) {
-	wanted[id] = true
-	if text, ok := pending[id]; ok {
-		strs[id] = string(text)
-		delete(pending, id)
-	}
 }
 
 // truncated names the end of a dump in the middle of a record.
