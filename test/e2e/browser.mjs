@@ -765,6 +765,29 @@ await check('desk: a saved process and profile endpoint survive discovery on rel
 // With the keyboard alone: what Enter leads to is where the keyboard goes on. The button that opens the form
 // goes away with that, and "Next" stays while the step above it changes; without a place to stand, the next Tab
 // began at the top of the page and a screen reader said nothing of what had come.
+for (const [when, list] of [['now', 'captures'], ['restart', 'watches']]) {
+  await check(`desk: a created request opens its ${list} list even if refreshing fails`, async () => {
+    await open(hub + '/#new');
+    if (!(await choose())) throw new Error('no workload to choose');
+    const result = await run(`events?.close();
+      for (const box of document.querySelectorAll('input[name=kind]')) box.checked = box.value === 'pod-state';
+      document.querySelector('input[name=when][value="${when}"]').checked = true;
+      const real = window.fetch, requests = [];
+      window.fetch = async (url, options) => {
+        requests.push(options.method + ' ' + url);
+        return options.method === 'POST' ? Response.json({id: 'synthetic-request'}) :
+          Response.json({error: 'Fixture list unavailable'}, {status: 503});
+      };
+      try {
+        await $('captureForm').onsubmit(new Event('submit'));
+        return {requests, hash: location.hash, draft: sessionStorage.getItem('newCapture'), message: $('${list}Problem').innerText, visible: !$('app').hidden && !document.querySelector('[data-view="${list}"]').hidden};
+      } finally { window.fetch = real; }`);
+    if (result.requests.filter(r => r.startsWith('POST ')).join(',') !== 'POST /api/' + list || result.draft || result.hash !== '#' + list ||
+        !result.visible || !result.message.includes('Fixture list unavailable') || !/created/i.test(result.message)) {
+      throw new Error('after the hub accepted the request: ' + JSON.stringify(result));
+    }
+  });
+}
 await check('desk: the keyboard goes on where Enter led to', async () => {
   await send('Emulation.setDeviceMetricsOverride', {width: 1400, height: 900, deviceScaleFactor: 1, mobile: false});
   await open(hub + '/#captures');
