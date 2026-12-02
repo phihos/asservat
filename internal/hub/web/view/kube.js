@@ -24,6 +24,7 @@ function stateOf(state) {
   if (state.running) return ['Running', 'ok', `since ${when(state.running.startedAt)}`];
   if (state.waiting) return [state.waiting.reason || 'Waiting', 'warn', esc(state.waiting.message || '')];
   const t = state.terminated;
+  if (!t) return ['Waiting', 'warn', '']; // Kubernetes defaults an empty ContainerState to waiting.
   return [t.reason || 'Terminated', t.exitCode ? 'bad' : 'done', `exit code ${esc(t.exitCode)}${t.signal ? `, signal ${esc(t.signal)}` : ''} · ${when(t.startedAt)} to ${when(t.finishedAt)}${t.message ? ' · ' + esc(t.message) : ''}`];
 }
 // The pod's status as "kubectl get pods" words it: the reason of a container that is not running wins over the phase.
