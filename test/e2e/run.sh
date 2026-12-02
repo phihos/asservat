@@ -358,7 +358,9 @@ for a in identity.css mark.svg barlow-condensed-700.woff2 ibm-plex-sans-400.woff
 
 log "what runs and who talks: the choices for a process and a packet filter (edge)"
 processes=$(ok "$ALICE" GET '/api/clusters/edge/namespaces/shop/processes?workload=Deployment/web')
-jq -e '(.pods | length == 2) and (.processes[0] | .container == "web" and .executable == "/bin/sh" and .main and .pods == 2 and .processes == 2) and ([.processes[].executable] | index("/bin/httpd") != null)' <<<"$processes" >/dev/null || fail "processes: $processes"
+# The shell is the main process in both pods. A snapshot can also catch
+# its forked child before it has executed the next command in the loop.
+jq -e '(.pods | length == 2) and (.processes[0] | .container == "web" and .executable == "/bin/sh" and .main and .pods == 2 and .processes >= .pods) and ([.processes[].executable] | index("/bin/httpd") != null)' <<<"$processes" >/dev/null || fail "processes: $processes"
 [ "$(status "$MALLORY" POST '/api/clusters/edge/namespaces/shop/traffic?workload=Deployment/web')" = 403 ] || fail "mallory sampled traffic"
 sample=$(ok "$ALICE" POST '/api/clusters/edge/namespaces/shop/traffic?workload=Deployment/web&seconds=3')
 flow=$(jq -c '.flows[] | select(.direction == "local" and .port == 8080)' <<<"$sample")

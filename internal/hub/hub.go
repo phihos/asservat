@@ -1400,6 +1400,11 @@ func (h *Hub) download(w http.ResponseWriter, r *http.Request, u User) error {
 	etag := `"` + a.SHA256 + `"`
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("ETag", etag)
+	// Range applies to GET. HEAD reports the complete file's metadata.
+	if r.Method == http.MethodHead {
+		w.Header().Set("Content-Length", strconv.FormatInt(a.Size, 10))
+		return nil
+	}
 	from, to, ranged := byteRange(r.Header.Get("Range"), a.Size)
 	if match := r.Header.Get("If-Range"); match != "" && match != etag {
 		ranged = false
@@ -1472,6 +1477,9 @@ func (h *Hub) downloadAll(w http.ResponseWriter, r *http.Request, u User) error 
 	dir := fmt.Sprintf("capture-%04d", c.Number)
 	w.Header().Set("Content-Type", "application/x-tar")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", dir+".tar"))
+	if r.Method == http.MethodHead {
+		return nil
+	}
 	out := tar.NewWriter(w)
 	// The headers are sent: what fails from here on ends the response, which tells the client.
 	abort := func(err error) error {
