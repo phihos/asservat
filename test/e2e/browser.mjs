@@ -153,6 +153,20 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     await run(`sessionStorage.setItem('token', ${JSON.stringify(token)}); location.reload()`);
     await until('the list of captures', `return !document.getElementById('app').hidden && document.querySelector('.capture, #noCaptures:not([hidden])')`);
   });
+  if (size === 'desk') await check('text preview at the size limit', async () => {
+    await run(`const {textPreview} = await import('/view/common.js');
+      for (const tail of ['d', 'def']) {
+        const stream = new ReadableStream({start(controller) {
+          const encoder = new TextEncoder();
+          controller.enqueue(encoder.encode('abc'));
+          controller.enqueue(encoder.encode(tail));
+          controller.close();
+        }});
+        const page = await textPreview(stream, 4);
+        if (page.text !== 'abcd' || page.truncated !== (tail.length > 1))
+          throw new Error('preview of abc' + tail + ' was ' + JSON.stringify(page));
+      }`);
+  });
   for (const view of ['captures', 'watches', 'clusters']) await check(`${size}: ${view}`, async () => {
     await run(`location.hash = '#${view}'`);
     await until('the page ' + view, `return !document.querySelector('[data-view=${view}]').hidden`);
