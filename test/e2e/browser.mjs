@@ -1417,6 +1417,28 @@ await check('desk: a line that drops is said, and one that is back is followed a
     window.EventSource = Real; await new Promise(r => setTimeout(r, 5000)); out.after = !document.getElementById('away').hidden; return JSON.stringify(out)`));
   if (stuck.opened < 2 || stuck.opened > 4 || !stuck.said || stuck.after) throw new Error('a stream that fails while the hub answers: ' + JSON.stringify(stuck));
 });
+await check('desk: administrators see the approval controls they can use', async () => {
+  await open(hub + '/?synthetic-self-approval#captures');
+  await until('the console', `return formRestored && $('loading').hidden`);
+  const result = await run(`const user = me, real = window.fetch;
+    try {
+      me = {...me, admin: true, name: 'fixture-admin', selfApproval: false};
+      const own = {id:'own', requester:me.name, sensitive:true, number:1, state:'PendingApproval', recordings:[], artifacts:[], tasks:[]};
+      window.fetch = async url => Response.json(url.endsWith('/progress') ? {active:2} : [own, {...own, id:'other', requester:'another', approvals:[]}]);
+      const controls = async () => {
+        await loadWatches(false); await loadCapturePage();
+        return ['captures', 'watches'].map(list => [...$(list).querySelectorAll('button[data-act=approve]')].map(b => b.dataset.id).sort().join(','));
+      };
+      const disabled = await controls();
+      me.selfApproval = true;
+      const enabled = await controls();
+      own.approvals = [me.name];
+      return [disabled, enabled, await controls()];
+    } finally { me = user; window.fetch = real; }`);
+  if (JSON.stringify(result) !== JSON.stringify([['other','other'], ['other,own','other,own'], ['other','other']])) {
+    throw new Error('approval buttons with self-approval disabled, enabled and already given: ' + JSON.stringify(result));
+  }
+});
 await check('desk: a delayed approval list cannot bring back a withdrawn request', async () => {
   await open(hub + '/?synthetic-approval-list#captures');
   await until('the form has loaded', `return formRestored && document.getElementById('loading').hidden`);

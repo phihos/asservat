@@ -1211,7 +1211,9 @@ files asks first.
 - Nobody approves their own request, unless the installation allows it to
   its administrators (`hub.allowSelfApproval`, for a single administrator). Where it
   does, an administrator's sensitive requests and watches start without a
-  separate approval and are recorded as approved by themselves.
+  separate approval and are recorded as approved by themselves. The capture
+  and watch lists show the administrator an Approve button only when they
+  can give that approval.
 - With `hub.approvals` above 1 a request that needs approval needs that
   many, each of another person and none of the requester. It stays
   `PendingApproval`, with the names of those who approved so far
