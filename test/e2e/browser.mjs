@@ -494,6 +494,17 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       if (broken) throw new Error('an address of a core is broken over several lines');
     }
     await run(`document.querySelector('#root .row, #root .c, #root .l, #root .g')?.click()`); await sleep(150);
+    if (size === 'desk' && file.name.endsWith('/pod.json')) {
+      const states = await run(`const {default: render} = await import('/view/kube.js'), real = window.fetch;
+        const pod = {metadata: {name: 'starting'}, spec: {containers: [{name: 'web'}, {name: 'worker'}]},
+          status: {phase: 'Pending', containerStatuses: [{name: 'web', state: {}, restartCount: 0}]}};
+        window.fetch = async () => Response.json(pod);
+        try {
+          await render(document.getElementById('root'));
+          return [...document.querySelectorAll('.container h3 .badge')].map(b => b.textContent);
+        } finally { window.fetch = real; }`);
+      if (states.join(', ') !== 'Waiting, Unknown') throw new Error('container states in a pending pod: ' + states);
+    }
     if (file.name.endsWith('/jvm-threaddump.txt')) {
       const menus = await run(`return ['files', 'moment'].map(id =>
         [...document.getElementById(id).options].some(o => o.value.endsWith('/jvm-histogram.txt')))`);

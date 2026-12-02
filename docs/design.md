@@ -628,6 +628,9 @@ cgroup by the container's ID in its path, except for its own container,
 whose cgroup the kernel shows it without one: there it takes the processes
 whose cgroup reads like its own.
 
+The pod overview shows an empty container state as Waiting, the Kubernetes
+default. A container without a reported status appears as Unknown.
+
 For a capture the agent asks the API server for each pod it records, and
 for its events and logs where those are recorded: a few requests for
 each pod of the workload on its node, all at once. Its client does not
