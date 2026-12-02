@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"asservat.local/asservat/internal/hub"
 )
 
 // A capture goes home in one piece: a tar of its files as they are, in
@@ -72,5 +74,49 @@ func TestACaptureDownloadsAsOneArchive(t *testing.T) {
 	}
 	if _, b := f.call("root-token", "GET", "/api/audit?limit=5", nil); !strings.Contains(string(b), `"capture.download"`) {
 		t.Fatalf("the audit log does not say that the capture was downloaded: %s", b)
+	}
+}
+
+func TestDownloadHeaders(t *testing.T) {
+	const file = "api-1/app.log"
+	content := []byte("a synthetic log line")
+	var blobs countingBlobs
+	f, capture, _ := viewed(t, map[string][]byte{file: content}, func(c *hub.Config) {
+		blobs.Blobs = c.Blobs
+		c.Blobs = &blobs
+	})
+	head := func(path, token string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodHead, f.url+"/api/captures/"+capture+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Range", "bytes=0-1")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if b, err := io.ReadAll(res.Body); err != nil || len(b) != 0 {
+			t.Fatalf("HEAD %s body: %q, %v", path, b, err)
+		}
+		return res
+	}
+	sum := sha256.Sum256(content)
+	checksum := hex.EncodeToString(sum[:])
+	res := head("/artifacts/"+file, "alice-token")
+	if res.StatusCode != 200 || res.ContentLength != int64(len(content)) || res.Header.Get("ETag") != `"`+checksum+`"` || res.Header.Get("Content-Range") != "" {
+		t.Errorf("HEAD with Range: %d %v", res.StatusCode, res.Header)
+	}
+	before := blobs.gets.Load()
+	res = head("/archive", "alice-token")
+	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "application/x-tar" || blobs.gets.Load() != before {
+		t.Errorf("archive HEAD: %d %v, opened %d files", res.StatusCode, res.Header, blobs.gets.Load()-before)
+	}
+	for _, path := range []string{"/artifacts/" + file, "/archive"} {
+		if res := head(path, "mallory-token"); res.StatusCode != 404 {
+			t.Errorf("another user received headers for %s: %d", path, res.StatusCode)
+		}
 	}
 }

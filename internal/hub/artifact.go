@@ -66,6 +66,10 @@ type window struct {
 // tells that it was the end that was wanted.
 func (s *window) full() bool { return s.max == 0 }
 
+// Writers may read these zeros concurrently. io.Writer requires them to
+// leave the supplied bytes unchanged.
+var windowZeros [32 << 10]byte
+
 // Skip takes zeros of a hole (holes.Skipper): those before the window are
 // passed over at once, however many, and those in it are written.
 func (s *window) Skip(zeros int64) error {
@@ -73,8 +77,8 @@ func (s *window) Skip(zeros int64) error {
 		s.skip -= before
 		zeros -= before
 	}
-	for chunk := make([]byte, 32<<10); zeros > 0; {
-		n, err := s.Write(chunk[:min(zeros, int64(len(chunk)))])
+	for zeros > 0 {
+		n, err := s.Write(windowZeros[:min(zeros, int64(len(windowZeros)))])
 		zeros -= int64(n)
 		if err != nil {
 			return err
