@@ -1221,6 +1221,17 @@ func (h *Hub) stopCapture(w http.ResponseWriter, r *http.Request, u User) error 
 	return h.Stop(r.Context(), u, r.PathValue("id"))
 }
 
+// Stop and cancel apply to all of a capture's tasks on the receiving node.
+func (h *Hub) sendCaptureControl(c api.Capture, kind string) {
+	sent := make(map[string]bool)
+	for _, task := range c.Tasks {
+		if !sent[task.Node] {
+			h.agents.send(c.Cluster, task.Node, api.Command{Type: kind, ID: c.ID})
+			sent[task.Node] = true
+		}
+	}
+}
+
 // Stop ends a running capture of the user's before its time and keeps what
 // it has recorded so far.
 func (h *Hub) Stop(ctx context.Context, u User, id string) error {
@@ -1243,9 +1254,7 @@ func (h *Hub) stop(ctx context.Context, c api.Capture, actor string, detail any)
 	if !stopped {
 		return errStatus{http.StatusConflict, "the capture is not running"}
 	}
-	for _, t := range c.Tasks {
-		h.agents.send(c.Cluster, t.Node, api.Command{Type: "stop", ID: c.ID})
-	}
+	h.sendCaptureControl(c, "stop")
 	h.notify(c.ID)
 	return h.Store.Audit(ctx, actor, "capture.stop", c.ID, detail)
 }
@@ -1337,9 +1346,7 @@ func (h *Hub) cancelCapture(w http.ResponseWriter, r *http.Request, u User) erro
 	if !ok {
 		return errStatus{http.StatusConflict, "the capture has already finished"}
 	}
-	for _, t := range c.Tasks {
-		h.agents.send(c.Cluster, t.Node, api.Command{Type: "cancel", ID: c.ID})
-	}
+	h.sendCaptureControl(c, "cancel")
 	h.notify(c.ID)
 	return h.Store.Audit(r.Context(), u.Name, "capture.cancel", c.ID, nil)
 }
@@ -1349,9 +1356,7 @@ func (h *Hub) deleteCapture(w http.ResponseWriter, r *http.Request, u User) erro
 	if err != nil {
 		return err
 	}
-	for _, t := range c.Tasks {
-		h.agents.send(c.Cluster, t.Node, api.Command{Type: "cancel", ID: c.ID})
-	}
+	h.sendCaptureControl(c, "cancel")
 	if err := h.remove(r.Context(), c.ID); err != nil {
 		return err
 	}
