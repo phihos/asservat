@@ -173,7 +173,7 @@ func summarizeHeap(dump io.Reader) (*heapSummary, error) {
 	classSerials := map[uint32]uint64{}
 	classes := map[uint64]*heapTally{} // by class object; primitive arrays by their type's number
 	layouts := map[uint64]heapLayout{}
-	var biggest []heapTally
+	var biggest largestObjects[heapTally]
 	lowest, highest := ^uint64(0), uint64(0) // the addresses of the objects
 	type frame struct {
 		method, file uint64
@@ -199,7 +199,7 @@ func summarizeHeap(dump io.Reader) (*heapSummary, error) {
 		c.compressed += object.compressed
 		c.plain += object.plain
 		sum.Objects++
-		biggest = keepBiggest(biggest, object, func(t heapTally) int64 { return t.plain })
+		biggest.add(object, func(t heapTally) int64 { return t.plain })
 	}
 	ref := int64(h.idSize)
 
@@ -495,7 +495,7 @@ func summarizeHeap(dump io.Reader) (*heapSummary, error) {
 		}
 		return a.Name < b.Name
 	})
-	for _, o := range biggest {
+	for _, o := range biggest.items {
 		sum.Biggest = append(sum.Biggest, heapObject{Class: named(o.class), Bytes: sizeOf(o), Length: o.length, Array: o.array})
 	}
 	sort.SliceStable(sum.Biggest, func(i, j int) bool { return sum.Biggest[i].Bytes > sum.Biggest[j].Bytes })
@@ -617,22 +617,31 @@ func (h *Hub) heapPages(ctx context.Context, a storedArtifact) (map[string]http.
 	})}, nil
 }
 
-// keepBiggest adds an object to the list of the biggest, in place of the
-// smallest once the list is full.
-func keepBiggest[T any](biggest []T, object T, size func(T) int64) []T {
-	if len(biggest) < biggestObjects {
-		return append(biggest, object)
+// largestObjects remembers the smallest retained object so that an object
+// that does not make the list needs just one comparison.
+type largestObjects[T any] struct {
+	items []T
+	least int
+}
+
+func (l *largestObjects[T]) add(object T, size func(T) int64) {
+	if len(l.items) < biggestObjects {
+		l.items = append(l.items, object)
+		if size(object) < size(l.items[l.least]) {
+			l.least = len(l.items) - 1
+		}
+		return
 	}
-	least := 0
-	for i := range biggest {
-		if size(biggest[i]) < size(biggest[least]) {
-			least = i
+	if size(object) <= size(l.items[l.least]) {
+		return
+	}
+	l.items[l.least] = object
+	l.least = 0
+	for i := 1; i < len(l.items); i++ {
+		if size(l.items[i]) < size(l.items[l.least]) {
+			l.least = i
 		}
 	}
-	if size(object) > size(biggest[least]) {
-		biggest[least] = object
-	}
-	return biggest
 }
 
 // A .NET heap dump of the kind dotnet-gcdump and dotnet-monitor write
@@ -773,7 +782,7 @@ func summarizeDotnetHeap(dump io.Reader) (*heapSummary, error) {
 		kind int32
 		size int64
 	}
-	var biggest []single
+	var biggest largestObjects[single]
 	for _, place := range places {
 		if place < at || place >= uint32(length) {
 			continue // the same record again, or none
@@ -809,7 +818,7 @@ func summarizeDotnetHeap(dump io.Reader) (*heapSummary, error) {
 		c.Bytes += int64(size)
 		sum.Objects++
 		sum.Bytes += int64(size)
-		biggest = keepBiggest(biggest, single{index, int64(size)}, func(s single) int64 { return s.size })
+		biggest.add(single{index, int64(size)}, func(s single) int64 { return s.size })
 	}
 	sum.Loaded = len(kinds)
 	for _, c := range types {
@@ -822,8 +831,8 @@ func summarizeDotnetHeap(dump io.Reader) (*heapSummary, error) {
 		}
 		return a.Name < b.Name
 	})
-	sort.SliceStable(biggest, func(i, j int) bool { return biggest[i].size > biggest[j].size })
-	for _, o := range biggest {
+	sort.SliceStable(biggest.items, func(i, j int) bool { return biggest.items[i].size > biggest.items[j].size })
+	for _, o := range biggest.items {
 		sum.Biggest = append(sum.Biggest, heapObject{Class: kinds[o.kind].name, Bytes: o.size})
 	}
 	return sum, nil
