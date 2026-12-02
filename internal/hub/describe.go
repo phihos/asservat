@@ -225,11 +225,7 @@ func (h *Hub) describeAgain(ctx context.Context, capture, name string) (describe
 	if err != nil {
 		return false, "", err
 	}
-	err = h.plain(ctx, core, file)
-	if e := file.Close(); err == nil {
-		err = e
-	}
-	if err != nil {
+	if err := h.plainFile(ctx, core, file); err != nil {
 		return false, "", err
 	}
 	root := filepath.Join(dir, "root")
