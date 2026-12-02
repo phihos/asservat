@@ -504,14 +504,15 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     if (silent) throw new Error('the stack of a thread without frames is left empty: ' + silent);
     if (size === 'desk' && file.name.endsWith('/events.json')) {
       const shown = await run(`const {default: render} = await import('/view/kube.js'), real = window.fetch;
-        const events = [{eventTime: '2026-01-03T01:00:00Z', series: {count: 12, lastObservedTime: '2026-01-03T05:00:00Z'}},
-          {count: 2, lastTimestamp: '2026-01-03T03:00:00Z'}];
+        const events = [{eventTime: '2026-01-03T01:00:00Z', series: {count: 12, lastObservedTime: '2026-01-03T03:00:00.000002Z'}},
+          {count: 2, lastTimestamp: '2026-01-03T03:00:00Z'},
+          {series: {count: 3, lastObservedTime: '2026-01-03T03:00:00.000001Z'}}];
         window.fetch = async () => Response.json(events);
         try {
           await render(document.getElementById('root'));
           return [...document.querySelectorAll('.events tbody tr')].map(r => [r.dataset.at, r.cells[4].textContent]);
         } finally { window.fetch = real; }`);
-      if (JSON.stringify(shown) !== JSON.stringify([['2026-01-03T05:00:00Z', '12'], ['2026-01-03T03:00:00Z', '2']])) {
+      if (JSON.stringify(shown) !== JSON.stringify([['2026-01-03T03:00:00.000002Z', '12'], ['2026-01-03T03:00:00.000001Z', '3'], ['2026-01-03T03:00:00Z', '2']])) {
         throw new Error('latest event times and counts: ' + JSON.stringify(shown));
       }
     }

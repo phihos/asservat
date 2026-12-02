@@ -12,8 +12,8 @@ const markup = `
     <div id="tree"></div>
   </div>
 `;
-// Times to the second, in UTC as Kubernetes writes them.
-const when = t => t ? esc(String(t).replace('T', ' ').replace(/(\.\d+)?Z$/, ' UTC')) : '';
+// Keep the precision of the UTC timestamps Kubernetes records.
+const when = t => t ? esc(String(t).replace('T', ' ').replace(/(\.0+)?Z$/, ' UTC')) : '';
 const chips = o => Object.entries(o || {}).map(([k, v]) => `<span class="chip" title="${esc(k)}=${esc(v)}">${esc(k)}=${esc(v)}</span>`).join('') || '<span class="muted">none</span>';
 const rows = list => `<table class="props">${list.filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table>`;
 const badge = (text, kind) => `<span class="badge ${kind}">${esc(text)}</span>`;
@@ -91,8 +91,11 @@ function podOverview(pod) {
 function eventsOverview(events) {
   if (!events.length) return '<p class="muted">The pod had no events at the time of recording. Kubernetes keeps events for about an hour.</p>';
   const last = e => e.series?.lastObservedTime || e.lastTimestamp || e.eventTime || e.firstTimestamp || '';
+  // Every recorded time is UTC. Without its final Z, a whole second sorts
+  // before the fractional observations that follow it.
+  const order = e => last(e).slice(0, -1);
   return `<table class="grid events"><thead><tr><th>Type</th><th>Reason</th><th>Message</th><th>From</th><th>Count</th><th>First seen</th><th>Last seen</th></tr></thead><tbody>${
-    [...events].sort((a, b) => last(b).localeCompare(last(a))).map(e => `<tr class="${e.type === 'Warning' ? 'warning' : ''}" data-at="${esc(last(e))}" title="Select the event to open the logs, packets or calls of its moment"><td>${badge(e.type || 'Normal', e.type === 'Warning' ? 'warn' : 'done')}</td><td>${esc(e.reason || '')}</td><td>${esc(e.message || '')}</td><td>${esc(e.source?.component || e.reportingComponent || '')}</td><td>${esc(e.series?.count ?? e.count ?? 1)}</td><td>${when(e.firstTimestamp || e.eventTime)}</td><td>${when(last(e))}</td></tr>`).join('')}</tbody></table>`;
+    [...events].sort((a, b) => order(b).localeCompare(order(a))).map(e => `<tr class="${e.type === 'Warning' ? 'warning' : ''}" data-at="${esc(last(e))}" title="Select the event to open the logs, packets or calls of its moment"><td>${badge(e.type || 'Normal', e.type === 'Warning' ? 'warn' : 'done')}</td><td>${esc(e.reason || '')}</td><td>${esc(e.message || '')}</td><td>${esc(e.source?.component || e.reportingComponent || '')}</td><td>${esc(e.series?.count ?? e.count ?? 1)}</td><td>${when(e.firstTimestamp || e.eventTime)}</td><td>${when(last(e))}</td></tr>`).join('')}</tbody></table>`;
 }
 
 // The JSON tree. With a filter, only the values whose key or text matches
