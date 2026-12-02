@@ -1311,7 +1311,8 @@ files asks first.
   again from its beginning then. What a tool writes while it runs (packets,
   a profile from an endpoint) cannot be read again: a hub that is told to
   stop therefore ends the running captures as a user's stop does and waits
-  for the files that are on their way, up to 20 seconds of the 30 that
+  for connected agents to finish sending their files, including when a user
+  already asked the capture to stop. It waits up to 20 seconds of the 30 that
   Kubernetes gives it, so that they keep what they recorded. Only a hub
   that is killed cuts such an upload off; it is then lost, and its
   recording is reported as failed.
