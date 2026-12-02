@@ -1,0 +1,74 @@
+package hub
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"asservat.local/asservat/internal/api"
+)
+
+func TestCapturePageContinuesWithinTimestamp(t *testing.T) {
+	dsn := os.Getenv("ASSERVAT_TEST_DSN")
+	if dsn == "" {
+		t.Skip("ASSERVAT_TEST_DSN is not set")
+	}
+	ctx := t.Context()
+	store, err := OpenStore(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	who := "page-" + uuid.NewString()
+	defer store.db.Exec(ctx, "DELETE FROM captures WHERE requester = $1", who)
+	var numbers []int64
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	for range 3 {
+		var n int64
+		err := store.db.QueryRow(ctx, `INSERT INTO captures (id, requester, cluster, request, sensitive, state, created_at, expires_at)
+ VALUES ($1, $2, 'test', '{"kind":"logs"}', false, 'Completed', $3, $4) RETURNING number`,
+			uuid.NewString(), who, at, at.Add(time.Hour)).Scan(&n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		numbers = append(numbers, n)
+	}
+	h := Hub{Config: Config{Store: store}}
+	query := url.Values{"limit": {"1"}, "q": {who}}
+	list := func() []api.Capture {
+		t.Helper()
+		res := httptest.NewRecorder()
+		if err := h.listCaptures(res, httptest.NewRequest("GET", "/api/captures?"+query.Encode(), nil), User{Admin: true}); err != nil {
+			t.Fatal(err)
+		}
+		var captures []api.Capture
+		if err := json.Unmarshal(res.Body.Bytes(), &captures); err != nil {
+			t.Fatal(err)
+		}
+		return captures
+	}
+	for i := len(numbers) - 1; i >= 0; i-- {
+		captures := list()
+		if len(captures) != 1 {
+			t.Fatalf("page %d contained %d captures, want one", len(numbers)-i, len(captures))
+		}
+		if captures[0].Number != numbers[i] {
+			t.Errorf("page %d returned capture %d, want %d", len(numbers)-i, captures[0].Number, numbers[i])
+		}
+		query.Set("before", captures[0].CreatedAt.Format(time.RFC3339Nano))
+		query.Set("beforeNumber", strconv.FormatInt(captures[0].Number, 10))
+	}
+	if captures := list(); len(captures) != 0 {
+		t.Fatalf("extra page: %+v", captures)
+	}
+	query.Del("beforeNumber")
+	if captures := list(); len(captures) != 0 {
+		t.Fatalf("timestamp-only cursor included its boundary: %+v", captures)
+	}
+}

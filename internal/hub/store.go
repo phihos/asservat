@@ -213,7 +213,7 @@ func (s *Store) Capture(ctx context.Context, id string) (api.Capture, error) {
 	return c, err
 }
 
-// Captures lists captures created before the given time, newest first. An
+// Captures lists captures before the given (time, number) pair, newest first. An
 // empty requester lists everyone's.
 //
 // With words, only the captures in which every one of them is found: in
@@ -225,7 +225,7 @@ func (s *Store) Capture(ctx context.Context, id string) (api.Capture, error) {
 //
 // With active set, only those in progress (true) or those that have ended
 // (false).
-func (s *Store) Captures(ctx context.Context, requester string, shared []Place, before time.Time, limit int, words []string, active *bool) ([]api.Capture, error) {
+func (s *Store) Captures(ctx context.Context, requester string, shared []Place, before time.Time, beforeNumber int64, limit int, words []string, active *bool) ([]api.Capture, error) {
 	clusters, namespaces := make([]string, len(shared)), make([]string, len(shared))
 	for i, p := range shared {
 		clusters[i], namespaces[i] = p.Cluster, p.Namespace
@@ -240,7 +240,7 @@ func (s *Store) Captures(ctx context.Context, requester string, shared []Place, 
 	}
 	rows, err := s.db.Query(ctx, `SELECT `+captureColumns+` FROM captures c WHERE ($1 = '' OR c.requester = $1
   OR c.shared AND (c.cluster, c.request->>'namespace') IN (SELECT * FROM unnest($4::text[], $5::text[])))
- AND c.created_at < $2
+ AND (c.created_at, c.number) < ($2, $10)
  AND ($9::boolean IS NULL OR (c.state IN ('PendingApproval', 'Queued', 'Running')) = $9)
  AND NOT EXISTS (SELECT 1 FROM unnest($6::text[]) word WHERE position(word IN lower(concat_ws(' ',
    lpad(c.number::text, greatest(4, length(c.number::text)), '0'), c.cluster, c.request->>'namespace', c.request->>'workload', c.requester, c.request->>'reason', c.state,
@@ -249,7 +249,7 @@ func (s *Store) Captures(ctx context.Context, requester string, shared []Place, 
            ELSE jsonb_build_array(jsonb_build_object('kind', c.request->>'kind')) END) r
      LEFT JOIN unnest($7::text[], $8::text[]) k(kind, name) ON k.kind = r->>'kind'),
    (SELECT string_agg(t.pod, ' ') FROM tasks t WHERE t.capture_id = c.id)))) = 0)
- ORDER BY c.created_at DESC LIMIT $3`, requester, before, limit, clusters, namespaces, lower, kinds, names, active)
+ ORDER BY c.created_at DESC, c.number DESC LIMIT $3`, requester, before, limit, clusters, namespaces, lower, kinds, names, active, beforeNumber)
 	if err != nil {
 		return nil, err
 	}

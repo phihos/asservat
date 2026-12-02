@@ -999,7 +999,8 @@ The list of captures shows one line per capture: its number, state, what
 was recorded and why, where, when and by whom. Times in the console are
 those of the reader's clock, and say on request what they are in UTC, in
 which the recorded files say theirs. It is loaded a page at a
-time, the newest first. Its search asks the hub (`GET /api/captures?q=`),
+time, the newest first. Captures created at the same instant are ordered
+by descending capture number, so each appears once across pages. Its search asks the hub (`GET /api/captures?q=`),
 which looks through all captures that the user may see and not through the
 pages that are loaded: every word has to be found, in the number, cluster,
 namespace, workload, requester, reason, state, a kind of evidence by its
