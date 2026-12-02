@@ -213,6 +213,20 @@ func (s *Store) Capture(ctx context.Context, id string) (api.Capture, error) {
 	return c, err
 }
 
+// The console's capture list and its active count have the same scope.
+// Bind the requester and the paired cluster and namespace arrays first in both.
+const visibleCaptures = `($1 = '' OR c.requester = $1
+  OR c.shared AND (c.cluster, c.request->>'namespace') IN (SELECT * FROM unnest($2::text[], $3::text[])))`
+const activeCapture = `c.state IN ('PendingApproval', 'Queued', 'Running')`
+
+func placeColumns(shared []Place) ([]string, []string) {
+	clusters, namespaces := make([]string, len(shared)), make([]string, len(shared))
+	for i, p := range shared {
+		clusters[i], namespaces[i] = p.Cluster, p.Namespace
+	}
+	return clusters, namespaces
+}
+
 // Captures lists captures before the given (time, number) pair, newest first. An
 // empty requester lists everyone's.
 //
@@ -226,10 +240,7 @@ func (s *Store) Capture(ctx context.Context, id string) (api.Capture, error) {
 // With active set, only those in progress (true) or those that have ended
 // (false).
 func (s *Store) Captures(ctx context.Context, requester string, shared []Place, before time.Time, beforeNumber int64, limit int, words []string, active *bool) ([]api.Capture, error) {
-	clusters, namespaces := make([]string, len(shared)), make([]string, len(shared))
-	for i, p := range shared {
-		clusters[i], namespaces[i] = p.Cluster, p.Namespace
-	}
+	clusters, namespaces := placeColumns(shared)
 	kinds, names := []string{}, []string{}
 	for kind, name := range api.KindNames {
 		kinds, names = append(kinds, kind), append(names, name)
@@ -238,10 +249,9 @@ func (s *Store) Captures(ctx context.Context, requester string, shared []Place, 
 	for i, w := range words {
 		lower[i] = strings.ToLower(w)
 	}
-	rows, err := s.db.Query(ctx, `SELECT `+captureColumns+` FROM captures c WHERE ($1 = '' OR c.requester = $1
-  OR c.shared AND (c.cluster, c.request->>'namespace') IN (SELECT * FROM unnest($4::text[], $5::text[])))
- AND (c.created_at, c.number) < ($2, $10)
- AND ($9::boolean IS NULL OR (c.state IN ('PendingApproval', 'Queued', 'Running')) = $9)
+	rows, err := s.db.Query(ctx, `SELECT `+captureColumns+` FROM captures c WHERE `+visibleCaptures+`
+ AND (c.created_at, c.number) < ($4, $10)
+ AND ($9::boolean IS NULL OR (`+activeCapture+`) = $9)
  AND NOT EXISTS (SELECT 1 FROM unnest($6::text[]) word WHERE position(word IN lower(concat_ws(' ',
    lpad(c.number::text, greatest(4, length(c.number::text)), '0'), c.cluster, c.request->>'namespace', c.request->>'workload', c.requester, c.request->>'reason', c.state,
    (SELECT string_agg(concat_ws(' ', r->>'kind', k.name), ' ') FROM jsonb_array_elements(
@@ -249,7 +259,7 @@ func (s *Store) Captures(ctx context.Context, requester string, shared []Place, 
            ELSE jsonb_build_array(jsonb_build_object('kind', c.request->>'kind')) END) r
      LEFT JOIN unnest($7::text[], $8::text[]) k(kind, name) ON k.kind = r->>'kind'),
    (SELECT string_agg(t.pod, ' ') FROM tasks t WHERE t.capture_id = c.id)))) = 0)
- ORDER BY c.created_at DESC, c.number DESC LIMIT $3`, requester, before, limit, clusters, namespaces, lower, kinds, names, active, beforeNumber)
+ ORDER BY c.created_at DESC, c.number DESC LIMIT $5`, requester, clusters, namespaces, before, limit, lower, kinds, names, active, beforeNumber)
 	if err != nil {
 		return nil, err
 	}
@@ -671,14 +681,9 @@ func (s *Store) watchesForCondition(ctx context.Context, kind string) ([]api.Wat
 // InProgress counts the captures in progress among those of a requester and
 // what is shared in the given places, or among all for an empty requester.
 func (s *Store) InProgress(ctx context.Context, requester string, shared []Place) (int, error) {
-	clusters, namespaces := make([]string, len(shared)), make([]string, len(shared))
-	for i, p := range shared {
-		clusters[i], namespaces[i] = p.Cluster, p.Namespace
-	}
+	clusters, namespaces := placeColumns(shared)
 	var n int
-	err := s.db.QueryRow(ctx, `SELECT count(*) FROM captures c WHERE ($1 = '' OR c.requester = $1
-  OR c.shared AND (c.cluster, c.request->>'namespace') IN (SELECT * FROM unnest($2::text[], $3::text[])))
- AND c.state IN ('PendingApproval', 'Queued', 'Running')`, requester, clusters, namespaces).Scan(&n)
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM captures c WHERE `+visibleCaptures+` AND `+activeCapture, requester, clusters, namespaces).Scan(&n)
 	return n, err
 }
 
