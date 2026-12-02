@@ -1034,7 +1034,8 @@ capture with several files also goes home in one piece
 (`GET /api/captures/{id}/archive`): a tar of the files as they are, in a
 directory that names the capture, with the list of their checksums
 (`sha256sum -c SHA256SUMS`), for whoever may download each of them and
-recorded once in the audit log. A capture
+recorded once in the audit log. If a capture or audit link has an invalid
+percent escape, the console opens the captures list. A capture
 has an address of its own, `/#capture=<id>`, under which the list opens it
 and brings it into sight. To reach an older capture, the console reads
 each page once until it finds the capture or reaches the end. The number

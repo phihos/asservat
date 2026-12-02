@@ -216,12 +216,17 @@ function comeBack() {
 // sought is the capture that an address names (#capture=<id>), until the
 // list has shown it: it is opened and brought into sight.
 let sought = '';
+function routeValue(prefix) {
+  if (!location.hash.startsWith(prefix)) return '';
+  try { return decodeURIComponent(location.hash.slice(prefix.length)); }
+  catch { return ''; } // An incomplete percent escape can arrive in a pasted link.
+}
 function route() {
   const views = [...document.querySelectorAll('[data-view]')].map(v => v.dataset.view);
-  const named = location.hash.startsWith('#capture=') ? decodeURIComponent(location.hash.slice(9)) : '';
+  const named = routeValue('#capture=');
   // The audit log is the administrators': its address leads anyone else to their captures, not to an empty table.
   // The audit log narrowed has an address too: #audit=capture:<id>, #audit=who:<name>.
-  const narrowed = location.hash.startsWith('#audit=') ? decodeURIComponent(location.hash.slice(7)) : '';
+  const narrowed = routeValue('#audit=');
   auditOf = narrowed.startsWith('capture:') ? {capture: narrowed.slice(8)} : narrowed.startsWith('who:') ? {actor: narrowed.slice(4)} : {};
   const asked = narrowed ? 'audit' : views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'captures';
   const view = asked === 'audit' && me && !me.admin ? 'captures' : asked;
