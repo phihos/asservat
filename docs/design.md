@@ -664,6 +664,7 @@ The events table shows fractional seconds when Kubernetes records them and
 orders observations newest first. The pod and event viewers build the folding JSON tree when its tab first opens.
 
 The hub reads a heap dump once as a stream and counts objects by class.
+A dump with zero recorded objects shows empty class and largest-object lists.
 It retains summary data and metadata, including a table of Java names
 indexed by the string IDs in the dump. It discards object contents. The sizes are the objects' own ("shallow"), computed as heap
 analysers do; for a JVM with compressed references, which is taken to be so
@@ -944,7 +945,8 @@ If serialization would round a number or discard a repeated key, the viewer
 shows the original message.
 
 A viewer's address names the spot it shows (the packet and display filter,
-the log line, the trace entry, the stack, the base of a comparison), so a
+the log line, the trace entry, the stack, the heap histogram’s filter and sort,
+the base of a comparison), so a
 copied link leads there. A log or system call trace ignores an invalid row
 number and uses the moment in the link if one is given. Logs, packets and system calls of a capture share
 a clock: for a selected line, packet, call or event, the page offers the
@@ -954,6 +956,9 @@ Older captures without that field use the request date.
 The file's name in the viewer's bar is the choice among the capture's files
 that have a viewer. A JVM class histogram is available there only. Its rows
 carry no timestamps.
+
+Changing a packet filter keeps the details and copied link tied to a packet
+in the new list, even if a previous request is still in flight.
 
 The profile viewer lists comparison bases from recent captures while the profile
 opens. The reader can load older captures a page at a time.
@@ -1126,7 +1131,8 @@ files asks first.
   it, and the cursor goes to a field that was left empty. What is entered
   is kept for the browser's session and put back when the page is loaded
   anew, as when a phone puts the page away, until the request is sent or
-  its user signs out. Where there is
+  its user signs out. The form restores the chosen process, profile port and
+  profile endpoints after it discovers what the workload still offers. Where there is
   no namespace, the console
   says so in the first step of a new capture, names the right that is
   missing (`pods/exec`) and does not go on to the next step.

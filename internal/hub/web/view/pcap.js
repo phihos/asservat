@@ -94,9 +94,14 @@ async function restoreSelection() {
 }
 
 // Packet list: only the rows in sight exist; their pages are fetched as needed.
+let filterRequest = 0;
 async function applyFilter(filter) {
   // The number of displayed packets also tells whether the filter is valid.
-  const counted = await ask('intervals', filter ? {filter} : {});
+  const mine = ++filterRequest;
+  const counted = await ask('intervals', filter ? {filter} : {}).catch(err => {
+    if (mine === filterRequest) throw err;
+  });
+  if (mine !== filterRequest) return;
   applied = filter; shown = counted.frames; pages = new Map(); selected = -1;
   $('filter').value = filter; $('filter').className = filter ? 'valid' : '';
   $('clear').disabled = !filter;
@@ -132,14 +137,15 @@ async function rowWhenLoaded(i) {
 }
 async function select(i) {
   if (i < 0 || i >= shown) return;
+  const selectedPages = pages; // The same row can name another packet after a filter change.
   selected = i;
   list.reveal(i, $('head').offsetHeight);
   draw();
   const r = await rowWhenLoaded(i);
-  if (!r || selected !== i) return;
+  if (!r || pages !== selectedPages || selected !== i) return;
   draw();
   const f = await ask('frame', {frame: r.num, proto: true, bytes: true});
-  if (selected !== i) return;
+  if (pages !== selectedPages || selected !== i) return;
   number = r.num;
   showFrame(f);
 }
@@ -284,7 +290,7 @@ async function showStatistics(kind) {
 // Problems show in the status bar, where Wireshark shows them.
 const run = async f => { try { await f(); } catch (err) { if (err.message !== 'view ended') $('field').textContent = err.message; } };
 function wire() {
-$('filterForm').onsubmit = e => { e.preventDefault(); run(async () => {
+$('filterForm').onsubmit = e => { e.preventDefault(); return run(async () => {
   try { await applyFilter($('filter').value.trim()); } catch (err) { $('filter').className = 'invalid'; throw err; }
 }); };
 $('clear').onclick = () => run(() => applyFilter(''));

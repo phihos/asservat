@@ -385,6 +385,17 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
         tab('overview'); return same;`);
       if (!reused) throw new Error('the JSON tree must be built on first use and retained across tab switches');
     }
+    if (size === 'desk' && file.viewer === 'heap') {
+      const kept = await run(`const tab = name => document.querySelector('[data-tab="' + name + '"]').click();
+        tab('classes');
+        const find = document.getElementById('find'); find.value = 'Order'; find.dispatchEvent(new Event('input'));
+        document.querySelector('[data-sort=name]').click(); const link = location.hash;
+        tab('overview'); tab('classes');
+        const kept = location.hash === link && link.includes('find=Order') && link.includes('sort=name');
+        find.value = ''; find.dispatchEvent(new Event('input')); document.querySelector('[data-sort=bytes]').click();
+        tab('overview'); return kept;`);
+      if (!kept) throw new Error('returning to the heap histogram lost its filter or sort in the copied link');
+    }
     // The pod's events are read on a phone without moving the page sideways: what happened stands below its reason.
     if (size === 'phone' && file.name.endsWith('/events.json')) {
       const wider = await run(`const page = document.querySelector('#overview .page'); return page.scrollWidth - page.clientWidth`);
@@ -509,6 +520,31 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       const menus = await run(`return ['files', 'moment'].map(id =>
         [...document.getElementById(id).options].some(o => o.value.endsWith('/jvm-histogram.txt')))`);
       if (!menus[0] || menus[1]) throw new Error('the class histogram belongs in the file switcher only');
+    }
+    if (size === 'desk' && file.viewer === 'pcap') {
+      for (const stage of ['frame', 'intervals']) {
+        const current = await run(`const real = window.fetch;
+          let release, started;
+          const delayed = new Promise(resolve => { started = resolve; });
+          window.fetch = async (url, opts) => {
+            const p = JSON.parse(opts.body);
+            if (url.endsWith('/' + ${JSON.stringify(stage)}) && (p.filter === 'older' || p.frame === 2)) {
+              started(); await new Promise(resolve => { release = resolve; });
+            }
+            if (url.endsWith('/intervals')) return Response.json({frames: 1});
+            if (url.endsWith('/frames')) return Response.json([{num: p.filter === 'older' ? 2 : 3, c: ['packet']}]);
+            return Response.json({tree: [{l: 'packet ' + p.frame}], bytes: ''});
+          };
+          const apply = filter => {
+            document.getElementById('filter').value = filter;
+            return document.getElementById('filterForm').onsubmit(new Event('submit'));
+          };
+          try {
+            const old = apply('older'); await delayed; await apply('newer'); release(); await old;
+            return [document.getElementById('details').textContent, location.hash];
+          } finally { window.fetch = real; }`);
+        if (current[0] !== 'packet 3' || current[1] !== '#f=newer&p=3') throw new Error('packet selected after filtering: ' + current);
+      }
     }
     // A thread without frames says so where its stack would stand.
     const silent = await run(`const kinds = [...document.querySelectorAll('#kinds button')].map(b => b.dataset.kind); for (const kind of kinds.length ? kinds : ['']) { if (kind) document.querySelector('#kinds [data-kind="' + kind + '"]').click(); for (const id of [...document.querySelectorAll('#threads [data-thread]')].slice(0, 50).map(r => r.dataset.thread)) { document.querySelector('#threads [data-thread="' + id + '"]').click(); if (!document.getElementById('stack').textContent.trim()) return (kind || 'threads') + ' ' + id; } } document.querySelector('#kinds button')?.click(); return ''`);
@@ -649,6 +685,35 @@ await check('desk: a slow previous target does not replace the current choices',
       return 'current';
     } finally { window.fetch = real; }`);
   if (result !== 'current') throw new Error('an earlier selection replaced the current one: ' + result);
+});
+await check('desk: a saved process and profile endpoint survive discovery on reload', async () => {
+  await open(hub + '/?synthetic-discovery#new');
+  await until('the form', `return formRestored && document.getElementById('loading').hidden`);
+  const result = await run(`const real = window.fetch, previous = sessionStorage.getItem('newCapture');
+    try {
+      $('cluster').innerHTML = options(['demo']);
+      const programs = [{container:'web', name:'worker', executable:'/worker', pods:1, processes:1}];
+      const profiles = ['cpu', 'heap'].map(endpoint => ({runtime:'Go', port:8080, endpoint, name:endpoint}));
+      window.fetch = async path => Response.json(path.endsWith('/namespaces') ? ['ns']
+        : path.endsWith('/workloads') ? ['Pod/web'] : path.includes('/containers?') ? ['web']
+        : path.includes('/processes?') ? {processes:programs} : {ports:[8080, 9090], profiles});
+      for (const kind of ['strace','pprof']) document.querySelector('input[value=' + kind + '][name=kind]').checked = true;
+      await loadNamespaces();
+      const worker = JSON.stringify({container:'web', process:'/worker'});
+      $('process').value = worker;
+      for (const box of $('profileChoices').querySelectorAll('input')) box.checked = box.dataset.endpoint === '8080/heap';
+      $('profilePort').value = '9090';
+      showStep(4);
+      profiles.unshift({runtime:'Go', port:8080, endpoint:'new', name:'new', timed:true});
+      $('captureForm').reset();
+      formRestored = false;
+      await restoreKept();
+      return JSON.stringify([$('process').value === worker, profileBoxes().map(b => b.dataset.endpoint), $('profilePort').value, step]);
+    } finally {
+      window.fetch = real;
+      if (previous === null) sessionStorage.removeItem('newCapture'); else sessionStorage.setItem('newCapture', previous);
+    }`);
+  if (result !== JSON.stringify([true, ['8080/heap'], '9090', 4])) throw new Error('restored recording choices: ' + result);
 });
 // A step of the new capture that has nothing to set for what is chosen, as
 // "Details" has for the pod state that is chosen at first, says so. Struck
