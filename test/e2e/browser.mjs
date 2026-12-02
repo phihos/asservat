@@ -655,6 +655,12 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
           [r.cells[0].textContent, r.dataset.name || '', !!r.querySelector('button')])`);
         const expected = empty ? [] : [['read','read',true], ['write (outside preview)','',false]];
         if (JSON.stringify(rows) !== JSON.stringify(expected)) throw new Error('whole trace rows: ' + JSON.stringify(rows));
+        if (!empty) {
+          const picked = await run(`document.querySelector('[data-tab=summary]').click();
+            document.querySelector('#summary tr[data-name=read] td:last-child').click();
+            return !document.getElementById('calls').hidden && document.getElementById('syscall').value === 'read'`);
+          if (!picked) throw new Error('clicking the count for a syscall did not open its calls');
+        }
       }
     }
     if (size === 'desk' && file.name.endsWith('/web.log')) {
