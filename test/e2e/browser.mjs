@@ -627,6 +627,15 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
         try { await render(document.getElementById('root'), {capture, artifact: {name}}); return document.getElementById('call').textContent; }
         finally { window.fetch = real; }`);
       if (!shown.includes('read(1)')) throw new Error('call at the selected recording time: ' + shown);
+      await run(`document.querySelector('[data-tab=summary]').click();
+        const button = document.querySelector('#summary tr[data-name=write] button');
+        if (!button) throw new Error('the write summary has no keyboard control');
+        button.focus()`);
+      await send('Input.dispatchKeyEvent', {type:'keyDown', key:'Enter', code:'Enter', windowsVirtualKeyCode:13, text:'\r'});
+      await send('Input.dispatchKeyEvent', {type:'keyUp', key:'Enter', code:'Enter', windowsVirtualKeyCode:13});
+      const filtered = await run(`const syscall = document.getElementById('syscall');
+        return !document.getElementById('calls').hidden && syscall.value === 'write' && document.activeElement === syscall`);
+      if (!filtered) throw new Error('Enter on the write summary did not lead to the filtered calls');
     }
     if (size === 'desk' && file.name.endsWith('/web.log')) {
       const range = await run(`const {default: render} = await import('/view/log.js'), real = window.fetch;
