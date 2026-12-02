@@ -1284,16 +1284,37 @@ await check('desk: a link to an older capture reads each page once', async () =>
     } finally { window.fetch = real; pages = 1; sought = ''; toggled.delete(target); }`);
   if (result !== '{"pages":3,"found":true}') throw new Error('opening the third page: ' + result);
 });
+await check('desk: refining the capture list leaves approvals alone', async () => {
+  await open(hub + '/?synthetic-capture-search#captures');
+  await until('the form has loaded', `return formRestored && document.getElementById('loading').hidden`);
+  const result = await run(`const real = window.fetch, user = me;
+    let approvals = 0, lists = 0;
+    try {
+      me = {...me, admin:false};
+      window.fetch = async path => {
+        if (path === '/api/approvals') { approvals++; return Response.json({captures:[], watches:[]}); }
+        if (path === '/api/captures/progress') return Response.json({active:0});
+        lists++; return Response.json([]);
+      };
+      for (const word of ['h', 'hu', 'hub']) {
+        $('captureFind').value = word;
+        await $('captureFind').oninput();
+      }
+      const searches = approvals;
+      await loadCaptures();
+      return JSON.stringify([lists, searches, approvals]);
+    } finally { window.fetch = real; me = user; $('captureFind').value = ''; }`);
+  if (result !== '[4,0,1]') throw new Error('list and approval requests during search and refresh: ' + result);
+});
 // The search of the captures asks the hub, which looks through all of them and not through the page that is
 // loaded; the hub finds a kind of evidence by the name the console shows it under, so the two name them alike.
 await check('desk: the search of the captures asks the hub', async () => {
   await open(hub + '/#captures');
-  await until('the list', `return !document.getElementById('app').hidden`);
+  await until('the list', `return !document.getElementById('app').hidden && document.getElementById('loading').hidden`);
   const asked = JSON.parse(await run(`const real = window.fetch, urls = []; window.fetch = (url, ...more) => { urls.push(String(url)); return real(url, ...more); };
-    const find = document.getElementById('captureFind'); find.value = 'no-capture-is-called-this core dump'; find.dispatchEvent(new Event('input', {bubbles: true}));
-    await new Promise(r => setTimeout(r, 1200));
+    const find = document.getElementById('captureFind'); find.value = 'no-capture-is-called-this core dump'; await find.oninput();
     const out = {urls: urls.filter(u => u.includes('/api/captures')), said: document.getElementById('noCaptures').innerText, rows: document.querySelectorAll('.capture').length, names: JSON.stringify(kindNames) === JSON.stringify(me.kindNames) || JSON.stringify(Object.entries(kindNames).sort()) === JSON.stringify(Object.entries(me.kindNames).sort())};
-    find.value = ''; find.dispatchEvent(new Event('input', {bubbles: true})); window.fetch = real; await new Promise(r => setTimeout(r, 800)); return JSON.stringify(out)`));
+    window.fetch = real; find.value = ''; await find.oninput(); return JSON.stringify(out)`));
   if (!asked.urls.some(u => /[?&]q=no-capture-is-called-this[+%20]+core[+%20]+dump/.test(u)) || asked.rows || !/No captures match/.test(asked.said)) throw new Error('a search for what no capture is called: ' + JSON.stringify(asked));
   if (!asked.names) throw new Error('the console and the hub name the kinds of evidence differently');
   // The console says times as the reader's clock has them; the files say them in UTC. A time in the list says
