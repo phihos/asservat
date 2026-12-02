@@ -421,6 +421,12 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       const plain = JSON.parse(await run(`const {plain} = await import('/view/log.js');
         return JSON.stringify(['\\u001b[31mERROR\\u001b[0m red', '\\u001b[1;32mOK\\u001b[0m\\r', '\\u001b]0;title\\u0007shown', 'kept [31m as written', 'a\\u001b[2Kb'].map(plain))`));
       if (plain.join('|') !== 'ERROR red|OK|shown|kept [31m as written|ab') throw new Error('lines written for a terminal read: ' + JSON.stringify(plain));
+      const details = await run(`const {logDetail} = await import('/view/log.js');
+        return ['{"id":9007199254740993}', '{"tag":"first","tag":"last"}', '{"s":"two  words","n":1}', '{broken'].map(logDetail)`);
+      if (details[0] !== '{"id":9007199254740993}' || details[1] !== '{"tag":"first","tag":"last"}' ||
+          details[2] !== '{\n  "s": "two  words",\n  "n": 1\n}' || details[3] !== '{broken') {
+        throw new Error('selected JSON log lines: ' + JSON.stringify(details));
+      }
       const offered = JSON.parse(await run(`const s = document.getElementById('stamps'); return JSON.stringify({shown: !!s.offsetParent, stamped: !!document.querySelector('#root .l .ts')})`));
       if (offered.shown !== offered.stamped) throw new Error(`timestamps ${offered.stamped ? 'are there and no switch is offered' : 'are not there and a switch is offered'}`);
     }
