@@ -138,7 +138,12 @@ async function begin() {
   try {
     // What the form of a new capture cannot load, as the namespaces of a cluster whose agents are away, is
     // the form's matter and is said there. It does not end the start: the lists are there and are followed.
-    await Promise.all([atForm(loadClusters().then(restoreForm)), loadLists()]);
+    // Startup can replace the selected target and entered fields with a saved
+    // draft. Let the rest of the console remain usable while this form loads.
+    const form = $('captureForm');
+    form.inert = true;
+    const loadingForm = loadClusters().then(restoreForm).finally(() => { form.inert = false; });
+    await Promise.all([atForm(loadingForm), loadLists()]);
   } catch (err) {
     // The session ended while the page was loading: the sign-in page is shown and says so. Anything else is said at the top.
     if (!sessionEnded) $('error').textContent = err.message;
