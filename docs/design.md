@@ -1150,7 +1150,8 @@ files asks first.
   namespaces without being an administrator. Who may approve is shown the
   requests that wait there (`GET /api/approvals`: who asks, for what and
   why) and sees such a request until it is decided; what is recorded is
-  not theirs, and with the decision the capture is gone for them. Their
+  not theirs, and with the decision the capture is gone for them. The console
+  ignores older replies when refreshing the list of pending approvals. Their
   approvals and administrators' count alike where several are needed. A
   cluster whose agents do not answer lets nobody but administrators
   approve.

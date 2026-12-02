@@ -1260,6 +1260,23 @@ await check('desk: a line that drops is said, and one that is back is followed a
     window.EventSource = Real; await new Promise(r => setTimeout(r, 5000)); out.after = !document.getElementById('away').hidden; return JSON.stringify(out)`));
   if (stuck.opened < 2 || stuck.opened > 4 || !stuck.said || stuck.after) throw new Error('a stream that fails while the hub answers: ' + JSON.stringify(stuck));
 });
+await check('desk: a delayed approval list cannot bring back a withdrawn request', async () => {
+  await open(hub + '/?synthetic-approval-list#captures');
+  await until('the form has loaded', `return formRestored && document.getElementById('loading').hidden`);
+  const result = await run(`const real = window.fetch, user = me;
+    try {
+      me = {...me, admin:false};
+      let finish;
+      window.fetch = () => new Promise(resolve => { finish = resolve; });
+      const previous = loadApprovals();
+      window.fetch = async () => Response.json({captures:[], watches:[]});
+      await loadApprovals();
+      finish(Response.json({captures:[{id:'withdrawn', number:1, recordings:[]}], watches:[]}));
+      await previous;
+      return $('approvals').hidden ? 'current' : 'withdrawn request displayed';
+    } finally { window.fetch = real; me = user; }`);
+  if (result !== 'current') throw new Error(result);
+});
 await check('desk: a link to an older capture reads each page once', async () => {
   await open(hub + '/#captures');
   await until('the list', `return document.querySelector('.capture')`);
