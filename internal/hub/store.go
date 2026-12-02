@@ -402,8 +402,11 @@ func (s *Store) Running(ctx context.Context) ([]string, error) {
 
 // StillRunning counts those of the captures that still run.
 func (s *Store) StillRunning(ctx context.Context, ids []string) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
 	var n int
-	err := s.db.QueryRow(ctx, `SELECT count(*) FROM captures WHERE id::text = ANY($1) AND state = 'Running'`, ids).Scan(&n)
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM captures WHERE id = ANY($1::text[]::uuid[]) AND state = 'Running'`, ids).Scan(&n)
 	return n, err
 }
 
