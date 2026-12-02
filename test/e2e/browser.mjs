@@ -483,6 +483,27 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
         [...document.getElementById(id).options].some(o => o.value.endsWith('/jvm-histogram.txt')))`);
       if (!menus[0] || menus[1]) throw new Error('the class histogram belongs in the file switcher only');
     }
+    if (size === 'desk' && file.viewer === 'pcap') {
+      const current = await run(`const real = window.fetch;
+        let release, started;
+        const delayed = new Promise(resolve => { started = resolve; });
+        window.fetch = async (url, opts) => {
+          const p = JSON.parse(opts.body);
+          if (url.endsWith('/intervals')) return Response.json({frames: 1});
+          if (url.endsWith('/frames')) return Response.json([{num: p.filter === 'older' ? 2 : 3, c: ['packet']}]);
+          if (p.frame === 2) { started(); await new Promise(resolve => { release = resolve; }); }
+          return Response.json({tree: [{l: 'packet ' + p.frame}], bytes: ''});
+        };
+        const apply = filter => {
+          document.getElementById('filter').value = filter;
+          return document.getElementById('filterForm').onsubmit(new Event('submit'));
+        };
+        try {
+          const old = apply('older'); await delayed; await apply('newer'); release(); await old;
+          return [document.getElementById('details').textContent, location.hash];
+        } finally { window.fetch = real; }`);
+      if (current[0] !== 'packet 3' || current[1] !== '#f=newer&p=3') throw new Error('packet selected after filtering: ' + current);
+    }
     // A thread without frames says so where its stack would stand.
     const silent = await run(`const kinds = [...document.querySelectorAll('#kinds button')].map(b => b.dataset.kind); for (const kind of kinds.length ? kinds : ['']) { if (kind) document.querySelector('#kinds [data-kind="' + kind + '"]').click(); for (const id of [...document.querySelectorAll('#threads [data-thread]')].slice(0, 50).map(r => r.dataset.thread)) { document.querySelector('#threads [data-thread="' + id + '"]').click(); if (!document.getElementById('stack').textContent.trim()) return (kind || 'threads') + ' ' + id; } } document.querySelector('#kinds button')?.click(); return ''`);
     if (silent) throw new Error('the stack of a thread without frames is left empty: ' + silent);

@@ -947,6 +947,9 @@ The file's name in the viewer's bar is the choice among the capture's files
 that have a viewer. A JVM class histogram is available there only. Its rows
 carry no timestamps.
 
+Changing a packet filter keeps the details and copied link tied to a packet
+in the new list, even if a previous request is still in flight.
+
 A packet capture or a profile is not sent to the browser. It is opened as a
 **view**.
 The browser opens it with an event stream; the view lives as long as that stream, so nothing has to guess when somebody
