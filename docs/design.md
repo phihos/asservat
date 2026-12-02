@@ -652,15 +652,15 @@ shows what the tool would show.
 | Logs | Like the log panels of Lens and the Kubernetes dashboard: numbered lines with timestamps, the time range in UTC, search by text or regular expression, only the matching lines, the selected line wrapped (JSON spread out). What a program writes for a terminal, colours and other control sequences, is left out of what is shown and searched; the file keeps it. The JVM's class histogram, text as well, opens in it | The browser |
 | Pod object, events | Like the detail panels of Lens and the Kubernetes dashboard: properties, conditions, containers with their states, volumes; events as a table with the occurrence count and most recent observation for each series; the object as a folding JSON tree with a filter | The browser |
 | System call trace | A table of calls, narrowed by system call, process, failure, duration and text, with interrupted calls joined; and the summary that `strace -c` prints, which the hub makes of the whole trace where it is larger than the viewer loads | The browser |
-
 | Profile in pprof's format (`*.pprof`) | pprof's own web interface: flame graph, top, graph, peek; against a base, another profile of the same kind from the user's captures, the difference (pprof's `-diff_base`) | pprof in the hub (`dot` draws the graph) |
 | JVM flight recording (`*.jfr`) | pprof's web interface, as for a profile: the hub turns what the recorder sampled into a profile with two kinds of value, where the threads ran (`samples`, of `jdk.ExecutionSample`) and where they allocated (`allocated`, of `jdk.ObjectAllocationSample` or, before JDK 16, the events about allocation buffers). The recording's other events (locks, garbage collection, I/O) are for JDK Mission Control; a recording without such samples says so instead of opening | The hub, then pprof |
 | .NET trace (`*.nettrace`) | pprof's web interface, as for a profile: the hub turns the runtime's samples of the threads' stacks into a profile, with the methods' names that the trace holds. This is the view of PerfView's thread time stacks and of `dotnet-trace report`; the trace's other events are not shown | The hub, then pprof |
 | Go execution trace (`trace.out`) | Go's own trace tool (`go tool trace`): goroutine analysis, the trace viewer, blocking and scheduler profiles, user tasks and regions | Go's trace tool in the hub |
 | Goroutine dump, thread dump | Like the tools that analyse them (panicparse, the thread dump analysers of Java IDEs): the same stacks together with their number, by state, with search | The browser |
-
 | Heap dump of Java (`*.hprof`) or of .NET (`*.gcdump`) | Like the first views of a heap analyser (VisualVM, Eclipse MAT, PerfView): a summary, the histogram of classes with the number and size of their objects, narrowed by name and sorted, the biggest single objects, and for Java the kinds of GC roots and the threads' stacks | The hub |
 | Core dump | Like a debugger's view of a stopped program (Visual Studio Code): threads, for a Go program goroutines, call stack, the frame's variables, instructions and registers, modules, memory map | gdb, and Delve for a Go program, on the node, when the core is recorded |
+
+The pod and event viewers build the folding JSON tree when its tab first opens.
 
 The hub reads a heap dump once as a stream and counts objects by class.
 It retains summary data and metadata, including a table of Java names
@@ -944,9 +944,11 @@ copied link leads there. A log or system call trace ignores an invalid row
 number and uses the moment in the link if one is given. Logs, packets and system calls of a capture share
 a clock: for a selected line, packet, call or event, the page offers the
 capture's other such files at that moment, and each opens at the first
-entry from then on. A trace's times of day are placed on the capture's day.
+entry from then on. A system call trace takes its date from the start of the pod's recording.
+Older captures without that field use the request date.
 The file's name in the viewer's bar is the choice among the capture's files
-that have a viewer.
+that have a viewer. A JVM class histogram is available there only. Its rows
+carry no timestamps.
 
 A packet capture or a profile is not sent to the browser. It is opened as a
 **view**.
@@ -1308,7 +1310,7 @@ files asks first.
   passes (the hub's pod, a pod on the host's network) would otherwise
   record its own upload.
 - **Limits.** `read_artifact` over MCP returns 64 KiB of a text file per
-  call. A negative byte offset starts at zero. An offset past the end returns
+  call. A negative byte offset starts at zero. An offset at or past the end uses the stored size and returns
   an empty page at the file size. Summaries return up to 60 functions of a
   profile, classes of a heap dump or packets and conversations of a packet
   capture, so that a result fits a model's context. A watch's packet buffer is 16 MiB per pod

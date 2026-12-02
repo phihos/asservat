@@ -281,7 +281,7 @@ func (s *Store) Counts(ctx context.Context) (Counts, error) {
 	}]); err != nil {
 		return c, err
 	}
-	if err = s.db.QueryRow(ctx, `SELECT (SELECT count(*) FROM watches WHERE denied_by = ''), (SELECT count(*) FROM artifacts), (SELECT coalesce(sum(coalesce(stored, size)), 0) FROM artifacts)`).Scan(&c.Watches, &c.Files, &c.Bytes); err != nil {
+	if err = s.db.QueryRow(ctx, `SELECT (SELECT count(*) FROM watches WHERE denied_by = ''), count(*), coalesce(sum(coalesce(stored, size)), 0) FROM artifacts`).Scan(&c.Watches, &c.Files, &c.Bytes); err != nil {
 		return c, err
 	}
 	err = s.db.QueryRow(ctx, `SELECT count(*), coalesce(extract(epoch FROM now() - min(created_at)), 0)::bigint FROM (

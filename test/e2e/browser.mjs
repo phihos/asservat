@@ -374,6 +374,17 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     if (rowKey && !await run(`return document.getElementById('${rowKey === 'l' ? 'line' : 'call'}').hidden`)) {
       throw new Error('a fractional row number selected an entry in ' + file.viewer);
     }
+    if (file.viewer === 'kube') {
+      const reused = await run(`const root = document.getElementById('tree');
+        if (root.firstChild) return false;
+        const tab = name => document.querySelector('[data-tab="' + name + '"]').click();
+        tab('json');
+        const tree = root.querySelector('details');
+        tab('overview'); tab('json');
+        const same = tree && root.firstChild === tree;
+        tab('overview'); return same;`);
+      if (!reused) throw new Error('the JSON tree must be built on first use and retained across tab switches');
+    }
     // The pod's events are read on a phone without moving the page sideways: what happened stands below its reason.
     if (size === 'phone' && file.name.endsWith('/events.json')) {
       const wider = await run(`const page = document.querySelector('#overview .page'); return page.scrollWidth - page.clientWidth`);
@@ -478,6 +489,11 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
         } finally { window.fetch = real; }`);
       if (states.join(', ') !== 'Waiting, Unknown') throw new Error('container states in a pending pod: ' + states);
     }
+    if (file.name.endsWith('/jvm-threaddump.txt')) {
+      const menus = await run(`return ['files', 'moment'].map(id =>
+        [...document.getElementById(id).options].some(o => o.value.endsWith('/jvm-histogram.txt')))`);
+      if (!menus[0] || menus[1]) throw new Error('the class histogram belongs in the file switcher only');
+    }
     // A thread without frames says so where its stack would stand.
     const silent = await run(`const kinds = [...document.querySelectorAll('#kinds button')].map(b => b.dataset.kind); for (const kind of kinds.length ? kinds : ['']) { if (kind) document.querySelector('#kinds [data-kind="' + kind + '"]').click(); for (const id of [...document.querySelectorAll('#threads [data-thread]')].slice(0, 50).map(r => r.dataset.thread)) { document.querySelector('#threads [data-thread="' + id + '"]').click(); if (!document.getElementById('stack').textContent.trim()) return (kind || 'threads') + ' ' + id; } } document.querySelector('#kinds button')?.click(); return ''`);
     if (silent) throw new Error('the stack of a thread without frames is left empty: ' + silent);
@@ -500,6 +516,17 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', {type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40});
       await sleep(150);
       if (await run(`return document.querySelector('#threads .selected')?.dataset.thread`) !== second) throw new Error('the arrow key did not go to the next thread');
+    }
+    if (size === 'desk' && file.viewer === 'strace') {
+      const shown = await run(`const {default: render} = await import('/view/strace.js'), real = window.fetch;
+        const pod = ${JSON.stringify(file.name.split('/')[0])}, name = ${JSON.stringify(file.name)};
+        const capture = {createdAt: '2026-01-01T00:00:00Z', tasks: [{pod: 'other', recordings: []},
+          {pod, recordings: [{kind: 'strace', startedAt: '2026-01-03T00:59:00Z'}]}]};
+        history.replaceState(null, '', '#at=' + Date.parse('2026-01-03T01:02:03Z') / 1000);
+        window.fetch = async () => new Response(['01:02:03 read(1) = 0', '01:02:04 write(1) = 0'].join('\\n'));
+        try { await render(document.getElementById('root'), {capture, artifact: {name}}); return document.getElementById('call').textContent; }
+        finally { window.fetch = real; }`);
+      if (!shown.includes('read(1)')) throw new Error('call at the selected recording time: ' + shown);
     }
     if (size === 'desk' && file.name.endsWith('/web.log')) {
       const range = await run(`const {default: render} = await import('/view/log.js'), real = window.fetch;
