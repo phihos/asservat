@@ -27,6 +27,17 @@ const rowHeight = 20;
 const forTerminal = /\x1b\[[0-9;?]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\r$/g;
 export const plain = line => line.includes('\x1b') || line.endsWith('\r') ? line.replace(forTerminal, '') : line;
 
+// Keep the evidence as written if serializing would round a number, drop a
+// duplicate key, or otherwise change more than the whitespace.
+export function logDetail(message) {
+  if (/^\s*[{[]/.test(message)) try {
+    const value = JSON.parse(message);
+    const compact = message.replace(/"(?:\\.|[^"\\])*"|\s+/g, token => token[0] === '"' ? token : '');
+    if (JSON.stringify(value) === compact) return JSON.stringify(value, null, 2);
+  } catch {}
+  return message;
+}
+
 export default async function (root) {
   const {text, truncated} = await loadText();
   const lines = text.split('\n').map(plain);
@@ -35,7 +46,7 @@ export default async function (root) {
   let pattern = null, matches = [], at = -1, visible = null, selected = -1;
   // Words such as "error" tell a log line's level. Text that is no log, as
   // a class histogram with its exception classes, has no timestamps.
-  const leveled = lines.slice(0, 20).some(line => stamp.test(line));
+  const leveled = lines.some(line => stamp.test(line));
   // The switch for timestamps is there where there are some.
   $('stamps').closest('label').hidden = !leveled;
 
@@ -84,11 +95,8 @@ export default async function (root) {
   const select = n => {
     selected = n;
     const [time, message] = parts(n);
-    let shownText = message;
-    // A line of JSON reads better spread out.
-    if (/^\s*[{[]/.test(message)) try { shownText = JSON.stringify(JSON.parse(message), null, 2); } catch {}
     $('line').hidden = false;
-    $('line').textContent = (time ? time + '\n' : '') + shownText;
+    $('line').textContent = (time ? time + '\n' : '') + logDetail(message);
     spot.write({l: n + 1});
     moment(time ? Date.parse(time) / 1000 : null);
     list.reveal(visible ? visible.indexOf(n) : n);

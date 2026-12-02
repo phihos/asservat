@@ -432,8 +432,24 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       const plain = JSON.parse(await run(`const {plain} = await import('/view/log.js');
         return JSON.stringify(['\\u001b[31mERROR\\u001b[0m red', '\\u001b[1;32mOK\\u001b[0m\\r', '\\u001b]0;title\\u0007shown', 'kept [31m as written', 'a\\u001b[2Kb'].map(plain))`));
       if (plain.join('|') !== 'ERROR red|OK|shown|kept [31m as written|ab') throw new Error('lines written for a terminal read: ' + JSON.stringify(plain));
+      const details = await run(`const {logDetail} = await import('/view/log.js');
+        return ['{"id":9007199254740993}', '{"tag":"first","tag":"last"}', '{"s":"two  words","n":1}', '{broken'].map(logDetail)`);
+      if (details[0] !== '{"id":9007199254740993}' || details[1] !== '{"tag":"first","tag":"last"}' ||
+          details[2] !== '{\n  "s": "two  words",\n  "n": 1\n}' || details[3] !== '{broken') {
+        throw new Error('selected JSON log lines: ' + JSON.stringify(details));
+      }
       const offered = JSON.parse(await run(`const s = document.getElementById('stamps'); return JSON.stringify({shown: !!s.offsetParent, stamped: !!document.querySelector('#root .l .ts')})`));
       if (offered.shown !== offered.stamped) throw new Error(`timestamps ${offered.stamped ? 'are there and no switch is offered' : 'are not there and a switch is offered'}`);
+      if (size === 'desk') {
+        const late = await run(`const view = (await import('/view/log.js')).default;
+          const root = document.getElementById('root'), fetchFile = window.fetch;
+          try {
+            window.fetch = async () => new Response('context\\n'.repeat(20) + '2026-01-03T01:02:03Z fatal error');
+            await view(root);
+            return !document.getElementById('stamps').closest('label').hidden;
+          } finally { window.fetch = fetchFile; }`);
+        if (!late) throw new Error('a log with a timestamp after its preamble hides the timestamp switch');
+      }
     }
     // A viewer whose session has ended says that, and not that the file could not be opened: the file is fine.
     if (size === 'desk' && file.viewer === 'pcap') {
@@ -531,6 +547,30 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       await sleep(150);
       if (await run(`return document.querySelector('#threads .selected')?.dataset.thread`) !== second) throw new Error('the arrow key did not go to the next thread');
     }
+    if (size === 'desk' && file.name.endsWith('.jfr')) {
+      const result = await run(`const {default: render} = await import('/view/pprof.js');
+        const real = window.fetch, stream = window.EventSource, at = '2026-01-02T03:04:05Z';
+        let opened = false, calls = 0;
+        window.EventSource = class { constructor() { opened = true; } };
+        window.fetch = async path => {
+          calls++;
+          if (calls === 1) return Response.json(Array.from({length: 50}, (_, i) => ({number: 80-i, createdAt: at, artifacts: []})));
+          const cursor = new URL(path, location.href).searchParams;
+          if (cursor.get('before') !== at || cursor.get('beforeNumber') !== '31') throw Error('wrong cursor');
+          if (calls === 2) return new Response('', {status: 503});
+          return Response.json([{id:'older', workload:'test', createdAt:at, artifacts:[{name:${JSON.stringify(file.name)}, viewer:'pprof'}]}]);
+        };
+        try {
+          await render(document.getElementById('root'), {capture: {workload: 'test'}});
+          const older = document.getElementById('olderProfiles');
+          if (!opened || older.hidden) return 'older page unavailable';
+          await older.onclick();
+          if (older.hidden || older.disabled) return 'cannot retry';
+          await older.onclick();
+          return older.hidden && document.getElementById('base').options[1]?.value === 'older/' + ${JSON.stringify(file.name)} ? 'found' : 'missing';
+        } finally { window.fetch = real; window.EventSource = stream; }`);
+      if (result !== 'found') throw new Error('an older comparison profile: ' + result);
+    }
     if (size === 'desk' && file.viewer === 'strace') {
       const shown = await run(`const {default: render} = await import('/view/strace.js'), real = window.fetch;
         const pod = ${JSON.stringify(file.name.split('/')[0])}, name = ${JSON.stringify(file.name)};
@@ -569,6 +609,18 @@ await check('desk: a slow previous target does not replace the current choices',
         const values = [...document.getElementById(next).options].map(o => o.value);
         if (!values.includes('new-a') || values.includes('old-a')) return field + ': ' + values.join(', ');
       }
+      $('cluster').innerHTML = options(['retired']);
+      $('namespace').innerHTML = options(['old-namespace']);
+      $('workload').innerHTML = options(['Pod/old']);
+      window.fetch = async path => Response.json(path === '/api/clusters' ? [{name:'replacement', nodes:[]}]
+        : path.endsWith('/namespaces') ? ['fresh-namespace'] : []);
+      await loadClusters();
+      if ($('cluster').value !== 'replacement' || $('namespace').value !== 'fresh-namespace' || $('workload').value) {
+        return target();
+      }
+      window.fetch = async () => Response.json([]);
+      await loadClusters();
+      if ($('namespace').value || !$('namespace').disabled || !$('workload').disabled) return 'stale choices';
       return 'current';
     } finally { window.fetch = real; }`);
   if (result !== 'current') throw new Error('an earlier selection replaced the current one: ' + result);

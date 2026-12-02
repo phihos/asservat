@@ -44,7 +44,7 @@ func (h *Hub) alerts(w http.ResponseWriter, r *http.Request) {
 		fail(w, errStatus{http.StatusBadRequest, "not an Alertmanager notification"})
 		return
 	}
-	watches, err := h.Store.Watches(r.Context(), "")
+	watches, err := h.Store.watchesForCondition(r.Context(), api.OnAlert)
 	if err != nil {
 		fail(w, err)
 		return
@@ -56,7 +56,7 @@ func (h *Hub) alerts(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, watch := range watches {
 			// The alert's labels say where it fires, as far as it has them.
-			if watch.When.Kind != api.OnAlert || watch.When.Params["name"] != alert.Labels["alertname"] ||
+			if watch.When.Params["name"] != alert.Labels["alertname"] ||
 				differs(alert.Labels["namespace"], watch.Namespace) || differs(alert.Labels["cluster"], watch.Cluster) {
 				continue
 			}

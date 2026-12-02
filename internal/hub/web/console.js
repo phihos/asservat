@@ -271,8 +271,9 @@ async function loadClusters() {
     || '<tr><td colspan="2" class="muted">No clusters yet.</td></tr>';
   $('hubRuns').textContent = me?.version ? `The hub runs ${short(me.version)}.` : '';
   const selected = $('cluster').value;
-  $('cluster').innerHTML = choice(clusters.map(c => c.name), 'a cluster');
-  if (selected) $('cluster').value = selected;
+  const names = clusters.map(c => c.name);
+  $('cluster').innerHTML = choice(names, 'a cluster');
+  if (selected && names.includes(selected)) $('cluster').value = selected;
   else await loadNamespaces();
 }
 

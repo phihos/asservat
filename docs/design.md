@@ -646,7 +646,7 @@ shows what the tool would show.
 | File | Viewer | Read by |
 | --- | --- | --- |
 | Packet capture | Like Wireshark's main window: display filter with validation and field completion, packet list with the colouring rules, packet details and bytes side by side or stacked, follow stream; conversations, endpoints, protocol hierarchy and expert information, whose rows filter the list | Wireshark's `sharkd` in the hub |
-| Logs | Like the log panels of Lens and the Kubernetes dashboard: numbered lines with timestamps, the time range in UTC, search by text or regular expression, only the matching lines, the selected line wrapped (JSON spread out). What a program writes for a terminal, colours and other control sequences, is left out of what is shown and searched; the file keeps it. The JVM's class histogram, text as well, opens in it | The browser |
+| Logs | Like the log panels of Lens and the Kubernetes dashboard: numbered lines with a timestamp switch whenever the file contains timestamps, the time range in UTC, search by text or regular expression, only the matching lines, the selected line wrapped (JSON spread out). What a program writes for a terminal, colours and other control sequences, is left out of what is shown and searched; the file keeps it. The JVM's class histogram, text as well, opens in it | The browser |
 | Pod object, events | Like the detail panels of Lens and the Kubernetes dashboard: properties, conditions, containers with their states, volumes; events as a table with the occurrence count and most recent observation for each series; the object as a folding JSON tree with a filter | The browser |
 | System call trace | A table of calls, narrowed by system call, process, failure, duration and text, with interrupted calls joined; and the summary that `strace -c` prints, which the hub makes of the whole trace where it is larger than the viewer loads | The browser |
 | Profile in pprof's format (`*.pprof`) | pprof's own web interface: flame graph, top, graph, peek; against a base, another profile of the same kind from the user's captures, the difference (pprof's `-diff_base`) | pprof in the hub (`dot` draws the graph) |
@@ -935,6 +935,10 @@ from the hub's own files only (a content security policy without
 `unsafe-inline` for scripts), so the console's script is a file and no
 page carries script in its markup.
 
+Selecting a JSON log line indents it when doing so preserves its contents.
+If serialization would round a number or discard a repeated key, the viewer
+shows the original message.
+
 A viewer's address names the spot it shows (the packet and display filter,
 the log line, the trace entry, the stack, the base of a comparison), so a
 copied link leads there. A log or system call trace ignores an invalid row
@@ -949,6 +953,9 @@ carry no timestamps.
 
 Changing a packet filter keeps the details and copied link tied to a packet
 in the new list, even if a previous request is still in flight.
+
+The profile viewer lists comparison bases from recent captures while the profile
+opens. The reader can load older captures a page at a time.
 
 A packet capture or a profile is not sent to the browser. It is opened as a
 **view**.
@@ -1109,6 +1116,8 @@ files asks first.
   a workload, as the first of a list is one click away from a request
   nobody meant. If the user changes a cluster, namespace or workload while
   its choices are loading, the form ignores the previous target’s reply.
+  If the selected cluster disappears while the console is disconnected,
+  reconnecting refreshes the form’s choices from the available clusters.
   What a condition of a watch asks for, such as the pattern
   of a log line, stands at the chosen condition and comes into sight with
   it, and the cursor goes to a field that was left empty. What is entered
