@@ -258,7 +258,7 @@ document.addEventListener('click', e => {
 }, true);
 // A capture that an address names while the page is open is looked for at
 // once. At the start the list is loaded anyway, once, and finds it.
-window.onhashchange = () => { route(); if (sought && me) guard(loadCaptures, 'capturesProblem')(); };
+window.onhashchange = () => { route(); if (sought && me) guard(loadCapturePage, 'capturesProblem')(); };
 
 async function loadClusters() {
   const clusters = await call('GET', '/api/clusters');
@@ -855,9 +855,14 @@ async function loadApprovals() {
       : `<button class="primary" data-path="${a.path}" data-id="${a.id}" data-act="approve" title="${me.approvalsNeeded > 1 ? 'Give your approval. It starts with the last one it needs.' : 'Let it start'}">Approve</button><button data-path="${a.path}" data-id="${a.id}" data-act="deny" title="Refuse the request. It will not start.">Deny</button>`}</span></div>`).join('');
 }
 let capturesAsked = 0;
-async function loadCaptures() {
-  // Not waited for: the clusters are asked for it, and the captures are not to wait for them.
+function loadCaptures() {
+  // Ask the clusters about approvals when refreshing capture data. Changing
+  // the search, filter or page only changes which captures are listed.
   guard(loadApprovals, 'capturesProblem')();
+  return loadCapturePage();
+}
+
+async function loadCapturePage() {
   // The hub looks for the words, among all captures: the pages that are loaded here are the newest of what it found.
   // So it does with those in progress and those that have ended.
   const words = $('captureFind').value.split(/\s+/).filter(Boolean), asked = new URLSearchParams(words.length ? {q: words.join(' ')} : {});
@@ -1228,7 +1233,7 @@ $('watches').onclick = guard(async e => {
   await loadWatches();
 }, 'watchesProblem');
 // A search begins with its newest page.
-$('captureFind').oninput = guard(() => { pages = 1; return loadCaptures(); }, 'capturesProblem');
+$('captureFind').oninput = guard(() => { pages = 1; return loadCapturePage(); }, 'capturesProblem');
 $('auditOlder').onclick = guard(() => loadAudit(false), 'auditProblem');
 $('auditLive').onclick = guard(async () => {
   auditLive = !auditLive;
@@ -1237,14 +1242,14 @@ $('auditLive').onclick = guard(async () => {
   // What happened meanwhile is asked for anew: also what no hint told of.
   if (auditLive) await followAudit();
 }, 'auditProblem');
-$('older').onclick = guard(async () => { pages++; await loadCaptures(); }, 'capturesProblem');
+$('older').onclick = guard(async () => { pages++; await loadCapturePage(); }, 'capturesProblem');
 $('states').onclick = guard(async e => {
   if (!e.target.dataset.filter) return;
   captureFilter = e.target.dataset.filter;
   for (const b of $('states').children) b.classList.toggle('on', b === e.target);
   // What is asked for anew begins with its newest page.
   pages = 1;
-  await loadCaptures();
+  await loadCapturePage();
 }, 'capturesProblem');
 $('approvals').onclick = guard(async e => {
   const {path, id, act} = e.target.dataset;

@@ -1284,6 +1284,28 @@ await check('desk: a link to an older capture reads each page once', async () =>
     } finally { window.fetch = real; pages = 1; sought = ''; toggled.delete(target); }`);
   if (result !== '{"pages":3,"found":true}') throw new Error('opening the third page: ' + result);
 });
+await check('desk: refining the capture list leaves approvals alone', async () => {
+  await open(hub + '/?synthetic-capture-search#captures');
+  await until('the form has loaded', `return formRestored && document.getElementById('loading').hidden`);
+  const result = await run(`const real = window.fetch, user = me;
+    let approvals = 0, lists = 0;
+    try {
+      me = {...me, admin:false};
+      window.fetch = async path => {
+        if (path === '/api/approvals') { approvals++; return Response.json({captures:[], watches:[]}); }
+        if (path === '/api/captures/progress') return Response.json({active:0});
+        lists++; return Response.json([]);
+      };
+      for (const word of ['h', 'hu', 'hub']) {
+        $('captureFind').value = word;
+        await $('captureFind').oninput();
+      }
+      const searches = approvals;
+      await loadCaptures();
+      return JSON.stringify([lists, searches, approvals]);
+    } finally { window.fetch = real; me = user; $('captureFind').value = ''; }`);
+  if (result !== '[4,0,1]') throw new Error('list and approval requests during search and refresh: ' + result);
+});
 // The search of the captures asks the hub, which looks through all of them and not through the page that is
 // loaded; the hub finds a kind of evidence by the name the console shows it under, so the two name them alike.
 await check('desk: the search of the captures asks the hub', async () => {
