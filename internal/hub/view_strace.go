@@ -64,32 +64,31 @@ func straceCalls(trace io.Reader) (rows []straceCall, all straceCall, err error)
 	}
 	open := map[string]string{} // the call that a process is in, by process
 	lines := bufio.NewReaderSize(trace, 64<<10)
+	// Keep the preceding full fragment: the duration or failure can straddle
+	// the boundary between that fragment and the last few bytes of the line.
+	var previous []byte
 	for {
-		head, long, err := lines.ReadLine()
-		if err == io.EOF {
+		part, err := lines.ReadSlice('\n')
+		if len(part) == 0 && err == io.EOF {
 			break
 		}
-		if err != nil {
-			return nil, all, err
-		}
-		line, tail := string(head), ""
-		for long {
-			var rest []byte
-			if rest, long, err = lines.ReadLine(); err != nil {
-				break
+		line := strings.TrimRight(string(part), "\r\n")
+		ending := line
+		if err == bufio.ErrBufferFull {
+			for err == bufio.ErrBufferFull {
+				previous = append(previous[:0], part...)
+				part, err = lines.ReadSlice('\n')
 			}
-			tail = string(rest)
+			ending = strings.TrimRight(string(append(previous, part...)), "\r\n")
+		}
+		if err != nil && err != io.EOF {
+			return nil, all, err
 		}
 		m := straceLine.FindStringSubmatch(line)
 		if m == nil {
 			continue
 		}
 		pid, rest := m[1], m[2]
-		// The end of a long line is where its result stands.
-		ending := rest
-		if tail != "" {
-			ending = tail
-		}
 		if straceResumed.MatchString(rest) {
 			if name, was := open[pid]; was {
 				delete(open, pid)
