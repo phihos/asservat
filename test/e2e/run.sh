@@ -408,6 +408,8 @@ put() {
 for p in $(edge -n shop get pods -l app=web -o name); do
   put "$p" test/e2e/synthetic-cpu.pprof /tmp/www/debug/pprof/profile
   put "$p" test/e2e/synthetic-trace.out /tmp/www/debug/pprof/trace
+  # Both profile conventions share this port. Their heap endpoints serve different bytes.
+  edge -n shop exec "$p" -- sh -c 'cd /tmp/www && mkdir -p pprof && echo num_symbols > pprof/symbol && cp debug/pprof/profile pprof/heap'
 done
 # Sampled profiles need no endpoint: the agent takes the stacks of the pods' processes in the node's kernel.
 if [ -n "${SAMPLE_CPU:-}" ]; then
@@ -501,11 +503,13 @@ fi
 # The pod's ports are asked for the known profile endpoints; the found ones are fetched at once.
 found=$(ok "$ALICE" POST '/api/clusters/edge/namespaces/shop/profiles?workload=Deployment/web')
 [ "$(jq -c '[.ports, [.profiles[] | select(.endpoint == "go-cpu" or .endpoint == "go-heap") | [.port, .endpoint, .timed, .sensitive]]]' <<<"$found")" = '[[8080],[[8080,"go-cpu",true,false],[8080,"go-heap",false,false]]]' ] || fail "profile endpoints: $found"
-id=$(capture "$ALICE" "$(target edge pprof '{"durationSeconds":1,"params":{"endpoints":"8080/go-cpu,8080/go-heap,8080/go-trace"}}')"); completed "$ALICE" "$id"
+id=$(capture "$ALICE" "$(target edge pprof '{"durationSeconds":1,"params":{"endpoints":"8080/go-cpu,8080/go-heap,8080/native-heap,8080/go-trace"}}')"); completed "$ALICE" "$id"
 pod=$(ok "$ALICE" GET "/api/captures/$id" | jq -r '.tasks[0].pod')
-[ "$(ok "$ALICE" GET "/api/captures/$id" | jq -r '[.sensitive, (.artifacts | length)] | @csv')" = 'false,6' ] || fail "profiles of three endpoints on two pods"
-fetch "$ALICE" "$id" "$pod/cpu.pprof" "$WORK/cpu.pprof"; fetch "$ALICE" "$id" "$pod/heap.pprof" "$WORK/heap.pprof"
-cmp -s "$WORK/cpu.pprof" test/e2e/synthetic-cpu.pprof && [ "$(cat "$WORK/heap.pprof")" = heap-profile ] || fail "profile contents"
+[ "$(ok "$ALICE" GET "/api/captures/$id" | jq -r '[.sensitive, (.artifacts | length)] | @csv')" = 'false,8' ] || fail "profiles of four endpoints on two pods"
+fetch "$ALICE" "$id" "$pod/cpu.pprof" "$WORK/cpu.pprof"; fetch "$ALICE" "$id" "$pod/go-heap.pprof" "$WORK/go-heap.pprof"
+cmp -s "$WORK/cpu.pprof" test/e2e/synthetic-cpu.pprof && [ "$(cat "$WORK/go-heap.pprof")" = heap-profile ] || fail "profile contents"
+fetch "$ALICE" "$id" "$pod/native-heap.pprof" "$WORK/native-heap.pprof"
+cmp -s "$WORK/native-heap.pprof" test/e2e/synthetic-cpu.pprof || fail "native heap profile contents"
 # A profile in pprof's format opens in pprof's own web interface, served by the hub for the view.
 : >"$WORK/view" # a kept work directory holds the last run's view
 curl -sSN -H "Authorization: Bearer $ALICE" "$URL/api/captures/$id/views/$pod/cpu.pprof" >"$WORK/view" &
@@ -517,7 +521,7 @@ grep -q 'shop.priceOf' <<<"$top" || fail "pprof's top page"
 grep -q '/view/framed.css' <<<"$top" && curl -sS --fail -o /dev/null "$URL/view/framed.css" || fail "pprof's page in Asservat's type"
 grep -q '<svg' <<<"$(curl -sS --fail -H "Authorization: Bearer $ALICE" "$URL/api/views/$view/pages/graph")" || fail "pprof's graph page, drawn by dot"
 kill $viewer
-[ "$(status "$ALICE" GET "/api/captures/$id/views/$pod/heap.pprof")" = 422 ] || fail "a file that is no profile opened in pprof"
+[ "$(status "$ALICE" GET "/api/captures/$id/views/$pod/go-heap.pprof")" = 422 ] || fail "a file that is no profile opened in pprof"
 # Against a base, here the other pod's profile, pprof shows the difference: none.
 other=$(ok "$ALICE" GET "/api/captures/$id" | jq -r '.tasks[1].pod')
 : >"$WORK/view"
@@ -926,7 +930,7 @@ seen2=$(ok "$ALICE" POST /api/watches "$(target edge "" '{"durationSeconds":20,"
 WATCHES=2
 export WATCHES
 # The demo's heap profile is a word, not a profile: the viewer has to say so.
-browsed=0; UNREADABLE=heap.pprof timeout 900 node test/e2e/browser.mjs "$URL" "$ALICE" "$ROOT" || browsed=$?
+browsed=0; UNREADABLE=go-heap.pprof timeout 900 node test/e2e/browser.mjs "$URL" "$ALICE" "$ROOT" || browsed=$?
 case $browsed in
   0) ;;
   78) [ -z "${REQUIRE_BROWSER:-}" ] || fail "no Chromium or Chrome is installed, and REQUIRE_BROWSER asks for the pages to be looked at"
