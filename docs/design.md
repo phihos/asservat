@@ -1120,7 +1120,7 @@ files asks first.
   If the selected cluster disappears while the console is disconnected,
   reconnecting refreshes the form’s choices from the available clusters.
   If a saved cluster, namespace or workload has disappeared, reopening the
-  draft returns to the target step before applying its recording settings.
+  draft keeps its settings and returns to the target step for review.
   What a condition of a watch asks for, such as the pattern
   of a log line, stands at the chosen condition and comes into sight with
   it, and the cursor goes to a field that was left empty. What is entered

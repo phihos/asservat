@@ -1128,22 +1128,22 @@ async function restoreKept() {
     return el.value === was && was !== '';
   };
   // The place first: each choice loads what the next one is chosen from.
+  let missingTarget = '';
   for (const [field, load] of [['cluster', loadNamespaces], ['namespace', loadWorkloads], ['workload', workloadChanged]]) {
     if (put($(field))) await load();
     else if (kept.entered[field]) {
-      formRestored = true;
-      showStep(1);
-      $('whereProblem').textContent = 'The saved ' + field + ' is no longer available. Review the target for a new capture.';
-      return;
+      missingTarget = field;
+      break;
     }
   }
   for (const el of $('captureForm').elements) if (formKey(el) && !['cluster', 'namespace', 'workload'].includes(el.id)) put(el);
   showParams();
   // At the step it was at, if what the steps before it need is there.
   let at = 1;
-  while (at < kept.step && !stepProblem(at)) at++;
+  while (!missingTarget && at < kept.step && !stepProblem(at)) at++;
   formRestored = true;
   showStep(at);
+  if (missingTarget) $('whereProblem').textContent = 'The saved ' + missingTarget + ' is no longer available. Review the target before continuing.';
   await Promise.all([loadProcesses(), loadProfiles()]);
 }
 // What was kept may name a place that is gone or no longer this user's: the

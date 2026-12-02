@@ -607,7 +607,7 @@ await check('desk: a saved capture cannot resume against a replacement target', 
         await loadClusters();
         sessionStorage.setItem('newCapture', JSON.stringify({step:4, entered:{...current, [field]:'retired', reason:'old target'}}));
         await restoreForm();
-        if (step !== 1 || $('reason').value || !$('whereProblem').textContent.includes(field)) return field + ' at step ' + step + ' with ' + $('reason').value;
+        if (step !== 1 || $('reason').value !== 'old target' || !$('whereProblem').textContent.includes(field)) return field + ' at step ' + step + ' with ' + $('reason').value;
       }
       return 'reviewed';
     } finally {
