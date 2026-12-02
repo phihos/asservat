@@ -662,6 +662,35 @@ await check('desk: a slow previous target does not replace the current choices',
     } finally { window.fetch = real; }`);
   if (result !== 'current') throw new Error('an earlier selection replaced the current one: ' + result);
 });
+await check('desk: a saved process and profile endpoint survive discovery on reload', async () => {
+  await open(hub + '/?synthetic-discovery#new');
+  await until('the form', `return formRestored && document.getElementById('loading').hidden`);
+  const result = await run(`const real = window.fetch, previous = sessionStorage.getItem('newCapture');
+    try {
+      $('cluster').innerHTML = options(['demo']);
+      const programs = [{container:'web', name:'worker', executable:'/worker', pods:1, processes:1}];
+      const profiles = ['cpu', 'heap'].map(endpoint => ({runtime:'Go', port:8080, endpoint, name:endpoint}));
+      window.fetch = async path => Response.json(path.endsWith('/namespaces') ? ['ns']
+        : path.endsWith('/workloads') ? ['Pod/web'] : path.includes('/containers?') ? ['web']
+        : path.includes('/processes?') ? {processes:programs} : {ports:[8080, 9090], profiles});
+      for (const kind of ['strace','pprof']) document.querySelector('input[value=' + kind + '][name=kind]').checked = true;
+      await loadNamespaces();
+      const worker = JSON.stringify({container:'web', process:'/worker'});
+      $('process').value = worker;
+      for (const box of $('profileChoices').querySelectorAll('input')) box.checked = box.dataset.endpoint === '8080/heap';
+      $('profilePort').value = '9090';
+      showStep(4);
+      profiles.unshift({runtime:'Go', port:8080, endpoint:'new', name:'new', timed:true});
+      $('captureForm').reset();
+      formRestored = false;
+      await restoreKept();
+      return JSON.stringify([$('process').value === worker, profileBoxes().map(b => b.dataset.endpoint), $('profilePort').value, step]);
+    } finally {
+      window.fetch = real;
+      if (previous === null) sessionStorage.removeItem('newCapture'); else sessionStorage.setItem('newCapture', previous);
+    }`);
+  if (result !== JSON.stringify([true, ['8080/heap'], '9090', 4])) throw new Error('restored recording choices: ' + result);
+});
 // A step of the new capture that has nothing to set for what is chosen, as
 // "Details" has for the pod state that is chosen at first, says so. Struck
 // through, as it was, it read as something broken.
