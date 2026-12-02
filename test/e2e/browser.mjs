@@ -592,6 +592,30 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     }
   });
 }
+await check('desk: a saved capture cannot resume against a replacement target', async () => {
+  await open(hub + '/?synthetic-replacement#new');
+  await until('the form', `return formRestored && document.getElementById('loading').hidden`);
+  const result = await run(`const real = window.fetch, previous = sessionStorage.getItem('newCapture');
+    try {
+      const current = {cluster:'demo', namespace:'apps', workload:'Pod/worker'};
+      window.fetch = async path => Response.json(path.endsWith('/clusters') ? [{name:current.cluster, nodes:[]}]
+        : path.endsWith('/namespaces') ? [current.namespace] : path.endsWith('/workloads') ? [current.workload] : []);
+      for (const field of Object.keys(current)) {
+        formRestored = false;
+        $('captureForm').reset();
+        $('cluster').innerHTML = '';
+        await loadClusters();
+        sessionStorage.setItem('newCapture', JSON.stringify({step:4, entered:{...current, [field]:'retired', reason:'old target'}}));
+        await restoreForm();
+        if (step !== 1 || $('reason').value || !$('whereProblem').textContent.includes(field)) return field + ' at step ' + step + ' with ' + $('reason').value;
+      }
+      return 'reviewed';
+    } finally {
+      window.fetch = real;
+      if (previous === null) sessionStorage.removeItem('newCapture'); else sessionStorage.setItem('newCapture', previous);
+    }`);
+  if (result !== 'reviewed') throw new Error('restored a draft against a replacement: ' + result);
+});
 await check('desk: a slow previous target does not replace the current choices', async () => {
   // The next check navigates back to the real form with its original choices.
   await open(hub + '/?synthetic-targets#new');

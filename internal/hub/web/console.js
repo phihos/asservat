@@ -1128,9 +1128,15 @@ async function restoreKept() {
     return el.value === was && was !== '';
   };
   // The place first: each choice loads what the next one is chosen from.
-  if (put($('cluster'))) await loadNamespaces();
-  if (put($('namespace'))) await loadWorkloads();
-  if (put($('workload'))) await workloadChanged();
+  for (const [field, load] of [['cluster', loadNamespaces], ['namespace', loadWorkloads], ['workload', workloadChanged]]) {
+    if (put($(field))) await load();
+    else if (kept.entered[field]) {
+      formRestored = true;
+      showStep(1);
+      $('whereProblem').textContent = 'The saved ' + field + ' is no longer available. Review the target for a new capture.';
+      return;
+    }
+  }
   for (const el of $('captureForm').elements) if (formKey(el) && !['cluster', 'namespace', 'workload'].includes(el.id)) put(el);
   showParams();
   // At the step it was at, if what the steps before it need is there.
