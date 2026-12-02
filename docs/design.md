@@ -460,6 +460,10 @@ all languages. Asservat knows these:
 | .NET with dotnet-monitor | `/info` | Trace; heap objects without contents; memory dump (needs approval) |
 | A HotSpot JVM itself, without an endpoint | The process has HotSpot's `libjvm.so` loaded | Thread dump; class histogram; heap dump (memory, needs approval); flight recording for the time frame |
 
+When two selected endpoints on one port use the same filename, the files
+are named by endpoint, for example `go-cpu.pprof` and `native-cpu.pprof`.
+Selecting several ports also adds the port number to each HTTP profile filename.
+
 Because Asservat knows what each returns, only those that return memory
 need approval. An endpoint outside this list can return anything, so
 requesting one by `port` and `path` needs approval. Applications without

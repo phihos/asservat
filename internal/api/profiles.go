@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -154,6 +155,11 @@ func (rec Recording) ProfileTargets() ([]ProfileTarget, error) {
 		port, _ := strconv.Atoi(rec.Params["port"])
 		return []ProfileTarget{{Port: port, ProfileEndpoint: ProfileEndpoint{ID: "custom", Name: "Endpoint " + path, Path: path, Timed: true, Sensitive: true, File: "profile.out"}}}, nil
 	}
+	type sourceFile struct {
+		port            int
+		container, file string
+	}
+	fileCounts := make(map[sourceFile]int)
 	var targets []ProfileTarget
 	ports, containers := map[int]bool{}, map[string]bool{}
 	for _, item := range strings.Split(list, ",") {
@@ -177,17 +183,22 @@ func (rec Recording) ProfileTargets() ([]ProfileTarget, error) {
 				return nil, fmt.Errorf("profile endpoint %q is requested twice", item)
 			}
 		}
+		fileCounts[sourceFile{target.Port, target.Container, target.File}]++
 		targets = append(targets, target)
 	}
 	// The same endpoint on two ports, or of two containers, would write the
 	// same file.
 	for i, t := range targets {
+		if fileCounts[sourceFile{t.Port, t.Container, t.File}] > 1 {
+			t.File = t.ID + filepath.Ext(t.File)
+		}
 		switch {
 		case t.Attach && len(containers) > 1:
-			targets[i].File = t.Container + "-" + t.File
+			t.File = t.Container + "-" + t.File
 		case !t.Attach && len(ports) > 1:
-			targets[i].File = strconv.Itoa(t.Port) + "-" + t.File
+			t.File = strconv.Itoa(t.Port) + "-" + t.File
 		}
+		targets[i].File = t.File
 	}
 	return targets, nil
 }
