@@ -951,6 +951,9 @@ The file's name in the viewer's bar is the choice among the capture's files
 that have a viewer. A JVM class histogram is available there only. Its rows
 carry no timestamps.
 
+The profile viewer lists comparison bases from recent captures while the profile
+opens. The reader can load older captures a page at a time.
+
 A packet capture or a profile is not sent to the browser. It is opened as a
 **view**.
 The browser opens it with an event stream; the view lives as long as that stream, so nothing has to guess when somebody
