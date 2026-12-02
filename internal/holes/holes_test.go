@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/iotest"
 )
 
 // A core of a process that maps memory it never touched is mostly holes:
@@ -67,12 +69,13 @@ func TestPackedFileUnpacksToTheSameBytes(t *testing.T) {
 	}
 }
 
+func record(at, length uint64, data string) []byte {
+	b := binary.BigEndian.AppendUint64(nil, at)
+	return append(binary.BigEndian.AppendUint64(b, length), data...)
+}
+
 // What is unpacked comes from a cluster's agent and is not trusted.
 func TestWhatIsNoPackedFileIsRefused(t *testing.T) {
-	record := func(at, length uint64, data string) []byte {
-		b := binary.BigEndian.AppendUint64(nil, at)
-		return append(binary.BigEndian.AppendUint64(b, length), data...)
-	}
 	for name, packed := range map[string][]byte{
 		"no packed file":                []byte("\x7fELF a core as it is"),
 		"data that goes back":           bytes.Join([][]byte{[]byte(magic), record(100, 3, "abc"), record(50, 3, "abc"), record(200, 0, "")}, nil),
@@ -93,10 +96,6 @@ func TestWhatIsNoPackedFileIsRefused(t *testing.T) {
 // A reader of a part of the file, as a tool that reads a window of it,
 // passes over a hole without being written its zeros.
 func TestAHoleIsPassedOverAtOnce(t *testing.T) {
-	record := func(at, length uint64, data string) []byte {
-		b := binary.BigEndian.AppendUint64(nil, at)
-		return append(binary.BigEndian.AppendUint64(b, length), data...)
-	}
 	packed := bytes.Join([][]byte{[]byte(magic), record(0, 3, "abc"), record(200<<40, 3, "xyz"), record(200<<40+3, 0, "")}, nil)
 	var past passed
 	if n, err := Unpack(&past, bytes.NewReader(packed)); err != nil || n != 200<<40+3 || past.skipped != 200<<40-3 || past.written.String() != "abcxyz" {
@@ -111,3 +110,12 @@ type passed struct {
 
 func (p *passed) Write(b []byte) (int, error) { return p.written.Write(b) }
 func (p *passed) Skip(zeros int64) error      { p.skipped += zeros; return nil }
+
+func TestUnpackPropagatesFinalReadError(t *testing.T) {
+	failure := errors.New("storage read failed")
+	packed := append([]byte(magic), record(0, 0, "")...)
+	r := io.MultiReader(bytes.NewReader(packed), iotest.ErrReader(failure))
+	if _, err := Unpack(io.Discard, r); !errors.Is(err, failure) {
+		t.Fatalf("final read error = %v, want %v", err, failure)
+	}
+}

@@ -1365,11 +1365,7 @@ func (h *Hub) download(w http.ResponseWriter, r *http.Request, u User) error {
 	if err != nil {
 		return err
 	}
-	key, err := unwrapKey(h.MasterKey, a.Key)
-	if err != nil {
-		return err
-	}
-	blob, err := h.Blobs.Get(r.Context(), a.Blob)
+	blob, key, err := h.openArtifact(r.Context(), a)
 	if err != nil {
 		return err
 	}
@@ -1469,19 +1465,10 @@ func (h *Hub) downloadAll(w http.ResponseWriter, r *http.Request, u User) error 
 		if err != nil {
 			return abort(err)
 		}
-		key, err := unwrapKey(h.MasterKey, a.Key)
-		if err != nil {
-			return abort(err)
-		}
-		blob, err := h.Blobs.Get(r.Context(), a.Blob)
-		if err != nil {
-			return abort(err)
-		}
 		err = out.WriteHeader(&tar.Header{Name: dir + "/" + a.Name, Size: a.Size, Mode: 0o600, ModTime: c.CreatedAt, Typeflag: tar.TypeReg})
 		if err == nil {
-			err = unpacked(out, blob, key, a.Packed)
+			err = h.plain(r.Context(), a, out)
 		}
-		blob.Close()
 		if err != nil {
 			return abort(err)
 		}
