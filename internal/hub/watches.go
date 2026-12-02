@@ -439,7 +439,7 @@ func (h *Hub) recordNow(w http.ResponseWriter, r *http.Request, u User) error {
 func (h *Hub) RunSchedule(ctx context.Context) {
 	done := map[string]time.Time{} // the last time recorded for each watch
 	for {
-		list, err := h.Store.Watches(ctx, "")
+		list, err := h.Store.watchesForCondition(ctx, api.OnTime)
 		var timer <-chan time.Time
 		if err != nil {
 			slog.Error("schedule", "error", err)
@@ -447,9 +447,6 @@ func (h *Hub) RunSchedule(ctx context.Context) {
 		}
 		var soonest time.Time
 		for _, w := range list {
-			if w.When.Kind != api.OnTime {
-				continue
-			}
 			last, next := w.When.Due(time.Now())
 			if !last.IsZero() && !done[w.ID].Equal(last) {
 				// An agent that does not answer must not hold up the times
