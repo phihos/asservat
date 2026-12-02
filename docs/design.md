@@ -444,7 +444,9 @@ same permission as a capture and store nothing.
   of any for an administrator. Every flow carries the packet filter that
   selects it. The filter for incoming traffic names only the port, because
   the peers change; the one for outgoing traffic names the peer's address
-  too. The console turns ticked flows into the capture's filter. The sample
+  too. The console turns ticked flows into the capture's filter. Sampling again keeps the
+  current filter until the user picks a flow or edits it. If sampling fails,
+  the last sample remains available. The sample
   is written to the audit log. No packets in a sample does not mean that the
   workload has no connections.
 

@@ -352,6 +352,7 @@ async function workloadChanged() {
   $('container').innerHTML = $('process').innerHTML = $('profileChoices').innerHTML = $('profilePort').innerHTML = '';
   $('profileState').textContent = $('profilePath').value = '';
   showFlows(null);
+  $('sampleProblem').textContent = '';
   summarize();
   if (!$('workload').value) return;
   const found = await currentChoices(() => $('workload').value && namespacePath() + '/containers?' + workloadQuery());
@@ -533,7 +534,7 @@ function processHint() {
 function showFlows(sample) {
   flows = sample?.flows || [];
   $('flowTable').hidden = !flows.length;
-  $('filter').value = '';
+  if (!sample) $('filter').value = '';
   const most = Math.max(1, ...flows.map(f => f.bytes));
   const arrows = {in: ['←', 'incoming'], out: ['→', 'outgoing'], local: ['↻', 'inside the pod']};
   $('flows').innerHTML = flows.map((f, i) => {
@@ -548,7 +549,7 @@ function showFlows(sample) {
     const missed = sample.notInspected?.length ? ` ${plural(sample.notInspected.length, 'pod')} could not be inspected: no agent is connected on their node, or the pod is restarting.` : '';
     $('sampleState').textContent = (flows.length ? `Seen ${where}. Tick the connections you want to record.` : `No packets ${where}. The workload may still have connections: sample again, or record all traffic.`) + missed;
   }
-  filterChanged();
+  filterChanged(true);
 }
 
 // Ticked rows become the filter. Typing a filter instead unticks them.
@@ -1091,13 +1092,15 @@ $('profilePath').oninput = showParams;
 $('sample').onclick = guard(async () => {
   if (!$('workload').value) return;
   const of = target(), seconds = $('sampleSeconds').value;
+  const previous = $('sampleState').textContent;
   $('sample').disabled = true;
   $('sampleState').textContent = `Sampling traffic for ${seconds} seconds…`;
   try {
     const sample = await call('POST', `${namespacePath()}/traffic?${workloadQuery()}&seconds=${seconds}`);
     if (of === target()) showFlows(sample);
   } catch (err) {
-    showFlows(null);
+    if (of !== target()) return;
+    $('sampleState').textContent = previous;
     throw err;
   } finally {
     $('sample').disabled = false;

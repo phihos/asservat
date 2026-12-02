@@ -730,6 +730,38 @@ await check('desk: a slow previous target does not replace the current choices',
     } finally { window.fetch = real; }`);
   if (result !== 'current') throw new Error('an earlier selection replaced the current one: ' + result);
 });
+await check('desk: sampling traffic preserves the packet filter until a flow is chosen', async () => {
+  await open(hub + '/?synthetic-sample-error#new');
+  await until('the form', `return formRestored && $('loading').hidden`);
+  const result = await run(`const real = window.fetch;
+    try {
+      $('workload').innerHTML = '<option>Deployment/first</option><option>Deployment/next</option>';
+      showFlows({pods:['one'], seconds:5, flows:[{direction:'in', packets:1, bytes:64, label:'HTTP', filter:'tcp port 80'}]});
+      $('flows').querySelector('input').click();
+      const previous = $('sampleState').textContent;
+      let respond;
+      window.fetch = () => new Promise(resolve => { respond = () => resolve(Response.json({error:'fixture unavailable'}, {status:503})); });
+      const first = $('sample').onclick();
+      respond(); await first;
+      const kept = $('filter').value === 'tcp port 80' && $('flows').querySelector('input')?.checked &&
+        $('sampleState').textContent === previous && $('sampleProblem').textContent.includes('fixture unavailable');
+      const next = $('sample').onclick();
+      $('workload').value = 'Deployment/next';
+      showFlows(null);
+      $('filter').value = 'udp port 53'; $('filter').oninput();
+      respond(); await next;
+      const afterFailure = $('filter').value;
+      window.fetch = async () => Response.json({pods:['one'], seconds:5, flows:[{direction:'in', packets:1, bytes:64, label:'HTTP', filter:'tcp port 80'}]});
+      await $('sample').onclick();
+      const afterSuccess = $('filter').value;
+      $('flows').querySelector('input').click();
+      const selected = $('filter').value;
+      showFlows(null);
+      return {kept, afterFailure, afterSuccess, selected, reset:$('filter').value, error:$('sampleProblem').textContent, disabled:$('sample').disabled};
+    } finally { window.fetch = real; }`);
+  if (!result.kept || result.afterFailure !== 'udp port 53' || result.afterSuccess !== 'udp port 53' ||
+      result.selected !== 'tcp port 80' || result.reset || result.error || result.disabled) throw new Error(JSON.stringify(result));
+});
 await check('desk: reselecting a recording retries discovery after a failed lookup', async () => {
   await open(hub + '/?synthetic-discovery-retry#new');
   await until('the form', `return formRestored && $('loading').hidden`);
