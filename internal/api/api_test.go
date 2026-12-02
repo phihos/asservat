@@ -26,6 +26,8 @@ func TestValidateAndSensitive(t *testing.T) {
 		{"profile endpoints", base(KindPprof, map[string]string{"endpoints": "6060/go-cpu,6060/go-heap"}), true, false},
 		{"profile endpoint with memory", base(KindPprof, map[string]string{"endpoints": "8081/java-threads,8081/java-heapdump"}), true, true},
 		{"unknown profile endpoint", base(KindPprof, map[string]string{"port": "8080", "path": "/admin/export"}), true, true},
+		{"custom profile on highest port", base(KindPprof, map[string]string{"port": "65535", "path": "/profile"}), true, true},
+		{"custom profile above highest port", base(KindPprof, map[string]string{"port": "65536", "path": "/profile"}), false, false},
 		{"profile without endpoint", base(KindPprof, nil), false, false},
 		{"profile with port only", base(KindPprof, map[string]string{"port": "6060"}), false, false},
 		{"profile endpoint not in the catalog", base(KindPprof, map[string]string{"endpoints": "6060/go-everything"}), false, false},
