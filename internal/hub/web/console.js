@@ -872,7 +872,9 @@ async function loadCaptures() {
       asked.set('before', last.createdAt);
       asked.set('beforeNumber', last.number);
     }
-    const page = await call('GET', '/api/captures' + (asked.size ? '?' + asked : ''));
+    const page = await call('GET', '/api/captures' + (asked.size ? '?' + asked : '')).catch(err => {
+      if (mine === capturesAsked) throw err;
+    });
     // Asked anew meanwhile: this answer changes nothing, also not how many pages are loaded.
     if (mine !== capturesAsked) return;
     all.push(...page);

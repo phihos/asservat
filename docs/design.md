@@ -1027,7 +1027,8 @@ pages that are loaded: every word has to be found, in the number, cluster,
 namespace, workload, requester, reason, state, a kind of evidence by its
 ID or by the name the console shows it under, or a pod. That is a scan of
 the table, which holds what the retention leaves: 5,000 captures are
-searched in under a tenth of a second. The same holds for those in
+searched in under a tenth of a second. The console shows results and errors
+for the latest search. The same holds for those in
 progress and those that have ended (`state=active`, `state=done`): the hub
 tells them apart, among all captures. How many are in progress, the number
 beside "Captures", is the hub's count of all that the user sees
