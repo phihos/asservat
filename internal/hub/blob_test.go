@@ -90,3 +90,27 @@ func TestEncryptionReusesItsBuffers(t *testing.T) {
 		t.Errorf("opening 64 chunks allocated %d bytes, more than 4 chunks", got)
 	}
 }
+
+func TestChunkMetadataAllocations(t *testing.T) {
+	key := make([]byte, 32)
+	for _, chunks := range []int{1, 64} {
+		plain := make([]byte, chunks*chunkSize)
+		var sealed bytes.Buffer
+		sealed.Grow(len(plain) + chunks*32)
+		seal := testing.AllocsPerRun(2, func() {
+			sealed.Reset()
+			if err := encrypt(&sealed, bytes.NewReader(plain), key); err != nil {
+				t.Fatal(err)
+			}
+		})
+		open := testing.AllocsPerRun(2, func() {
+			if err := decrypt(io.Discard, bytes.NewReader(sealed.Bytes()), key); err != nil {
+				t.Fatal(err)
+			}
+		})
+		t.Logf("%d chunks: %.0f sealing allocations, %.0f opening allocations", chunks, seal, open)
+		if chunks == 64 && (seal >= float64(chunks) || open >= float64(chunks)) {
+			t.Error("allocated metadata for each chunk")
+		}
+	}
+}
