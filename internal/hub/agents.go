@@ -75,6 +75,13 @@ func (a *agents) versions(cluster string) map[string]string {
 	return maps.Clone(a.runs[cluster])
 }
 
+// connectedCount reads the number of open streams without collecting their node names.
+func (a *agents) connectedCount(cluster string) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.streams[cluster])
+}
+
 func (a *agents) nodes(cluster string) []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()

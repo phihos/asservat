@@ -23,7 +23,7 @@ func (h *Hub) Metrics() http.Handler {
 		}
 		metric("asservat_cluster_agents_connected", "Node agents of a cluster whose stream to the hub is open.")
 		for _, cluster := range h.clusterNames() {
-			fmt.Fprintf(&b, "asservat_cluster_agents_connected{cluster=%q} %d\n", cluster, len(h.agents.nodes(cluster)))
+			fmt.Fprintf(&b, "asservat_cluster_agents_connected{cluster=%q} %d\n", cluster, h.agents.connectedCount(cluster))
 		}
 		counts, err := h.Store.Counts(r.Context())
 		if err != nil {

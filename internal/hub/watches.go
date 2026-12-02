@@ -91,7 +91,7 @@ func (h *Hub) watches(ctx context.Context, u User) ([]api.Watch, error) {
 	// many agents of its cluster it holds a stream to.
 	ids := make([]string, len(list))
 	for i := range list {
-		agents := len(h.agents.nodes(list[i].Cluster))
+		agents := h.agents.connectedCount(list[i].Cluster)
 		list[i].Agents = &agents
 		ids[i] = list[i].ID
 	}
