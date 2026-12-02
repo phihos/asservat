@@ -528,6 +528,18 @@ await check('desk: a slow previous target does not replace the current choices',
         const values = [...document.getElementById(next).options].map(o => o.value);
         if (!values.includes('new-a') || values.includes('old-a')) return field + ': ' + values.join(', ');
       }
+      $('cluster').innerHTML = options(['retired']);
+      $('namespace').innerHTML = options(['old-namespace']);
+      $('workload').innerHTML = options(['Pod/old']);
+      window.fetch = async path => Response.json(path === '/api/clusters' ? [{name:'replacement', nodes:[]}]
+        : path.endsWith('/namespaces') ? ['fresh-namespace'] : []);
+      await loadClusters();
+      if ($('cluster').value !== 'replacement' || $('namespace').value !== 'fresh-namespace' || $('workload').value) {
+        return target();
+      }
+      window.fetch = async () => Response.json([]);
+      await loadClusters();
+      if ($('namespace').value || !$('namespace').disabled || !$('workload').disabled) return 'stale choices';
       return 'current';
     } finally { window.fetch = real; }`);
   if (result !== 'current') throw new Error('an earlier selection replaced the current one: ' + result);
