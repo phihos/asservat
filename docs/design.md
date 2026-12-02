@@ -1167,7 +1167,7 @@ files asks first.
   the namespace are all it takes, and nothing is installed into the
   cluster. So a team's lead or a data owner can decide for their
   namespaces without being an administrator. Who may approve is shown the
-  requests that wait there (`GET /api/approvals`: who asks, for what and
+  requests from other people that wait there (`GET /api/approvals`: who asks, for what and
   why) and sees such a request until it is decided; what is recorded is
   not theirs, and with the decision the capture is gone for them. The console
   ignores older replies when refreshing the list of pending approvals. Their
