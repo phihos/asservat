@@ -39,11 +39,7 @@ func (h *Hub) tracePages(ctx context.Context, a storedArtifact, prefix string) (
 		return nil, err
 	}
 	defer os.Remove(file.Name())
-	err = h.plain(ctx, a, file)
-	if e := file.Close(); err == nil {
-		err = e
-	}
-	if err != nil {
+	if err := h.plainFile(ctx, a, file); err != nil {
 		return nil, fmt.Errorf("open artifact: %w", err)
 	}
 	cmd := exec.CommandContext(ctx, h.GoTrace, "-http=127.0.0.1:0", file.Name())

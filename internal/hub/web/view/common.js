@@ -26,6 +26,16 @@ export function show() { $('notice').hidden = true; $('root').hidden = false; }
 // link leads to the same packet, line or call.
 export const spot = {
   read: () => Object.fromEntries(new URLSearchParams(location.hash.slice(1))),
+  // Log and trace links name a one-based row, or the first row at or
+  // after a moment. A moment after the recording leads to the last row.
+  row(key, rows, secondsOf) {
+    const named = spot.read(), number = Number(named[key]);
+    if (Number.isInteger(number) && number >= 1 && number <= rows.length) return number - 1;
+    const at = Number(named.at);
+    if (!named.at || !Number.isFinite(at)) return -1;
+    const i = rows.findIndex(row => secondsOf(row) >= at);
+    return i < 0 ? rows.length - 1 : i;
+  },
   write(values) {
     const named = new URLSearchParams();
     for (const [key, value] of Object.entries(values)) if (value !== '' && value !== null && value !== undefined) named.set(key, value);

@@ -110,16 +110,16 @@ export default async function (root) {
     if (to < 0 || to >= (order ? order.length : lines.length)) return;
     select(order ? order[to] : to);
   };
-  const first = parts(0)[0], last = lines.length ? parts(lines.length - 1)[0] : '';
-  $('span').textContent = `${lines.length.toLocaleString('en')} line${lines.length === 1 ? '' : 's'}` + (first && last ? ` · ${first.slice(0, 19).replace('T', ' ')} to ${last.slice(0, 19).replace('T', ' ')} UTC` : '');
+  const utc = line => {
+    const ms = Date.parse(stamp.exec(line)?.[1]);
+    return Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 19).replace('T', ' ') : '';
+  };
+  const first = utc(lines[0]), last = utc(lines.at(-1));
+  $('span').textContent = `${lines.length.toLocaleString('en')} line${lines.length === 1 ? '' : 's'}` + (first && last ? ` · ${first} to ${last} UTC` : '');
   if (truncated) { $('note').hidden = false; $('note').textContent = truncatedNote; }
   if (!lines.length) { $('note').hidden = false; $('note').textContent = 'This log is empty.'; }
   show();
   count();
-  // The address names a line, or a moment: then the first line from that moment on.
-  const named = spot.read();
-  let to = named.l ? Number(named.l) - 1 : -1;
-  if (to < 0 && named.at) to = lines.findIndex((_, i) => { const time = parts(i)[0]; return time && Date.parse(time) / 1000 >= Number(named.at); });
-  if (to < 0 && named.at && lines.length) to = lines.length - 1;
-  if (to >= 0 && to < lines.length) select(to);
+  const to = spot.row('l', lines, line => Date.parse(stamp.exec(line)?.[1]) / 1000);
+  if (to >= 0) select(to);
 }

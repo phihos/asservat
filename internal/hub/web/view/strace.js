@@ -152,10 +152,6 @@ export default async function (root, {capture, artifact}) {
   if (!calls.length) { $('note').hidden = false; $('note').textContent = 'This trace holds no calls.'; }
   show();
   narrow();
-  // The address names an entry, or a moment: then the first entry from that moment on.
-  const named = spot.read();
-  let to = named.e ? Number(named.e) - 1 : -1;
-  if (to < 0 && named.at) to = calls.findIndex(c => momentOf(c) >= Number(named.at));
-  if (to < 0 && named.at && calls.length) to = calls.length - 1;
-  if (to >= 0 && to < calls.length) select(to);
+  const to = spot.row('e', calls, momentOf);
+  if (to >= 0) select(to);
 }
