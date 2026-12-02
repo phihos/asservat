@@ -645,7 +645,7 @@ shows what the tool would show.
 | File | Viewer | Read by |
 | --- | --- | --- |
 | Packet capture | Like Wireshark's main window: display filter with validation and field completion, packet list with the colouring rules, packet details and bytes side by side or stacked, follow stream; conversations, endpoints, protocol hierarchy and expert information, whose rows filter the list | Wireshark's `sharkd` in the hub |
-| Logs | Like the log panels of Lens and the Kubernetes dashboard: numbered lines with a timestamp switch whenever the file contains timestamps, search by text or regular expression, only the matching lines, the selected line wrapped (JSON spread out). What a program writes for a terminal, colours and other control sequences, is left out of what is shown and searched; the file keeps it. The JVM's class histogram, text as well, opens in it | The browser |
+| Logs | Like the log panels of Lens and the Kubernetes dashboard: numbered lines with a timestamp switch whenever the file contains timestamps, the time range in UTC, search by text or regular expression, only the matching lines, the selected line wrapped (JSON spread out). What a program writes for a terminal, colours and other control sequences, is left out of what is shown and searched; the file keeps it. The JVM's class histogram, text as well, opens in it | The browser |
 | Pod object, events | Like the detail panels of Lens and the Kubernetes dashboard: properties, conditions, containers with their states, volumes; events as a table; the object as a folding JSON tree with a filter | The browser |
 | System call trace | A table of calls, narrowed by system call, process, failure, duration and text, with interrupted calls joined; and the summary that `strace -c` prints, which the hub makes of the whole trace where it is larger than the viewer loads | The browser |
 
@@ -936,7 +936,8 @@ page carries script in its markup.
 
 A viewer's address names the spot it shows (the packet and display filter,
 the log line, the trace entry, the stack, the base of a comparison), so a
-copied link leads there. Logs, packets and system calls of a capture share
+copied link leads there. A log or system call trace ignores an invalid row
+number and uses the moment in the link if one is given. Logs, packets and system calls of a capture share
 a clock: for a selected line, packet, call or event, the page offers the
 capture's other such files at that moment, and each opens at the first
 entry from then on. A trace's times of day are placed on the capture's day.

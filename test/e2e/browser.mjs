@@ -358,7 +358,9 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     return files`);
   if (!files.length) failures.push(`${size}: no file with a viewer to open`);
   for (const file of files) await check(`${size}: ${file.viewer} viewer, ${file.name.split('/').pop()}`, async () => {
-    await open(`${hub}/view?capture=${file.capture}&file=${encodeURIComponent(file.name)}`);
+    const rowKey = size === 'desk' && ({log: 'l', strace: 'e'})[file.viewer];
+    const fragment = rowKey ? '#' + rowKey + '=1.5' : '';
+    await open(`${hub}/view?capture=${file.capture}&file=${encodeURIComponent(file.name)}${fragment}`);
     // The file is open when the viewer shows and the notice has gone; a notice that stays says why not.
     await until('the file to open', `const n = document.getElementById('notice'); return !document.getElementById('root').hidden || (!n.hidden && !/^Opening/.test(n.textContent.trim()))`, 120);
     const notice = await run(`const n = document.getElementById('notice'); return document.getElementById('root').hidden ? n.textContent.trim() : ''`);
@@ -369,6 +371,9 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       return;
     }
     if (notice) throw new Error('the file did not open: ' + notice);
+    if (rowKey && !await run(`return document.getElementById('${rowKey === 'l' ? 'line' : 'call'}').hidden`)) {
+      throw new Error('a fractional row number selected an entry in ' + file.viewer);
+    }
     // The pod's events are read on a phone without moving the page sideways: what happened stands below its reason.
     if (size === 'phone' && file.name.endsWith('/events.json')) {
       const wider = await run(`const page = document.querySelector('#overview .page'); return page.scrollWidth - page.clientWidth`);
@@ -481,6 +486,13 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', {type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40});
       await sleep(150);
       if (await run(`return document.querySelector('#threads .selected')?.dataset.thread`) !== second) throw new Error('the arrow key did not go to the next thread');
+    }
+    if (size === 'desk' && file.name.endsWith('/web.log')) {
+      const range = await run(`const {default: render} = await import('/view/log.js'), real = window.fetch;
+        window.fetch = async () => new Response(['2026-03-01T00:15:00.123456789+02:00 one', '2026-02-28T19:30:01-04:00 two'].join('\\n'));
+        try { await render(document.getElementById('root')); return document.getElementById('span').textContent; }
+        finally { window.fetch = real; }`);
+      if (range !== '2 lines · 2026-02-28 22:15:00 to 2026-02-28 23:30:01 UTC') throw new Error('UTC range of offset timestamps: ' + range);
     }
   });
 }
