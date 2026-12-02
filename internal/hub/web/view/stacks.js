@@ -52,13 +52,22 @@ export default async function (root) {
   const narrow = () => {
     const words = $('text').value.toLowerCase(), state = $('state').value;
     const kept = all.filter(s => (!state || s.state === state) && (!words || s.text.toLowerCase().includes(words)));
-    const by = new Map();
-    for (const s of kept) { const k = $('group').checked ? s.state + '\n' + s.same : by.size; by.set(k, [...(by.get(k) || []), s]); }
-    groups = [...by.values()];
-    // The stacks that most share come first, as the likeliest place of a pile-up.
-    if ($('group').checked) groups.sort((a, b) => b.length - a.length);
+    const grouped = $('group').checked;
+    if (grouped) {
+      const by = new Map();
+      for (const stack of kept) {
+        const key = stack.state + '\n' + stack.same;
+        const group = by.get(key);
+        if (group) group.push(stack);
+        else by.set(key, [stack]);
+      }
+      // The stacks that most share come first, as the likeliest place of a pile-up.
+      groups = [...by.values()].sort((a, b) => b.length - a.length);
+    } else {
+      groups = kept.map(stack => [stack]);
+    }
     selected = 0;
-    $('shown').textContent = `${all.length.toLocaleString('en')} in the dump · ${kept.length.toLocaleString('en')} shown` + ($('group').checked ? ` in ${groups.length} stacks` : '');
+    $('shown').textContent = `${all.length.toLocaleString('en')} in the dump · ${kept.length.toLocaleString('en')} shown` + (grouped ? ` in ${groups.length} stack${groups.length === 1 ? '' : 's'}` : '');
     draw();
   };
   for (const id of ['text', 'state', 'group']) $(id).oninput = narrow;

@@ -296,10 +296,25 @@ const approvers = () => me?.approvalsNeeded > 1 ? `${me.approvalsNeeded} people 
 const badgeText = () => me?.selfApproval ? 'sensitive' : 'needs approval';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+// A cluster can answer after the user has chosen another target. Only
+// apply choices (or an error) if their request still belongs to the form.
+async function currentChoices(address) {
+  const path = address();
+  if (!path) return [];
+  try {
+    const choices = await call('GET', path);
+    if (path === address()) return choices;
+  } catch (err) {
+    if (path === address()) throw err;
+  }
+  return null;
+}
+
 async function loadNamespaces() {
   $('namespace').innerHTML = $('workload').innerHTML = '';
   waitsFor($('namespace'), $('cluster').value ? '' : 'a cluster');
-  const namespaces = $('cluster').value ? await call('GET', `/api/clusters/${encodeURIComponent($('cluster').value)}/namespaces`) : [];
+  const namespaces = await currentChoices(() => $('cluster').value && `/api/clusters/${encodeURIComponent($('cluster').value)}/namespaces`);
+  if (!namespaces) return;
   if ($('cluster').value) $('namespace').innerHTML = choice(namespaces, 'a namespace');
   // An empty list says nothing by itself: who may capture nowhere is told why.
   $('nowhere').hidden = !$('cluster').value || namespaces.length > 0;
@@ -309,7 +324,8 @@ async function loadNamespaces() {
 async function loadWorkloads() {
   $('workload').innerHTML = '';
   waitsFor($('workload'), $('namespace').value ? '' : 'a namespace');
-  const workloads = $('namespace').value ? await call('GET', namespacePath() + '/workloads') : [];
+  const workloads = await currentChoices(() => $('namespace').value && namespacePath() + '/workloads');
+  if (!workloads) return;
   if ($('namespace').value) $('workload').innerHTML = choice(workloads, 'a workload');
   // A namespace in which nothing runs: the list says so and cannot be opened.
   if ($('namespace').value && !workloads.length) { $('workload').disabled = true; $('workload').innerHTML = '<option value="">No workloads in this namespace</option>'; }
@@ -320,12 +336,15 @@ async function loadWorkloads() {
 let containers = [], processesOf = '', profilesOf = '', flows = [];
 async function workloadChanged() {
   containers = []; processesOf = profilesOf = '';
+  $('logContainer').innerHTML = $('usageContainer').innerHTML = '<option value="">any container</option>';
   $('container').innerHTML = $('process').innerHTML = $('profileChoices').innerHTML = $('profilePort').innerHTML = '';
   $('profileState').textContent = $('profilePath').value = '';
   showFlows(null);
   summarize();
   if (!$('workload').value) return;
-  containers = await call('GET', namespacePath() + '/containers?' + workloadQuery());
+  const found = await currentChoices(() => $('workload').value && namespacePath() + '/containers?' + workloadQuery());
+  if (!found) return;
+  containers = found;
   $('container').innerHTML = '<option value="">all containers</option>' + options(containers);
   $('logContainer').innerHTML = $('usageContainer').innerHTML = '<option value="">any container</option>' + options(containers);
   await Promise.all([loadProcesses(), loadProfiles()]);
@@ -887,13 +906,20 @@ async function loadCaptures() {
       const open = a.viewer && a.size ? `<a class="open" href="/view?capture=${c.id}&file=${encodeURIComponent(a.name)}" title="Look at the file here">Open</a>` : '<span></span>';
       return `<div class="file${a.size ? '' : ' nothing'}"><span class="name" title="sha256 ${a.sha256}">${a.size ? `<a href="${a.viewer ? `/view?capture=${c.id}&file=${encodeURIComponent(a.name)}` : address}">${esc(name)}</a>` : esc(name)}</span><span class="is">${esc(a.size ? whatIs(name) : 'empty: nothing was recorded')}</span><span class="size"${a.stored ? ` title="${fileSize(a.size)} to download. The hub stores ${fileSize(a.stored)} of it: a core dump is as large as the memory its process mapped, and what the process never used is not stored."` : ''}>${fileSize(a.size)}</span>${open}<a href="${address}" title="A copy in the file's own format, for your tools">Download</a></div>`;
     };
+    const filesByPod = Object.create(null);
+    let totalBytes = 0;
+    for (const artifact of c.artifacts) {
+      const slash = artifact.name.indexOf('/');
+      if (slash >= 0) (filesByPod[artifact.name.slice(0, slash)] ||= []).push(artifact);
+      totalBytes += artifact.size;
+    }
     const folds = c.tasks.length > podsOpen;
     // Once a capture has ended, the pods on which something failed stand first, in their order: among a
     // hundred they are not looked for. While it runs the pods stay where they are.
     const failedOn = t => t.state === 'Failed' || (t.recordings || []).some(r => r.state === 'Failed');
     const tasks = inProgress(c) ? c.tasks : [...c.tasks].sort((a, b) => failedOn(b) - failedOn(a));
     const pods = tasks.map(t => {
-      const mine = c.artifacts.filter(a => a.name.startsWith(t.pod + '/'));
+      const mine = filesByPod[t.pod] || [];
       // A file whose recording was not asked for, which should not be, is shown all the same.
       const from = a => { const kind = a.recording || (asked.includes('pprof') ? 'pprof' : ''); return asked.includes(kind) ? kind : ''; };
       const of = kind => mine.filter(a => from(a) === kind);
@@ -915,7 +941,7 @@ async function loadCaptures() {
     }).join('') || '<div class="muted">No pods were recorded.</div>';
     const facts = [c.reason && `“${esc(c.reason)}”`, c.durationSeconds ? `time frame ${c.durationSeconds} s` : '', c.watch ? `recorded by ${waiting.has(c.watch) ? '<a href="#watches" title="The watch still waits: go to the watches">a watch</a>' : '<span title="The watch has ended: it made all its recordings, or was deleted.">a watch that has ended</span>'}${c.on ? ' (' + esc(conditions[c.on] || c.on) + ')' : ''}` : '',
       c.approver ? (c.state === 'Denied' ? 'denied by ' + esc(c.approver) : c.approver === c.requester ? '' : 'approved by ' + esc(c.approver)) : c.sensitive ? (c.state === 'PendingApproval' && approvalsOf(c) || 'needs approval') : '', c.finishedAt && !inProgress(c) && c.state !== 'Denied' && new Date(c.finishedAt) > new Date(began(c)) ? `took ${took(c)}` : '',
-      c.artifacts.length ? `${plural(c.artifacts.length, 'file')}, ${fileSize(c.artifacts.reduce((n, a) => n + a.size, 0))}, ${c.keptBy ? `kept until ${new Date(c.expiresAt).toLocaleDateString()} by ${esc(c.keptBy)}: “${esc(c.keptReason)}”` : `deleted on ${new Date(c.expiresAt).toLocaleDateString()}`}` : ''].filter(Boolean).join(' · ');
+      c.artifacts.length ? `${plural(c.artifacts.length, 'file')}, ${fileSize(totalBytes)}, ${c.keptBy ? `kept until ${new Date(c.expiresAt).toLocaleDateString()} by ${esc(c.keptBy)}: “${esc(c.keptReason)}”` : `deleted on ${new Date(c.expiresAt).toLocaleDateString()}`}` : ''].filter(Boolean).join(' · ');
     // Its requester and administrators may change a capture; others see one that is shared with them.
     const mine = me.admin || c.requester === me.name;
     const sharing = c.shared ? `Shared with everyone who may capture in ${esc(c.namespace)}.` : mine && !(!inProgress(c) && !c.artifacts.length) ? `Only you${me.admin && c.requester !== me.name ? ', ' + esc(c.requester) : ''} and administrators see this capture.` : '';
@@ -938,7 +964,7 @@ async function loadCaptures() {
       : c.state === 'Running' ? button('stop', 'Stop and keep', 'Stop recording now and keep the files so far', true) + button('delete', 'Delete', 'Stop it and delete what it has recorded')
       : button('delete', 'Delete', 'Delete the capture and its files');
     const state = {PendingApproval: 'Awaiting approval'}[c.state] || c.state;
-    const count = c.artifacts.length ? ` · ${plural(c.artifacts.length, 'file')}, ${fileSize(c.artifacts.reduce((n, a) => n + a.size, 0))}` : '';
+    const count = c.artifacts.length ? ` · ${plural(c.artifacts.length, 'file')}, ${fileSize(totalBytes)}` : '';
     // Evidence does not go unnoticed: within two days of its deletion the line says when, which is a working
     // day's notice to download it or have it kept; a kept capture says until when.
     const left = (new Date(c.expiresAt) - Date.now()) / 3600e3;

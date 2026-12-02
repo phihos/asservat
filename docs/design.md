@@ -439,7 +439,8 @@ same permission as a capture and store nothing.
 
 - **Profile endpoints.** An agent asks every TCP port that a pod listens on
   for the index or information page of each family of endpoints it knows,
-  with a two-second limit. That starts no profiling. It also reads from the
+  with a two-second limit. The agent keeps the endpoints it recognizes
+  and releases each probe page as soon as it has read it. That starts no profiling. It also reads from the
   node's `/proc` whether a container runs a HotSpot JVM, which can be asked
   for its own diagnostics, and says why a JVM cannot be asked; nothing is
   written or signalled for that. It is written to the audit log.
@@ -627,6 +628,9 @@ cgroup by the container's ID in its path, except for its own container,
 whose cgroup the kernel shows it without one: there it takes the processes
 whose cgroup reads like its own.
 
+The pod overview shows an empty container state as Waiting, the Kubernetes
+default. A container without a reported status appears as Unknown.
+
 For a capture the agent asks the API server for each pod it records, and
 for its events and logs where those are recorded: a few requests for
 each pod of the workload on its node, all at once. Its client does not
@@ -646,7 +650,7 @@ shows what the tool would show.
 | --- | --- | --- |
 | Packet capture | Like Wireshark's main window: display filter with validation and field completion, packet list with the colouring rules, packet details and bytes side by side or stacked, follow stream; conversations, endpoints, protocol hierarchy and expert information, whose rows filter the list | Wireshark's `sharkd` in the hub |
 | Logs | Like the log panels of Lens and the Kubernetes dashboard: numbered lines with timestamps, the time range in UTC, search by text or regular expression, only the matching lines, the selected line wrapped (JSON spread out). What a program writes for a terminal, colours and other control sequences, is left out of what is shown and searched; the file keeps it. The JVM's class histogram, text as well, opens in it | The browser |
-| Pod object, events | Like the detail panels of Lens and the Kubernetes dashboard: properties, conditions, containers with their states (an empty state is waiting), volumes; events as a table; the object as a folding JSON tree with a filter | The browser |
+| Pod object, events | Like the detail panels of Lens and the Kubernetes dashboard: properties, conditions, containers with their states, volumes; events as a table with the occurrence count and most recent observation for each series; the object as a folding JSON tree with a filter | The browser |
 | System call trace | A table of calls, narrowed by system call, process, failure, duration and text, with interrupted calls joined; and the summary that `strace -c` prints, which the hub makes of the whole trace where it is larger than the viewer loads | The browser |
 
 | Profile in pprof's format (`*.pprof`) | pprof's own web interface: flame graph, top, graph, peek; against a base, another profile of the same kind from the user's captures, the difference (pprof's `-diff_base`) | pprof in the hub (`dot` draws the graph) |
@@ -1035,7 +1039,8 @@ capture with several files also goes home in one piece
 (`GET /api/captures/{id}/archive`): a tar of the files as they are, in a
 directory that names the capture, with the list of their checksums
 (`sha256sum -c SHA256SUMS`), for whoever may download each of them and
-recorded once in the audit log. If a capture or audit link has an invalid
+recorded once in the audit log. A `HEAD` request for either download returns
+the headers without decrypting the evidence or building a tar. If a capture or audit link has an invalid
 percent escape, the console opens the captures list. A capture
 has an address of its own, `/#capture=<id>`, under which the list opens it
 and brings it into sight. To reach an older capture, the console reads
@@ -1100,7 +1105,9 @@ files asks first.
   namespaces in which they may capture. Where there are several to choose
   from, the console chooses none: its form begins without a namespace and
   a workload, as the first of a list is one click away from a request
-  nobody meant. What a condition of a watch asks for, such as the pattern
+  nobody meant. If the user changes a cluster, namespace or workload while
+  its choices are loading, the form ignores the previous target’s reply.
+  What a condition of a watch asks for, such as the pattern
   of a log line, stands at the chosen condition and comes into sight with
   it, and the cursor goes to a field that was left empty. What is entered
   is kept for the browser's session and put back when the page is loaded
