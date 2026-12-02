@@ -1119,7 +1119,7 @@ const approvalsWait = 5 * time.Second
 // approvals are needed, one that the user has approved stays in the list,
 // with the names so far, until it is decided: they see whom else to ask.
 func (h *Hub) listApprovals(w http.ResponseWriter, r *http.Request, u User) error {
-	captures, watches, err := h.Store.Awaiting(r.Context())
+	captures, watches, err := h.Store.Awaiting(r.Context(), u.Name)
 	if err != nil {
 		return err
 	}
@@ -1129,14 +1129,10 @@ func (h *Hub) listApprovals(w http.ResponseWriter, r *http.Request, u User) erro
 	// it up. Such a cluster lets nobody approve this time.
 	asked := map[Place]bool{}
 	for _, c := range captures {
-		if c.Requester != u.Name {
-			asked[Place{c.Cluster, c.Namespace}] = false
-		}
+		asked[Place{c.Cluster, c.Namespace}] = false
 	}
 	for _, watch := range watches {
-		if watch.Requester != u.Name {
-			asked[Place{watch.Cluster, watch.Namespace}] = false
-		}
+		asked[Place{watch.Cluster, watch.Namespace}] = false
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), approvalsWait)
 	defer cancel()

@@ -734,9 +734,9 @@ func (s *Store) watches(ctx context.Context, where, arg string) ([]api.Watch, er
 	})
 }
 
-// Awaiting lists the captures and watches that await approval.
-func (s *Store) Awaiting(ctx context.Context) ([]api.Capture, []api.Watch, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+captureColumns+` FROM captures c WHERE c.state = 'PendingApproval' ORDER BY c.created_at`)
+// Awaiting lists other requesters’ captures and watches that await approval.
+func (s *Store) Awaiting(ctx context.Context, user string) ([]api.Capture, []api.Watch, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+captureColumns+` FROM captures c WHERE c.state = 'PendingApproval' AND c.requester <> $1 ORDER BY c.created_at`, user)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -744,7 +744,7 @@ func (s *Store) Awaiting(ctx context.Context) ([]api.Capture, []api.Watch, error
 	if err != nil {
 		return nil, nil, err
 	}
-	watches, err := s.watches(ctx, `sensitive AND approver = '' AND denied_by = '' AND $1 = ''`, "")
+	watches, err := s.watches(ctx, `sensitive AND approver = '' AND denied_by = '' AND requester <> $1`, user)
 	return captures, watches, err
 }
 

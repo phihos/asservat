@@ -350,6 +350,12 @@ func TestApprovingIsARightOfItsOwn(t *testing.T) {
 	if captures, _ := waiting("bob-token"); len(captures) != 0 {
 		t.Fatalf("bob is shown his own request to approve: %+v", captures)
 	}
+	// Another person's pending request in the same namespace still needs Bob's decision.
+	make1("bob-token", "/api/watches", sensitive("payments", "bob's watch"))
+	other := make1("alice-token", "/api/watches", sensitive("payments", "alice's watch"))
+	if captures, watches := waiting("bob-token"); len(captures) != 0 || len(watches) != 1 || watches[0].ID != other.ID {
+		t.Fatalf("bob's approval list with requests from both people: %+v %+v", captures, watches)
+	}
 	// A requester who may not approve is told so, of a request that is theirs to see.
 	if code, _ := f.call("alice-token", "POST", "/api/captures/"+orders.ID+"/approve", nil); code != 403 {
 		t.Fatal("alice approving her own:", code)
