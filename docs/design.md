@@ -1150,7 +1150,9 @@ files asks first.
   anew, as when a phone puts the page away, until the request is sent or
   its user signs out. The form accepts edits once its initial choices and
   draft have loaded. The form restores the chosen process, profile port and
-  profile endpoints after it discovers what the workload still offers. Where there is
+  profile endpoints after it discovers what the workload still offers.
+  When a process or profile lookup fails, reselecting the recording retries
+  it for the same workload. Successful lookups are reused. Where there is
   no namespace, the console
   says so in the first step of a new capture, names the right that is
   missing (`pods/exec`) and does not go on to the next step.

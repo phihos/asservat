@@ -373,6 +373,7 @@ async function loadProfiles() {
   let found;
   try { found = await call('POST', namespacePath() + '/profiles?' + workloadQuery()); } catch (err) {
     if (of !== target()) return;
+    profilesOf = '';
     $('profileState').className = 'problem';
     $('profileState').textContent = `Could not look for profile endpoints: ${err.message}`;
     $('otherEndpoint').open = true;
@@ -490,6 +491,7 @@ async function loadProcesses() {
   let found = {pods: [], processes: []}, problem = '';
   try { found = await call('GET', namespacePath() + '/processes?' + workloadQuery()); } catch (err) { problem = err.message; }
   if (of !== target()) return; // another workload was chosen meanwhile
+  if (problem) processesOf = '';
   found.processes ||= []; // left out when nothing runs
   const groups = [];
   for (const container of found.processes.length ? [...new Set(found.processes.map(p => p.container))] : containers) {
