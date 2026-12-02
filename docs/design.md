@@ -1106,6 +1106,8 @@ files asks first.
   a workload, as the first of a list is one click away from a request
   nobody meant. If the user changes a cluster, namespace or workload while
   its choices are loading, the form ignores the previous target’s reply.
+  If the selected cluster disappears while the console is disconnected,
+  reconnecting refreshes the form’s choices from the available clusters.
   What a condition of a watch asks for, such as the pattern
   of a log line, stands at the chosen condition and comes into sight with
   it, and the cursor goes to a field that was left empty. What is entered
