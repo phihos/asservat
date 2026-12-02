@@ -1175,6 +1175,24 @@ if (adminToken) {
     const rows = await run(`return [...document.querySelectorAll('#auditRows tr')].map(row => row.dataset.entry)`);
     if (new Set(rows).size !== rows.length || rows.length !== before + 2) throw new Error(`two entries at once made ${rows.length - before} rows, ${rows.length - new Set(rows).size} of them twice`);
   });
+  await check('desk: a full page of live audit entries is used once', async () => {
+    await open(hub + '/?synthetic-audit-burst#audit');
+    await until('the audit rows', `return document.querySelectorAll('#auditRows tr').length > 0`);
+    const result = await run(`const real = window.fetch;
+      let requests = 0;
+      const newest = Array.from({length:auditPage}, (_, i) => ({id:auditPage + 1 - i, action:'capture.stop'}));
+      try {
+        auditEntries = [{id:1, action:'capture.request'}];
+        window.fetch = async () => { requests++; return Response.json(newest); };
+        auditLive = false;
+        await takeAudit();
+        const paused = $('auditLive').textContent;
+        auditLive = true;
+        await takeAudit();
+        return JSON.stringify([paused, requests, auditEntries.length, auditEntries[0].id, $('auditOlderLine').hidden]);
+      } finally { window.fetch = real; auditLive = true; }`);
+    if (result !== JSON.stringify(['Resume · at least 100 new entries', 2, 100, 101, false])) throw new Error('audit burst: ' + result);
+  });
   // An auditor asks what was done with one capture, or by one person: the log
   // is narrowed to that from the capture and from a name, says so, and
   // leads back to all of it.

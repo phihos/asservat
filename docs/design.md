@@ -1259,7 +1259,8 @@ files asks first.
   to. The page follows what happens:
   the hub hints at every entry on the console's stream of events, and the
   new entries go on top, until **Pause** holds the list still to be read;
-  it then says how many wait. With `hub.auditToLog`
+  it then says how many wait. When the entire newest page is new, it
+  shows the page size as a lower bound. With `hub.auditToLog`
   (`--audit-to-log`) the hub also writes each entry to its standard output
   as a line of JSON, for the cluster's log collector to carry to a SIEM:
   the hub is given no address or credentials of one, and connects to none.
