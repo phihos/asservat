@@ -1095,7 +1095,9 @@ files asks first.
   namespaces in which they may capture. Where there are several to choose
   from, the console chooses none: its form begins without a namespace and
   a workload, as the first of a list is one click away from a request
-  nobody meant. What a condition of a watch asks for, such as the pattern
+  nobody meant. If the user changes a cluster, namespace or workload while
+  its choices are loading, the form ignores the previous target’s reply.
+  What a condition of a watch asks for, such as the pattern
   of a log line, stands at the chosen condition and comes into sight with
   it, and the cursor goes to a field that was left empty. What is entered
   is kept for the browser's session and put back when the page is loaded
