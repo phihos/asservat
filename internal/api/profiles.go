@@ -152,7 +152,10 @@ func (rec Recording) ProfileTargets() ([]ProfileTarget, error) {
 	case list == "" && (path == "" || rec.Params["port"] == ""):
 		return nil, fmt.Errorf("pprof needs endpoints (<port>/<endpoint>, from the profile endpoints of the workload), or port and path")
 	case list == "":
-		port, _ := strconv.Atoi(rec.Params["port"])
+		port, ok := profilePort(rec.Params["port"])
+		if !ok {
+			return nil, fmt.Errorf("profile port must be a number from 1 to 65535")
+		}
 		return []ProfileTarget{{Port: port, ProfileEndpoint: ProfileEndpoint{ID: "custom", Name: "Endpoint " + path, Path: path, Timed: true, Sensitive: true, File: "profile.out"}}}, nil
 	}
 	type sourceFile struct {
@@ -171,8 +174,8 @@ func (rec Recording) ProfileTargets() ([]ProfileTarget, error) {
 			target.Container, known = where, known && ValidName(where)
 			containers[where] = true
 		} else {
-			port, err := strconv.Atoi(where)
-			target.Port, known = port, known && err == nil && port >= 1 && port <= 65535
+			port, ok := profilePort(where)
+			target.Port, known = port, known && ok
 			ports[port] = true
 		}
 		if !known {
@@ -201,4 +204,10 @@ func (rec Recording) ProfileTargets() ([]ProfileTarget, error) {
 		targets[i].File = t.File
 	}
 	return targets, nil
+}
+
+// profilePort accepts the nonzero ports addressable by TCP.
+func profilePort(text string) (int, bool) {
+	port, err := strconv.Atoi(text)
+	return port, err == nil && port >= 1 && port <= 65535
 }

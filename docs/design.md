@@ -466,7 +466,8 @@ Selecting several ports also adds the port number to each HTTP profile filename.
 
 Because Asservat knows what each returns, only those that return memory
 need approval. An endpoint outside this list can return anything, so
-requesting one by `port` and `path` needs approval. Applications without
+requesting one by `port` and `path` needs approval. The port must be a
+TCP port from 1 through 65535. Applications without
 such an endpoint (most Python, Node.js, Ruby and PHP services, and Java or
 .NET ones without the tools above) get a CPU profile and a profile of
 memory growth by sampling (`cpu` and `memory`, below); what a process holds

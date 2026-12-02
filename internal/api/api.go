@@ -222,11 +222,9 @@ func (rec Recording) validate() error {
 			return fmt.Errorf("parameter %s must be true or false", k)
 		}
 	}
-	for _, k := range []string{"port", "tailLines"} {
-		if v, ok := rec.Params[k]; ok {
-			if n, err := strconv.Atoi(v); err != nil || n < 1 {
-				return fmt.Errorf("parameter %s must be a positive number", k)
-			}
+	if v, ok := rec.Params["tailLines"]; ok {
+		if n, err := strconv.Atoi(v); err != nil || n < 1 {
+			return fmt.Errorf("parameter tailLines must be a positive number")
 		}
 	}
 	if v, ok := rec.Params["container"]; ok && !namePattern.MatchString(v) {

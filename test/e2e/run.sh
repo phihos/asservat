@@ -540,6 +540,7 @@ view=$(sed -n 's/^data: //p' "$WORK/view")
 grep -q "href=\"/api/views/$view/pages/goroutines\"" <<<"$(curl -sS --fail -H "Authorization: Bearer $ALICE" "$URL/api/views/$view/pages/")" || fail "the first page of Go's trace tool"
 grep -q 'Goroutines' <<<"$(curl -sS --fail -H "Authorization: Bearer $ALICE" "$URL/api/views/$view/pages/goroutines")" || fail "goroutine analysis of Go's trace tool"
 kill $viewer
+[ "$(status "$ALICE" POST /api/captures "$(target edge pprof '{"params":{"port":"65536","path":"/index.html"}}')")" = 400 ] || fail "an invalid profile port reached approval"
 # An endpoint that Asservat does not know can return anything: it needs approval.
 id=$(capture "$ALICE" "$(target edge pprof '{"params":{"port":"8080","path":"/index.html"}}')")
 [ "$(ok "$ALICE" GET "/api/captures/$id" | jq -r .state)" = PendingApproval ] || fail "an unknown endpoint did not wait for approval"
