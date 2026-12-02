@@ -296,10 +296,25 @@ const approvers = () => me?.approvalsNeeded > 1 ? `${me.approvalsNeeded} people 
 const badgeText = () => me?.selfApproval ? 'sensitive' : 'needs approval';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+// A cluster can answer after the user has chosen another target. Only
+// apply choices (or an error) if their request still belongs to the form.
+async function currentChoices(address) {
+  const path = address();
+  if (!path) return [];
+  try {
+    const choices = await call('GET', path);
+    if (path === address()) return choices;
+  } catch (err) {
+    if (path === address()) throw err;
+  }
+  return null;
+}
+
 async function loadNamespaces() {
   $('namespace').innerHTML = $('workload').innerHTML = '';
   waitsFor($('namespace'), $('cluster').value ? '' : 'a cluster');
-  const namespaces = $('cluster').value ? await call('GET', `/api/clusters/${encodeURIComponent($('cluster').value)}/namespaces`) : [];
+  const namespaces = await currentChoices(() => $('cluster').value && `/api/clusters/${encodeURIComponent($('cluster').value)}/namespaces`);
+  if (!namespaces) return;
   if ($('cluster').value) $('namespace').innerHTML = choice(namespaces, 'a namespace');
   // An empty list says nothing by itself: who may capture nowhere is told why.
   $('nowhere').hidden = !$('cluster').value || namespaces.length > 0;
@@ -309,7 +324,8 @@ async function loadNamespaces() {
 async function loadWorkloads() {
   $('workload').innerHTML = '';
   waitsFor($('workload'), $('namespace').value ? '' : 'a namespace');
-  const workloads = $('namespace').value ? await call('GET', namespacePath() + '/workloads') : [];
+  const workloads = await currentChoices(() => $('namespace').value && namespacePath() + '/workloads');
+  if (!workloads) return;
   if ($('namespace').value) $('workload').innerHTML = choice(workloads, 'a workload');
   // A namespace in which nothing runs: the list says so and cannot be opened.
   if ($('namespace').value && !workloads.length) { $('workload').disabled = true; $('workload').innerHTML = '<option value="">No workloads in this namespace</option>'; }
@@ -320,12 +336,15 @@ async function loadWorkloads() {
 let containers = [], processesOf = '', profilesOf = '', flows = [];
 async function workloadChanged() {
   containers = []; processesOf = profilesOf = '';
+  $('logContainer').innerHTML = $('usageContainer').innerHTML = '<option value="">any container</option>';
   $('container').innerHTML = $('process').innerHTML = $('profileChoices').innerHTML = $('profilePort').innerHTML = '';
   $('profileState').textContent = $('profilePath').value = '';
   showFlows(null);
   summarize();
   if (!$('workload').value) return;
-  containers = await call('GET', namespacePath() + '/containers?' + workloadQuery());
+  const found = await currentChoices(() => $('workload').value && namespacePath() + '/containers?' + workloadQuery());
+  if (!found) return;
+  containers = found;
   $('container').innerHTML = '<option value="">all containers</option>' + options(containers);
   $('logContainer').innerHTML = $('usageContainer').innerHTML = '<option value="">any container</option>' + options(containers);
   await Promise.all([loadProcesses(), loadProfiles()]);

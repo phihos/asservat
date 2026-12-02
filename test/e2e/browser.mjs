@@ -486,6 +486,28 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     }
   });
 }
+await check('desk: a slow previous target does not replace the current choices', async () => {
+  // The next check navigates back to the real form with its original choices.
+  await open(hub + '/?synthetic-targets#new');
+  await until('the form', `return formRestored && document.getElementById('loading').hidden && document.getElementById('cluster').options.length > 0`);
+  const result = await run(`const real = window.fetch;
+    try {
+      for (const [field, next, load] of [['cluster', 'namespace', loadNamespaces], ['namespace', 'workload', loadWorkloads], ['workload', 'container', workloadChanged]]) {
+        const select = document.getElementById(field);
+        select.innerHTML = options(['previous', 'current']);
+        let release;
+        window.fetch = () => new Promise(resolve => { release = () => resolve(new Response(JSON.stringify(['old-a', 'old-b']))); });
+        select.value = 'previous'; const previous = load();
+        window.fetch = async () => new Response(JSON.stringify(['new-a', 'new-b']));
+        select.value = 'current'; await load();
+        release(); await previous;
+        const values = [...document.getElementById(next).options].map(o => o.value);
+        if (!values.includes('new-a') || values.includes('old-a')) return field + ': ' + values.join(', ');
+      }
+      return 'current';
+    } finally { window.fetch = real; }`);
+  if (result !== 'current') throw new Error('an earlier selection replaced the current one: ' + result);
+});
 // A step of the new capture that has nothing to set for what is chosen, as
 // "Details" has for the pod state that is chosen at first, says so. Struck
 // through, as it was, it read as something broken.
