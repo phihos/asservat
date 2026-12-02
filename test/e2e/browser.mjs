@@ -515,6 +515,20 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
         throw new Error('latest event times and counts: ' + JSON.stringify(shown));
       }
     }
+    if (size === 'desk' && ['heap', 'pcap'].includes(file.viewer)) {
+      const handled = await run(`const kind = ${JSON.stringify(file.viewer)}, {default: render} = await import('/view/' + kind + '.js');
+        const sources = window.EventSource, fetchFile = window.fetch;
+        let stream, closed = false;
+        window.EventSource = class {constructor() { stream = this; } close() { closed = true; }};
+        window.fetch = async url => url.endsWith('/status') ? Response.json({frames: 1, columns: ['Time']}) : Response.json({error: 'packet detail unavailable'}, {status: 503});
+        try {
+          render(document.getElementById('root'));
+          await stream.onmessage({data: 'synthetic'});
+          if (kind === 'pcap') return !closed && document.getElementById('notice').hidden && document.getElementById('field').textContent === 'packet detail unavailable';
+          return closed && !!document.getElementById('retry') && document.getElementById('notice').textContent.includes('503');
+        } finally { window.EventSource = sources; window.fetch = fetchFile; }`);
+      if (!handled) throw new Error('unexpected recovery after a failed ' + file.viewer + ' viewer request');
+    }
     // A core's threads are gone through with the arrow keys.
     const second = await run(`const rows = document.querySelectorAll('#threads [data-thread]'); if (rows.length < 2) return ''; rows[0].click(); document.getElementById('threads').focus(); return rows[1].dataset.thread`);
     if (second) {

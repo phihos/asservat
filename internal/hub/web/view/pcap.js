@@ -78,15 +78,19 @@ function open() {
     $('head').innerHTML = status.columns.map(c => `<span>${esc(c)}</span>`).join('');
     $('goto').max = total;
     show();
-    // The address names a display filter and a packet, or a moment: then the first packet from that moment on.
-    const named = spot.read();
-    try { await applyFilter(named.f || ''); } catch { await applyFilter(''); }
-    if (named.p) await goTo(Number(named.p));
-    else if (named.at && Number.isFinite(Number(named.at))) {
-      const [first] = await ask('frames', {filter: (applied ? `(${applied}) and ` : '') + `frame.time_epoch >= ${Number(named.at)}`, limit: 1});
-      await (first ? goTo(first.num) : select(shown - 1));
-    }
+    await run(restoreSelection);
   });
+}
+
+async function restoreSelection() {
+  // The address names a display filter and a packet, or a moment: then the first packet from that moment on.
+  const named = spot.read();
+  try { await applyFilter(named.f || ''); } catch { await applyFilter(''); }
+  if (named.p) await goTo(Number(named.p));
+  else if (named.at && Number.isFinite(Number(named.at))) {
+    const [first] = await ask('frames', {filter: (applied ? `(${applied}) and ` : '') + `frame.time_epoch >= ${Number(named.at)}`, limit: 1});
+    await (first ? goTo(first.num) : select(shown - 1));
+  }
 }
 
 // Packet list: only the rows in sight exist; their pages are fetched as needed.

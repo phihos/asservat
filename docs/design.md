@@ -972,7 +972,7 @@ hub builds it from the toolchain's source (`cmd/trace`) into the image,
 runs one for the view on a loopback port, and passes its pages on. The tool
 writes its links from the root of its own server, so the hub rewrites them
 to the view's pages. It reads the whole trace into memory; the decrypted
-file is removed once it serves.
+file is removed once it serves. If the viewer cannot finish opening the result, it closes the stream and offers to reopen the file.
 
 ## Look
 
