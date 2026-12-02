@@ -1027,6 +1027,10 @@ wide as its share, so that a small one cannot hold its name: the row above
 its page says how the name is read (point at the box) and how the box is
 made wide (click it), which pprof itself does not say.
 
+When the hub accepts a new capture or watch, the console leaves the form
+and opens its list. If the list cannot be refreshed, it confirms creation
+and shows the refresh error there.
+
 The list of captures shows one line per capture: its number, state, what
 was recorded and why, where, when and by whom. Times in the console are
 those of the reader's clock, and say on request what they are in UTC, in

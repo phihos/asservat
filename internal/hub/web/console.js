@@ -1111,24 +1111,31 @@ $('captureForm').onsubmit = guard(async () => {
   const request = {cluster: $('cluster').value, namespace: $('namespace').value, workload: $('workload').value, recordings,
     durationSeconds: $('frameBlock').hidden ? 0 : Number($('duration').value || 0), reason: $('reason').value};
   const created = watching ? await call('POST', '/api/watches', {...request, when: condition(), count: Number($('count').value || 1), ...($('beforeSeconds').value > 0 && !$('beforeFields').hidden ? {beforeSeconds: Math.round($('beforeSeconds').value)} : {})}) : await call('POST', '/api/captures', request);
-  await loadLists();
   const waits = created.sensitive && !created.approver && created.state !== 'Queued';
   $('done').textContent = watching ? (waits ? 'The watch is awaiting approval.' : `Watching. The capture will appear under Captures ${told(condition())}.`)
     : waits ? 'Requested. It starts once an administrator approves it.' : 'Started. Follow its progress in the first row below.';
   // Show where it went: the new capture, opened, in its list.
   if (!watching) { toggled.set(created.id, true); keep('openCaptures', toggled); }
-  // Sent: the next one starts from a form that nobody has filled in.
-  try { sessionStorage.removeItem('newCapture'); } catch { /* nothing was kept */ }
   fresh = {id: created.id, until: Date.now() + 4000};
   // Whatever narrows the list could hide it.
   captureFilter = 'all'; $('captureFind').value = '';
   for (const b of $('states').children) b.classList.toggle('on', b.dataset.filter === 'all');
-  await loadLists();
-  location.hash = watching ? '#watches' : '#captures';
+  const list = watching ? 'watches' : 'captures';
+  location.hash = '#' + list;
   // The list is shown now, not when the browser gets to say that the address changed: what is not shown
   // cannot be gone to.
   route();
   showStep(1);
+  // showStep saves the form. Discard its draft once the request is accepted.
+  try { sessionStorage.removeItem('newCapture'); } catch { /* nothing was kept */ }
+  const problem = $(list + 'Problem');
+  problem.textContent = '';
+  try {
+    await loadLists();
+  } catch (err) {
+    problem.textContent = `The ${watching ? 'watch' : 'capture'} was created. The list could not be refreshed. ${err.message}`;
+    return;
+  }
   const row = document.querySelector(watching ? `tr[data-watch="${created.id}"]` : `.capture[data-capture="${created.id}"]`);
   row?.scrollIntoView({block: 'nearest', behavior: 'smooth'});
   // The form went away with what it said last. The keyboard goes on at what was made, and a screen reader
