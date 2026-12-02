@@ -30,8 +30,9 @@ const size = n => n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} 
 export default function (root) {
   root.innerHTML = markup;
   openView(async id => {
-    const heap = await (await fetch(`/api/views/${id}/pages/summary`, {headers})).json();
-    draw(root, heap);
+    const res = await fetch(`/api/views/${id}/pages/summary`, {headers});
+    if (!res.ok) throw new Error(`The heap summary request returned HTTP ${res.status}.`);
+    draw(root, await res.json());
     show();
   });
 }

@@ -58,7 +58,18 @@ export const signIn = 'Your session has ended, or you are not signed in. Sign in
 export function openView(opened, query = '') {
   const views = `/api/captures/${capture}/views/${filePath}${query}`, stream = new EventSource(views);
   let view = null;
-  stream.onmessage = e => { view = e.data; opened(view); };
+  stream.onmessage = async e => {
+    view = e.data;
+    try {
+      await opened(view);
+    } catch (err) {
+      stream.close();
+      // A viewer may already have explained that its view expired.
+      if ($('notice').hidden || $('notice').classList.contains('opening')) {
+        notice('Could not read the open view.' + (err.message ? ' ' + err.message : ''), true);
+      }
+    }
+  };
   stream.onerror = async () => {
     stream.close();
     if (view) return notice('This view has closed. Open the file again to continue.', true);

@@ -494,6 +494,19 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
         throw new Error('latest event times and counts: ' + JSON.stringify(shown));
       }
     }
+    if (size === 'desk' && file.viewer === 'heap') {
+      const handled = await run(`const {default: render} = await import('/view/heap.js');
+        const sources = window.EventSource, fetchFile = window.fetch;
+        let stream, closed = false;
+        window.EventSource = class {constructor() { stream = this; } close() { closed = true; }};
+        window.fetch = async () => new Response('', {status: 503});
+        try {
+          render(document.getElementById('root'));
+          await stream.onmessage({data: 'synthetic'});
+          return closed && !!document.getElementById('retry') && document.getElementById('notice').textContent.includes('503');
+        } finally { window.EventSource = sources; window.fetch = fetchFile; }`);
+      if (!handled) throw new Error('an unavailable heap summary left the viewer open without a retry');
+    }
     // A core's threads are gone through with the arrow keys.
     const second = await run(`const rows = document.querySelectorAll('#threads [data-thread]'); if (rows.length < 2) return ''; rows[0].click(); document.getElementById('threads').focus(); return rows[1].dataset.thread`);
     if (second) {
