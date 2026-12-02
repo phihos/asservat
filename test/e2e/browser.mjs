@@ -636,6 +636,26 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       const filtered = await run(`const syscall = document.getElementById('syscall');
         return !document.getElementById('calls').hidden && syscall.value === 'write' && document.activeElement === syscall`);
       if (!filtered) throw new Error('Enter on the write summary did not lead to the filtered calls');
+      for (const empty of [false, true]) {
+        await run(`const {default: render} = await import('/view/strace.js'), real = window.fetch;
+          const stat = name => ({name, calls:1, errors:0, seconds:0});
+          const whole = {calls:${empty} ? [] : [stat('read'), stat('write')], total:{calls:${empty ? 0 : 2}, errors:0, seconds:0}};
+          const padding = new Uint8Array(1 << 20);
+          window.fetch = async path => path.includes('/summaries/') ? Response.json(whole) : new Response(new ReadableStream({
+            start(c) {
+              c.enqueue(new TextEncoder().encode('01:02:03 read(1) = 0\\n'));
+              for (let i = 0; i < 64; i++) c.enqueue(padding);
+              c.close();
+            }
+          }));
+          try { await render(document.getElementById('root'), {capture:{id:'demo'}, artifact:{name:'p/file.strace'}}); }
+          finally { window.fetch = real; }`);
+        await until('the whole trace summary', `return document.querySelector('#summary .said')?.textContent.includes('whole trace')`);
+        const rows = await run(`return [...document.querySelectorAll('#summary tbody tr')].map(r =>
+          [r.cells[0].textContent, r.dataset.name || '', !!r.querySelector('button')])`);
+        const expected = empty ? [] : [['read','read',true], ['write (outside preview)','',false]];
+        if (JSON.stringify(rows) !== JSON.stringify(expected)) throw new Error('whole trace rows: ' + JSON.stringify(rows));
+      }
     }
     if (size === 'desk' && file.name.endsWith('/web.log')) {
       const range = await run(`const {default: render} = await import('/view/log.js'), real = window.fetch;
