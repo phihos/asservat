@@ -90,8 +90,8 @@ first_artifact() { ok "$1" GET "/api/captures/$2" | jq -r '.artifacts[0].name'; 
 
 if [ -z "${SKIP_BUILD:-}" ]; then
   log "build image"
-  docker build -q --target agent -t "$IMAGE-agent" .
-  docker build -q -t "$IMAGE" .
+  docker build --target agent -t "$IMAGE-agent" .
+  docker build -t "$IMAGE" .
 fi
 rm -f "$WORK/image.tar"
 docker save "$IMAGE" "$IMAGE-agent" -o "$WORK/image.tar"
