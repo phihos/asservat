@@ -663,6 +663,11 @@ func (s *Store) Watches(ctx context.Context, requester string) ([]api.Watch, err
 	return s.watches(ctx, `($1 = '' OR requester = $1)`, requester)
 }
 
+// watchesForCondition lists the watches for a trigger handled by the hub.
+func (s *Store) watchesForCondition(ctx context.Context, kind string) ([]api.Watch, error) {
+	return s.watches(ctx, `condition->>'kind' = $1`, kind)
+}
+
 // InProgress counts the captures in progress among those of a requester and
 // what is shared in the given places, or among all for an empty requester.
 func (s *Store) InProgress(ctx context.Context, requester string, shared []Place) (int, error) {
