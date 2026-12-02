@@ -46,6 +46,17 @@ type heapClass struct {
 	Bytes     int64  `json:"bytes"`
 }
 
+// The Java and .NET histograms use the same order, including ties.
+func (sum *heapSummary) sortClasses() {
+	sort.Slice(sum.Classes, func(i, j int) bool {
+		a, b := sum.Classes[i], sum.Classes[j]
+		if a.Bytes != b.Bytes {
+			return a.Bytes > b.Bytes
+		}
+		return a.Name < b.Name
+	})
+}
+
 // heapObject is one object: its class, size and, for an array, its length.
 type heapObject struct {
 	Class  string `json:"class"`
@@ -473,18 +484,14 @@ func summarizeHeap(dump io.Reader) (*heapSummary, error) {
 			return instances * align(16+refs*ref+bytes)
 		}
 	}
+	sum.Classes = make([]heapClass, 0, len(classes))
 	for key, c := range classes {
 		class := heapClass{Name: named(key), Instances: c.instances, Bytes: sizeOf(*c)}
 		sum.Bytes += class.Bytes
 		sum.Classes = append(sum.Classes, class)
 	}
-	sort.Slice(sum.Classes, func(i, j int) bool {
-		a, b := sum.Classes[i], sum.Classes[j]
-		if a.Bytes != b.Bytes {
-			return a.Bytes > b.Bytes
-		}
-		return a.Name < b.Name
-	})
+	sum.sortClasses()
+	sum.Biggest = make([]heapObject, 0, len(biggest.items))
 	for _, o := range biggest.items {
 		sum.Biggest = append(sum.Biggest, heapObject{Class: named(o.class), Bytes: sizeOf(o), Length: o.length, Array: o.array})
 	}
@@ -802,17 +809,13 @@ func summarizeDotnetHeap(dump io.Reader) (*heapSummary, error) {
 		biggest.add(single{index, int64(size)}, func(s single) int64 { return s.size })
 	}
 	sum.Loaded = len(kinds)
+	sum.Classes = make([]heapClass, 0, len(types))
 	for _, c := range types {
 		sum.Classes = append(sum.Classes, *c)
 	}
-	sort.Slice(sum.Classes, func(i, j int) bool {
-		a, b := sum.Classes[i], sum.Classes[j]
-		if a.Bytes != b.Bytes {
-			return a.Bytes > b.Bytes
-		}
-		return a.Name < b.Name
-	})
+	sum.sortClasses()
 	sort.SliceStable(biggest.items, func(i, j int) bool { return biggest.items[i].size > biggest.items[j].size })
+	sum.Biggest = make([]heapObject, 0, len(biggest.items))
 	for _, o := range biggest.items {
 		sum.Biggest = append(sum.Biggest, heapObject{Class: kinds[o.kind].name, Bytes: o.size})
 	}
