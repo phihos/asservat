@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 
 	"asservat.local/asservat/internal/holes"
 )
@@ -16,6 +17,17 @@ func (h *Hub) plain(ctx context.Context, a storedArtifact, w io.Writer) error {
 	}
 	defer blob.Close()
 	return unpacked(w, blob, key, a.Packed)
+}
+
+// plainFile writes an artifact to the open file and closes it before a tool
+// reads it. The caller owns the name and removes it when the tool is ready.
+func (h *Hub) plainFile(ctx context.Context, a storedArtifact, file *os.File) (err error) {
+	defer func() {
+		if closeErr := file.Close(); err == nil {
+			err = closeErr
+		}
+	}()
+	return h.plain(ctx, a, file)
 }
 
 // openArtifact opens the encrypted bytes before a download commits its HTTP headers.
