@@ -97,10 +97,18 @@ func (s *S3Blobs) Delete(ctx context.Context, key string) error {
 
 const chunkSize = 64 << 10
 
-func chunkNonce(n uint64) []byte {
-	nonce := make([]byte, 12)
-	binary.BigEndian.PutUint64(nonce[4:], n)
-	return nonce
+// Each stream reuses the storage for its chunk counter and final-chunk marker.
+type chunkAuth struct {
+	nonce [12]byte
+	final [1]byte
+}
+
+func (a *chunkAuth) set(index uint64, last bool) {
+	binary.BigEndian.PutUint64(a.nonce[4:], index)
+	a.final[0] = 0
+	if last {
+		a.final[0] = 1
+	}
 }
 
 func newGCM(key []byte) (cipher.AEAD, error) {
@@ -143,6 +151,8 @@ func encrypt(dst io.Writer, src io.Reader, key []byte) error {
 	}
 	// Three buffers serve every chunk: this one, the next one, and the sealed one.
 	buf, next, out := make([]byte, chunkSize), make([]byte, chunkSize), make([]byte, 0, chunkSize+aead.Overhead())
+	var auth chunkAuth
+	var size [4]byte
 	n, err := io.ReadFull(src, buf)
 	for i := uint64(0); ; i++ {
 		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
@@ -154,8 +164,8 @@ func encrypt(dst io.Writer, src io.Reader, key []byte) error {
 			m, nextErr = io.ReadFull(src, next)
 		}
 		last := nextErr == io.EOF
-		sealed := aead.Seal(out[:0], chunkNonce(i), buf[:n], []byte{b2i(last)})
-		var size [4]byte
+		auth.set(i, last)
+		sealed := aead.Seal(out[:0], auth.nonce[:], buf[:n], auth.final[:])
 		binary.BigEndian.PutUint32(size[:], uint32(len(sealed)))
 		if _, err := dst.Write(size[:]); err != nil {
 			return err
@@ -176,6 +186,7 @@ func decrypt(dst io.Writer, src io.Reader, key []byte) error {
 	if err != nil {
 		return err
 	}
+	var auth chunkAuth
 	var size, nextSize [4]byte
 	if _, err := io.ReadFull(src, size[:]); err != nil {
 		return err
@@ -196,7 +207,8 @@ func decrypt(dst io.Writer, src io.Reader, key []byte) error {
 		if err != nil && !last {
 			return err
 		}
-		plain, err := aead.Open(sealed[:0], chunkNonce(i), sealed, []byte{b2i(last)})
+		auth.set(i, last)
+		plain, err := aead.Open(sealed[:0], auth.nonce[:], sealed, auth.final[:])
 		if err != nil {
 			return errors.New("corrupt artifact")
 		}
@@ -208,11 +220,4 @@ func decrypt(dst io.Writer, src io.Reader, key []byte) error {
 		}
 		size = nextSize
 	}
-}
-
-func b2i(b bool) byte {
-	if b {
-		return 1
-	}
-	return 0
 }
