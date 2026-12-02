@@ -371,6 +371,16 @@ func TestHubAddsTheRuntimeStacksThatTheAgentLeft(t *testing.T) {
 			t.Fatal(added, err)
 		}
 	}
+	// The next caller can acquire the core as soon as describeAgain returns,
+	// before the first caller has done anything with its result.
+	const invalid = "api-1/core.invalid"
+	add(invalid, []byte("synthetic core"))
+	add(invalid+coredesc.Suffix, begun)
+	add(invalid+coredesc.FilesSuffix, []byte("invalid archive"))
+	h.describeAgain(ctx, c.ID, invalid)
+	if described, reason, err := h.describeAgain(ctx, c.ID, invalid); described || reason == "" || err != nil {
+		t.Fatalf("the next caller retried invalid core files: described %v, reason %q, error %v", described, reason, err)
+	}
 	add(later, []byte("synthetic core"))
 	add(later+coredesc.Suffix, begun)
 	add(later+coredesc.FilesSuffix, files.Bytes())

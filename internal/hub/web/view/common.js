@@ -57,6 +57,13 @@ export const signIn = 'Your session has ended, or you are not signed in. Sign in
 // the view's ID. The hub keeps the file open as long as this stream lasts.
 export function openView(opened, query = '') {
   const views = `/api/captures/${capture}/views/${filePath}${query}`, stream = new EventSource(views);
+  // Leaving the viewer releases its tool even when the browser caches the document.
+  // Back reopens the file at the location named in its URL.
+  addEventListener('pagehide', e => {
+    if (stream.readyState === EventSource.CLOSED) return;
+    stream.close();
+    if (e.persisted) addEventListener('pageshow', () => location.reload(), {once: true});
+  }, {once: true});
   let view = null;
   stream.onmessage = async e => {
     view = e.data;

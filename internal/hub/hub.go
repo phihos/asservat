@@ -1276,7 +1276,7 @@ func (h *Hub) Drain(ctx context.Context) error {
 	var awaited []string
 	for _, id := range running {
 		c, err := h.Store.Capture(ctx, id)
-		if err == nil {
+		if err == nil && c.StoppedAt == nil {
 			err = h.stop(ctx, c, "hub", map[string]string{"why": "the hub was stopped"}) // named as "retention" is for an expiry
 		}
 		if err != nil {
