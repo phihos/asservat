@@ -232,10 +232,11 @@ func await(report []byte, runtime string) ([]byte, error) {
 	if err := json.Unmarshal(report, &fields); err != nil {
 		return nil, err
 	}
-	if slices.Contains(Awaits(report), runtime) {
+	runtimes := Awaits(report)
+	if slices.Contains(runtimes, runtime) {
 		return report, nil
 	}
-	awaited, err := json.Marshal(append(Awaits(report), runtime))
+	awaited, err := json.Marshal(append(runtimes, runtime))
 	if err != nil {
 		return nil, err
 	}

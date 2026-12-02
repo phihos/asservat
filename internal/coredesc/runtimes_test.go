@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -73,5 +74,17 @@ func TestRuntimeStacksAwaitADescriberWithTheirTool(t *testing.T) {
 	}
 	if left := broken.Complete(ctx, without.runtimes(ctx, described(python), "core", root), "core", root); !slices.Equal(Awaits(left), []string{"python"}) {
 		t.Errorf("after the tool failed: %s", left)
+	}
+}
+
+func BenchmarkAwaitRuntime(b *testing.B) {
+	// A report's stacks and mappings travel unchanged when a tool is absent.
+	report := []byte(`{"awaits":["python"],"mappings":[` + strings.Repeat(`{"file":"/usr/lib/libexample.so"},`, 32768) + `{}]}`)
+	b.SetBytes(int64(len(report)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := await(report, "dotnet"); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
