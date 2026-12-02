@@ -1,20 +1,16 @@
 package hub
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"asservat.local/asservat/internal/api"
-	"asservat.local/asservat/internal/coredesc"
 )
 
 // The MCP endpoint (Model Context Protocol, streamable HTTP without
@@ -70,10 +66,6 @@ const captureProperties = `"cluster":{"type":"string"},"namespace":{"type":"stri
 "params":{"type":"object","additionalProperties":{"type":"string"}},
 "durationSeconds":{"type":"integer","description":"The time frame of pcap, strace, cpu, memory, pprof and followed logs; default 30"},
 "reason":{"type":"string","description":"Shown to who approves"}`
-
-// mcpReadLimit bounds one read_artifact result so that it fits a model's
-// context; a caller pages with offset.
-const mcpReadLimit = 64 << 10
 
 var mcpTools = []mcpTool{
 	{Name: "list_clusters", Description: "List the clusters of this installation and the nodes whose agent is connected.", InputSchema: object(""),
@@ -189,181 +181,8 @@ var mcpTools = []mcpTool{
 		}},
 	{Name: "read_artifact", Description: "Read a capture's file. A text file (logs, JSON, strace) is returned 64 KiB at a time from a byte offset. A system call trace (*.strace) is with summary returned as what strace -c prints: for each call its share of the time, seconds, calls and errors; read that first, a trace is large. A core dump (core.*, or its description core.*.analysis.json) is returned as text, 64 KiB at a time from offset: why the process stopped, then the stacks of its program as its runtime sees them (goroutines, Python threads, .NET threads; those with the same state and stack once, with their number), then the machine's threads, with variables where there are any. A profile (*.pprof, also the sampled sampled-cpu.pprof and sampled-memory.pprof) a .NET trace (*.nettrace) and a JVM's flight recording (*.jfr: where its threads ran, sampleType samples, and allocated, sampleType allocated) are returned as pprof's list of the functions with the most weight; sampleType chooses the kind of value if the profile has several (the answer names them), cumulative sorts by a function's weight including what it calls. A heap dump (*.hprof, *.gcdump) is returned as its classes with the number and size of their objects. A packet capture (*.pcap) is returned as its statistics (protocols, conversations, Wireshark's expert information), or with filter, a Wireshark display filter, as the packets that match. A core is downloaded from /api/captures/{id}/artifacts/{name} with the same bearer token, for local tools.",
 		InputSchema: object(`"id":{"type":"string"},"name":{"type":"string"},"offset":{"type":"integer","description":"Text files: the byte to start at"},"sampleType":{"type":"string","description":"Profiles: the kind of value, such as cpu, samples, inuse_space or alloc_space"},"cumulative":{"type":"boolean","description":"Profiles: sort by weight including callees"},"filter":{"type":"string","description":"Packet captures: a Wireshark display filter; the packets that match are listed"},"summary":{"type":"boolean","description":"System call traces: the summary instead of the text"}`, "id", "name"),
-		call: func(ctx context.Context, h *Hub, u User, args json.RawMessage) (any, error) {
-			var in struct {
-				ID, Name   string
-				Offset     int64
-				SampleType string
-				Cumulative bool
-				Filter     string
-				Summary    bool
-			}
-			if err := json.Unmarshal(args, &in); err != nil {
-				return nil, err
-			}
-			c, err := h.visible(ctx, u, in.ID)
-			if err != nil {
-				return nil, err
-			}
-			a, err := h.Store.Artifact(ctx, c.ID, in.Name)
-			if err == ErrNotFound {
-				return nil, errStatus{http.StatusNotFound, fmt.Sprintf("the capture has no file %q; get_capture lists its files", in.Name)}
-			}
-			if err != nil {
-				return nil, err
-			}
-			// A core, or its description: what the core viewer shows, as
-			// text, a window of it at a time. A description from an older
-			// Asservat is made anew first, as for the viewer.
-			if api.ViewerOf(a.Name) == "core" {
-				name := strings.TrimSuffix(a.Name, coredesc.Suffix)
-				// Why the description is an older one, if it stays one.
-				var stale string
-				select {
-				case result := <-h.renew(ctx, u, c.ID, name):
-					if stale = result.reason; result.err != nil {
-						slog.Warn("core not described again", "capture", c.ID, "name", name, "error", result.err)
-						stale = "the hub could not describe the core dump again right now"
-					}
-				case <-ctx.Done(): // the work goes on for the next reader
-					return nil, ctx.Err()
-				}
-				described, err := h.Store.Artifact(ctx, c.ID, name+coredesc.Suffix)
-				if err == ErrNotFound {
-					return nil, errStatus{http.StatusUnprocessableEntity, fmt.Sprintf("%s has no description; download /api/captures/%s/artifacts/%s and open it with a debugger", name, c.ID, name)}
-				}
-				if err != nil {
-					return nil, err
-				}
-				if err := h.Store.Audit(ctx, u.Name, "artifact.read", c.ID, map[string]any{"name": described.Name, "summary": true, "offset": in.Offset}); err != nil {
-					return nil, err
-				}
-				report, err := h.inMemory(ctx, described)
-				if err != nil {
-					return nil, err
-				}
-				text := coreText(report.Bytes())
-				if stale != "" && coredesc.DescribedBy(report.Bytes()) < coredesc.Version {
-					text = "Described by an older version of Asservat, so some details may be missing (" + stale + "). A new dump is described in full.\n\n" + text
-				}
-				if awaited := coredesc.Awaits(report.Bytes()); len(awaited) > 0 {
-					text = "The program's own stacks (" + strings.Join(awaited, ", ") + ") could not be read from this core: the machine's threads show the runtime, not the program.\n\n" + text
-				}
-				from := min(max(in.Offset, 0), int64(len(text)))
-				return map[string]any{"size": len(text), "offset": from, "text": strings.ToValidUTF8(text[from:min(from+mcpReadLimit, int64(len(text)))], "")}, nil
-			}
-			// What a viewer shows of a binary file, as text.
-			if viewer := api.ViewerOf(a.Name); viewer == "pprof" || viewer == "heap" || viewer == "pcap" {
-				if err := h.Store.Audit(ctx, u.Name, "artifact.read", c.ID, map[string]any{"name": a.Name, "summary": true}); err != nil {
-					return nil, err
-				}
-				var text string
-				switch viewer {
-				case "pprof":
-					text, err = h.profileText(ctx, a, in.SampleType, in.Cumulative)
-				case "heap":
-					text, err = h.heapText(ctx, a)
-				default:
-					packets := c.Recording(api.KindPcap)
-					text, err = h.packetText(ctx, a, in.Filter, packets == nil || packets.Params["payload"] != "true")
-				}
-				if err != nil {
-					return nil, err
-				}
-				return map[string]any{"size": a.Size, "text": text}, nil
-			}
-			key, err := unwrapKey(h.MasterKey, a.Key)
-			if err != nil {
-				return nil, err
-			}
-			blob, err := h.Blobs.Get(ctx, a.Blob)
-			if err != nil {
-				return nil, err
-			}
-			defer blob.Close()
-			if in.Summary && api.ViewerOf(a.Name) != "strace" {
-				return nil, errNoTrace
-			}
-			detail := map[string]any{"name": a.Name, "offset": in.Offset}
-			if in.Summary {
-				detail = map[string]any{"name": a.Name, "summary": true}
-			}
-			if err := h.Store.Audit(ctx, u.Name, "artifact.read", c.ID, detail); err != nil {
-				return nil, err
-			}
-			if in.Summary {
-				rows, all, err := h.traceSummary(ctx, a)
-				if err != nil {
-					return nil, err
-				}
-				return map[string]any{"size": a.Size, "text": straceText(rows, all)}, nil
-			}
-			var buf bytes.Buffer
-			text := &window{w: &buf, skip: in.Offset, max: mcpReadLimit}
-			if err := unpacked(text, blob, key, a.Packed); err != nil && !text.full() {
-				return nil, fmt.Errorf("read %s: %w", a.Name, err)
-			}
-			if bytes.IndexByte(buf.Bytes(), 0) >= 0 {
-				return nil, errStatus{http.StatusUnprocessableEntity, fmt.Sprintf("%s is binary; download /api/captures/%s/artifacts/%s", a.Name, c.ID, a.Name)}
-			}
-			return map[string]any{"size": a.Size, "offset": in.Offset, "text": string(bytes.ToValidUTF8(buf.Bytes(), nil))}, nil
-		}},
+		call:        readArtifact},
 }
-
-// window keeps max bytes after skipping the first skip bytes: a part of a
-// stored file, which is read from its beginning.
-type window struct {
-	w         io.Writer
-	skip, max int64
-}
-
-// full reports whether the window has all the bytes it keeps. The reading
-// is ended with an error then, which a reader may wrap or replace: this
-// tells that it was the end that was wanted.
-func (s *window) full() bool { return s.max == 0 }
-
-// Skip takes zeros of a hole (holes.Skipper): those before the window are
-// passed over at once, however many, and those in it are written.
-func (s *window) Skip(zeros int64) error {
-	if before := min(zeros, s.skip); before > 0 {
-		s.skip -= before
-		zeros -= before
-	}
-	for chunk := make([]byte, 32<<10); zeros > 0; {
-		n, err := s.Write(chunk[:min(zeros, int64(len(chunk)))])
-		zeros -= int64(n)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (s *window) Write(p []byte) (int, error) {
-	n := len(p)
-	if s.skip >= int64(n) {
-		s.skip -= int64(n)
-		return n, nil
-	}
-	p = p[s.skip:]
-	s.skip = 0
-	if int64(len(p)) > s.max {
-		p = p[:s.max]
-	}
-	if s.max == 0 {
-		return 0, errWindowFull
-	}
-	if _, err := s.w.Write(p); err != nil {
-		return 0, err
-	}
-	if s.max -= int64(len(p)); s.max == 0 {
-		return n, errWindowFull
-	}
-	return n, nil
-}
-
-// errWindowFull ends the decryption once the requested bytes are read.
-var errWindowFull = errors.New("window full")
 
 func (h *Hub) mcp(w http.ResponseWriter, r *http.Request, u User) error {
 	var req struct {

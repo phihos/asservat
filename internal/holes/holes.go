@@ -131,8 +131,12 @@ func Unpack(w io.Writer, r io.Reader) (int64, error) {
 				}
 			}
 			var more [1]byte
-			if n, _ := r.Read(more[:]); n != 0 {
+			n, err := io.ReadFull(r, more[:])
+			if n != 0 {
 				return written, errors.New("the packed file goes on after its end")
+			}
+			if err != io.EOF {
+				return written, err
 			}
 			return written, nil
 		}

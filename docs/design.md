@@ -37,7 +37,9 @@ data with the places they belong at, and the hub stores it so and puts the
 holes back for whoever reads it: the size and the checksum of a core are
 those of the file as it is downloaded, which a debugger opens as before.
 The hub checks what it is sent, an agent's word, as it unpacks it to
-count and sum it, and takes no size beyond a process's address space.
+count and sum it, and takes no size beyond a process's address space. A
+packed core is complete once its end record is followed by a clean end of
+stream. A storage read error at that point fails the read.
 
 The agent finds a container's processes once per capture, in the node's
 `/proc`, by the container's ID in their cgroup. A core dump or a trace may
@@ -1285,9 +1287,10 @@ files asks first.
   passes (the hub's pod, a pod on the host's network) would otherwise
   record its own upload.
 - **Limits.** `read_artifact` over MCP returns 64 KiB of a text file per
-  call, and 60 functions of a profile, classes of a heap dump or packets
-  and conversations of a packet capture, so that a
-  result fits a model's context. A watch's packet buffer is 16 MiB per pod
+  call. A negative byte offset starts at zero. An offset past the end returns
+  an empty page at the file size. Summaries return up to 60 functions of a
+  profile, classes of a heap dump or packets and conversations of a packet
+  capture, so that a result fits a model's context. A watch's packet buffer is 16 MiB per pod
   because it lives in the agent's memory. A capture's duration is what the
   user requests. There are no other built-in limits; add one only with a
   measured reason.

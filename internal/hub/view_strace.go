@@ -146,17 +146,8 @@ func straceText(rows []straceCall, all straceCall) string {
 
 // traceSummary is the summary of a stored trace, read as it is unpacked.
 func (h *Hub) traceSummary(ctx context.Context, a storedArtifact) ([]straceCall, straceCall, error) {
-	key, err := unwrapKey(h.MasterKey, a.Key)
-	if err != nil {
-		return nil, straceCall{}, err
-	}
-	blob, err := h.Blobs.Get(ctx, a.Blob)
-	if err != nil {
-		return nil, straceCall{}, err
-	}
-	defer blob.Close()
 	trace, unpacking := io.Pipe()
-	go func() { unpacking.CloseWithError(unpacked(unpacking, blob, key, a.Packed)) }()
+	go func() { unpacking.CloseWithError(h.plain(ctx, a, unpacking)) }()
 	rows, all, err := straceCalls(trace)
 	trace.CloseWithError(err)
 	if err != nil {

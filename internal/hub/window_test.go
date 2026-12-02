@@ -78,3 +78,13 @@ func TestASearchFindsACaptureInTheShortForm(t *testing.T) {
 		t.Errorf("it is found by a kind that it is not: %d", len(found))
 	}
 }
+
+// A writer reports the input bytes it consumed, including skipped bytes.
+func TestWindowWriteCount(t *testing.T) {
+	var out bytes.Buffer
+	w := window{w: &out, skip: 2, max: 3}
+	n, err := w.Write([]byte("0123456789"))
+	if n != 5 || !errors.Is(err, errWindowFull) || out.String() != "234" {
+		t.Fatalf("consumed %d bytes, wrote %q, error %v", n, out.String(), err)
+	}
+}

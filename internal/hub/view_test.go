@@ -16,6 +16,7 @@ import (
 	"runtime/trace"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -532,26 +533,13 @@ func TestBinaryEvidenceReadsAsTextOverMCP(t *testing.T) {
 	f, capture, workDir := viewed(t, map[string][]byte{"api-1/cpu.pprof": packed.Bytes(), "api-1/trace.nettrace": syntheticNettrace(), "api-1/heapdump.hprof": syntheticHeap(), "api-1/broken.pprof": []byte("\x00no profile"), "api-1/capture.pcap": []byte("summary")})
 	read := func(arguments map[string]any) string {
 		t.Helper()
-		arguments["id"] = capture
-		code, b := f.call("alice-token", "POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "read_artifact", "arguments": arguments}})
-		if code != 200 {
-			t.Fatal(code, string(b))
-		}
-		var reply struct {
-			Result struct {
-				IsError bool
-				Content []struct{ Text string }
-			}
-		}
-		if err := json.Unmarshal(b, &reply); err != nil || len(reply.Result.Content) != 1 {
-			t.Fatal(err, string(b))
-		}
-		if reply.Result.IsError {
-			return "ERROR: " + reply.Result.Content[0].Text
+		text, failed := f.readArtifact(capture, arguments)
+		if failed {
+			return "ERROR: " + text
 		}
 		var file struct{ Text string }
-		if err := json.Unmarshal([]byte(reply.Result.Content[0].Text), &file); err != nil {
-			t.Fatal(err, reply.Result.Content[0].Text)
+		if err := json.Unmarshal([]byte(text), &file); err != nil {
+			t.Fatal(err, text)
 		}
 		return file.Text
 	}
@@ -655,6 +643,35 @@ func TestAStartingHubClearsWhatWasDecrypted(t *testing.T) {
 	}
 }
 
+func (f fixture) readArtifact(capture string, arguments map[string]any) (string, bool) {
+	f.t.Helper()
+	arguments["id"] = capture
+	code, b := f.call("alice-token", "POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "read_artifact", "arguments": arguments}})
+	if code != 200 {
+		f.t.Fatal(code, string(b))
+	}
+	var reply struct {
+		Result struct {
+			IsError bool
+			Content []struct{ Text string }
+		}
+	}
+	if err := json.Unmarshal(b, &reply); err != nil || len(reply.Result.Content) != 1 {
+		f.t.Fatal(err, string(b))
+	}
+	return reply.Result.Content[0].Text, reply.Result.IsError
+}
+
+type countingBlobs struct {
+	hub.Blobs
+	gets atomic.Int64
+}
+
+func (b *countingBlobs) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	b.gets.Add(1)
+	return b.Blobs.Get(ctx, key)
+}
+
 // A trace of system calls is megabytes of text: over MCP it is also read as
 // the summary that the viewer shows, which "strace -c" would print.
 func TestATraceIsReadAsItsSummary(t *testing.T) {
@@ -670,26 +687,17 @@ func TestATraceIsReadAsItsSummary(t *testing.T) {
 		`43 10:00:02.000600 epoll_pwait(5,  <unfinished ...>`,
 		`41 10:00:02.000700 +++ exited with 0 +++`, ``,
 	}, "\n")
-	f, capture, _ := viewed(t, map[string][]byte{"api-1/api.strace": []byte(trace), "api-1/api.log": []byte("a line\n")})
-	read := func(arguments map[string]any) (string, bool) {
-		t.Helper()
-		arguments["id"] = capture
-		code, b := f.call("alice-token", "POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "read_artifact", "arguments": arguments}})
-		if code != 200 {
-			t.Fatal(code, string(b))
-		}
-		var reply struct {
-			Result struct {
-				IsError bool
-				Content []struct{ Text string }
-			}
-		}
-		if err := json.Unmarshal(b, &reply); err != nil || len(reply.Result.Content) != 1 {
-			t.Fatal(err, string(b))
-		}
-		return reply.Result.Content[0].Text, reply.Result.IsError
+	var blobs countingBlobs
+	f, capture, _ := viewed(t, map[string][]byte{"api-1/api.strace": []byte(trace), "api-1/api.log": []byte("a line\n")}, func(c *hub.Config) {
+		blobs.Blobs = c.Blobs
+		c.Blobs = &blobs
+	})
+
+	before := blobs.gets.Load()
+	text, failed := f.readArtifact(capture, map[string]any{"name": "api-1/api.strace", "summary": true})
+	if got := blobs.gets.Load() - before; got != 1 {
+		t.Errorf("summary opened the blob %d times, want once", got)
 	}
-	text, failed := read(map[string]any{"name": "api-1/api.strace", "summary": true})
 	if failed {
 		t.Fatal(text)
 	}
@@ -740,10 +748,27 @@ func TestATraceIsReadAsItsSummary(t *testing.T) {
 		t.Errorf("someone else got the summary: %d", code)
 	}
 	// Without the word, the text as before; and a summary of what is no trace is refused.
-	if text, _ := read(map[string]any{"name": "api-1/api.strace"}); !strings.Contains(text, "FUTEX_WAIT_PRIVATE") {
+	if text, _ := f.readArtifact(capture, map[string]any{"name": "api-1/api.strace"}); !strings.Contains(text, "FUTEX_WAIT_PRIVATE") {
 		t.Errorf("the trace's text: %.200s", text)
 	}
-	if text, failed := read(map[string]any{"name": "api-1/api.log", "summary": true}); !failed || !strings.Contains(text, "strace") {
+	if text, failed := f.readArtifact(capture, map[string]any{"name": "api-1/api.log", "summary": true}); !failed || !strings.Contains(text, "strace") {
 		t.Errorf("a summary of a log: %v %.200s", failed, text)
+	}
+}
+
+func TestMCPTextPageOffsets(t *testing.T) {
+	f, capture, _ := viewed(t, map[string][]byte{"api-1/api.log": []byte("a line\n")})
+	for _, tc := range []struct {
+		offset, want int64
+		text         string
+	}{{20, 7, ""}, {2, 2, "line\n"}, {-1, 0, "a line\n"}} {
+		text, failed := f.readArtifact(capture, map[string]any{"name": "api-1/api.log", "offset": tc.offset})
+		var page struct {
+			Offset int64
+			Text   string
+		}
+		if failed || json.Unmarshal([]byte(text), &page) != nil || page.Offset != tc.want || page.Text != tc.text {
+			t.Errorf("page at %d: %s", tc.offset, text)
+		}
 	}
 }
