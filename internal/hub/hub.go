@@ -525,7 +525,8 @@ func (h *Hub) listClusters(w http.ResponseWriter, r *http.Request, _ User) error
 	}
 	out := []cluster{}
 	for _, n := range names {
-		out = append(out, cluster{n, h.agents.nodes(n), h.agents.versions(n)})
+		nodes, versions := h.agents.nodesAndVersions(n)
+		out = append(out, cluster{n, nodes, versions})
 	}
 	return reply(w, out)
 }
