@@ -957,6 +957,9 @@ The file's name in the viewer's bar is the choice among the capture's files
 that have a viewer. A JVM class histogram is available there only. Its rows
 carry no timestamps.
 
+Changing a packet filter keeps the details and copied link tied to a packet
+in the new list, even if a previous request is still in flight.
+
 The profile viewer lists comparison bases from recent captures while the profile
 opens. The reader can load older captures a page at a time.
 
