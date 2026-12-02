@@ -1333,6 +1333,29 @@ await check('desk: the search of the captures asks the hub', async () => {
     return JSON.stringify({before, after: document.querySelectorAll('.capture').length, said: document.getElementById('noCaptures').hidden ? '' : document.getElementById('noCaptures').innerText})`));
   if (late.after !== late.before || /match/.test(late.said)) throw new Error('an answer that came late was shown: ' + JSON.stringify(late));
 });
+await check('desk: capture search shows errors only for the current search', async () => {
+  await open(hub + '/?synthetic-search-errors#captures');
+  await until('the form has loaded', `return formRestored && document.getElementById('loading').hidden`);
+  const result = await run(`const real = window.fetch, find = $('captureFind');
+    let finish;
+    const failure = () => Response.json({error:'search failed'}, {status:503});
+    try {
+      window.fetch = async path => {
+        if (path.includes('q=old')) return new Promise(resolve => { finish = resolve; });
+        if (path.includes('q=broken')) return failure();
+        if (path === '/api/approvals') return Response.json({captures:[], watches:[]});
+        if (path === '/api/captures/progress') return Response.json({active:0});
+        return Response.json([]);
+      };
+      find.value = 'old'; const pending = find.oninput();
+      find.value = 'current'; await find.oninput();
+      finish(failure()); await pending;
+      const after = $('capturesProblem').textContent;
+      find.value = 'broken'; await find.oninput();
+      return JSON.stringify([after, $('capturesProblem').textContent]);
+    } finally { window.fetch = real; find.value = ''; }`);
+  if (result !== JSON.stringify(['', 'search failed'])) throw new Error('search errors: ' + result);
+});
 // A cluster whose agents are away cannot name its namespaces. That is the form's matter and is said there, where
 // a namespace is chosen: it is not written in red above the list of captures, which has nothing to do with it.
 await check('desk: a cluster that cannot be asked is said at the form', async () => {
