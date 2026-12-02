@@ -116,6 +116,12 @@ func TestProfileTargets(t *testing.T) {
 	if got := names("6060/go-cpu,6061/go-cpu"); got != "6060-cpu.pprof 6061-cpu.pprof " {
 		t.Error(got)
 	}
+	if got := names("6060/go-cpu,6060/native-cpu,6060/go-heap"); got != "go-cpu.pprof native-cpu.pprof heap.pprof " {
+		t.Error(got)
+	}
+	if got := names("6060/native-heap,6061/go-heap,6060/go-heap"); got != "6060-native-heap.pprof 6061-heap.pprof 6060-go-heap.pprof " {
+		t.Error(got)
+	}
 	// A JVM's own diagnostics are named with their container, which may
 	// read like a port. Their files differ from those of Actuator's
 	// endpoints, and of two containers from each other.
