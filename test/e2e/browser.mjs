@@ -941,7 +941,12 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
     const kept = await line({expiresAt: hours(24 * 30), keptBy: 'root', keptReason: 'x'});
     if (!/kept until/.test(kept)) throw new Error('a kept capture says in its line: ' + kept);
     // How long it took is counted from when its first recording began: not the hours it waited for approval.
-    const waited = {...base, createdAt: hours(-3), finishedAt: hours(-1), expiresAt: hours(150), tasks: [{pod: 'p', state: 'Completed', recordings: [{kind: 'logs', state: 'Completed', startedAt: new Date(new Date(hours(-1)) - 5000).toISOString()}]}]};
+    // The clock moved back between the first and second recording.
+    const waited = {...base, createdAt: '2026-11-01T04:00:00Z', finishedAt: '2026-11-01T06:00:03Z', expiresAt: hours(150),
+      tasks: [{pod: 'p', state: 'Completed', recordings: [
+        {kind: 'logs', state: 'Completed', startedAt: '2026-11-01T01:00:02-05:00'},
+        {kind: 'cpu', state: 'Completed', startedAt: '2026-11-01T01:59:58-04:00'}
+      ]}]};
     hostile = [[/^\/api\/captures(\?.*)?$/, [waited]]];
     const took = await run(`toggled.set(${JSON.stringify(made)}, true); await loadCaptures(); const said = document.querySelector('.capture').innerText; toggled.set(${JSON.stringify(made)}, false); return said`);
     // "Kept" is said of a capture that an administrator keeps: of any other, opened, when its files are deleted.

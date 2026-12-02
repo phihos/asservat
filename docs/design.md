@@ -166,6 +166,10 @@ session has ended says that, and not that the file could not be opened;
 one whose program in the hub ended with a restart says that the view has
 closed and opens the file again when asked.
 
+The console measures elapsed recording time from the earliest recording start
+to capture completion, even when the timestamps use different UTC offsets.
+If no recording has a start time, it uses the capture creation time.
+
 The recordings of a capture share everything but their kind and parameters:
 
 - the same pods and the same start;

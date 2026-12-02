@@ -755,8 +755,20 @@ const whatIs = name => name === 'capture.pcap' ? 'packet capture, for Wireshark'
   : name.endsWith('.gcdump') ? '.NET heap summary' : name.endsWith('.dmp') ? '.NET memory dump' : name === 'trace.out' ? 'Go execution trace' : name === 'goroutines.txt' ? 'stacks of all goroutines' : name === 'threads.txt' ? 'stacks of all threads' : '';
 // How long a capture took: from when its first recording began, where one did. The time
 // it waited for approval or for an agent is not what recording it took.
-const began = c => (c.tasks || []).flatMap(t => t.recordings || []).map(r => r.startedAt).filter(Boolean).sort()[0] || c.createdAt;
-const took = c => { const s = Math.round((new Date(c.finishedAt) - new Date(began(c))) / 1000); return s < 1 ? 'under a second' : s < 90 ? `${s} s` : `${Math.round(s / 60)} min`; };
+function captureDuration(c) {
+  if (!c.finishedAt || inProgress(c) || c.state === 'Denied') return '';
+  let first = Infinity;
+  for (const task of c.tasks || []) {
+    for (const recording of task.recordings || []) {
+      const start = Date.parse(recording.startedAt);
+      if (start < first) first = start;
+    }
+  }
+  const elapsed = Date.parse(c.finishedAt) - (first === Infinity ? Date.parse(c.createdAt) : first);
+  if (!(elapsed > 0)) return '';
+  const seconds = Math.round(elapsed / 1000);
+  return 'took ' + (seconds < 1 ? 'under a second' : seconds < 90 ? `${seconds} s` : `${Math.round(seconds / 60)} min`);
+}
 const marks = {Waiting: ['○', 'waits'], Running: ['●', 'runs'], Completed: ['✓', 'done'], Failed: ['✗', 'failed']};
 function progressOf(c) {
   if (c.state !== 'Running') return '';
@@ -961,7 +973,7 @@ async function loadCapturePage() {
       return `<div class="podbox folds${shown ? ' open' : ''}"><button class="pod" data-pod="${esc(key)}" aria-expanded="${shown}">${head}<span class="went">${went}</span><span class="muted">${mine.length ? `${plural(mine.length, 'file')}, ${fileSize(mine.reduce((n, a) => n + a.size, 0))}` : 'no files'}</span></button><div class="podbody">${body}</div></div>`;
     }).join('') || '<div class="muted">No pods were recorded.</div>';
     const facts = [c.reason && `“${esc(c.reason)}”`, c.durationSeconds ? `time frame ${c.durationSeconds} s` : '', c.watch ? `recorded by ${waiting.has(c.watch) ? '<a href="#watches" title="The watch still waits: go to the watches">a watch</a>' : '<span title="The watch has ended: it made all its recordings, or was deleted.">a watch that has ended</span>'}${c.on ? ' (' + esc(conditions[c.on] || c.on) + ')' : ''}` : '',
-      c.approver ? (c.state === 'Denied' ? 'denied by ' + esc(c.approver) : c.approver === c.requester ? '' : 'approved by ' + esc(c.approver)) : c.sensitive ? (c.state === 'PendingApproval' && approvalsOf(c) || 'needs approval') : '', c.finishedAt && !inProgress(c) && c.state !== 'Denied' && new Date(c.finishedAt) > new Date(began(c)) ? `took ${took(c)}` : '',
+      c.approver ? (c.state === 'Denied' ? 'denied by ' + esc(c.approver) : c.approver === c.requester ? '' : 'approved by ' + esc(c.approver)) : c.sensitive ? (c.state === 'PendingApproval' && approvalsOf(c) || 'needs approval') : '', captureDuration(c),
       c.artifacts.length ? `${plural(c.artifacts.length, 'file')}, ${fileSize(totalBytes)}, ${c.keptBy ? `kept until ${new Date(c.expiresAt).toLocaleDateString()} by ${esc(c.keptBy)}: “${esc(c.keptReason)}”` : `deleted on ${new Date(c.expiresAt).toLocaleDateString()}`}` : ''].filter(Boolean).join(' · ');
     // Its requester and administrators may change a capture; others see one that is shared with them.
     const mine = me.admin || c.requester === me.name;
