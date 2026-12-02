@@ -90,9 +90,14 @@ function open() {
 }
 
 // Packet list: only the rows in sight exist; their pages are fetched as needed.
+let filterRequest = 0;
 async function applyFilter(filter) {
   // The number of displayed packets also tells whether the filter is valid.
-  const counted = await ask('intervals', filter ? {filter} : {});
+  const mine = ++filterRequest;
+  const counted = await ask('intervals', filter ? {filter} : {}).catch(err => {
+    if (mine === filterRequest) throw err;
+  });
+  if (mine !== filterRequest) return;
   applied = filter; shown = counted.frames; pages = new Map(); selected = -1;
   $('filter').value = filter; $('filter').className = filter ? 'valid' : '';
   $('clear').disabled = !filter;
