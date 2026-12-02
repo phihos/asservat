@@ -1223,6 +1223,13 @@ if (adminToken) {
     await open(hub + '/#audit');
   });
 }
+await check('desk: a damaged capture or audit link still opens the captures list', async () => {
+  for (const hash of ['#capture=%', '#audit=who:%E2%82']) {
+    await open('about:blank');
+    await open(hub + '/' + hash);
+    await until('captures loaded from a damaged link', `return !document.querySelector('[data-view=captures]').hidden && document.querySelector('.capture')`);
+  }
+});
 await check('desk: leaving the console closes its stream and Back follows again', async () => {
   await open(hub + '/?stream-history#captures');
   await until('the open stream', `return events?.readyState === EventSource.OPEN`);
@@ -1234,13 +1241,6 @@ await check('desk: leaving the console closes its stream and Back follows again'
   await run(`history.back()`);
   await until('the restored stream', `return location.search === '?stream-history' && events?.readyState === EventSource.OPEN`);
   await run(`sessionStorage.removeItem('streamOnLeave')`);
-});
-await check('desk: a damaged capture or audit link still opens the captures list', async () => {
-  for (const hash of ['#capture=%', '#audit=who:%E2%82']) {
-    await open('about:blank');
-    await open(hub + '/' + hash);
-    await until('captures loaded from a damaged link', `return !document.querySelector('[data-view=captures]').hidden && document.querySelector('.capture')`);
-  }
 });
 // When the line to the hub drops, the page says so by itself, without anything being pressed: what it shows
 // may be old from then on. When the line is back it says so no more, has anew what it missed, and what was
