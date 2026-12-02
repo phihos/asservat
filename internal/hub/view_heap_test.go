@@ -58,6 +58,25 @@ func syntheticHeap() []byte {
 	return dump.Bytes()
 }
 
+// A heap with no recorded objects still has a histogram and a biggest-object
+// list. The browser iterates both, including when they are empty.
+func TestEmptyHeapLists(t *testing.T) {
+	var dump bytes.Buffer
+	dump.WriteString("JAVA PROFILE 1.0.2\x00")
+	binary.Write(&dump, binary.BigEndian, uint32(8))
+	binary.Write(&dump, binary.BigEndian, uint64(0))
+	dump.Write([]byte{0x2c, 0, 0, 0, 0, 0, 0, 0, 0}) // end of heap
+	f, capture, _ := viewed(t, map[string][]byte{"api-1/empty.hprof": dump.Bytes(), "api-1/empty.gcdump": syntheticDotnetHeap(true)})
+	for _, file := range []string{"api-1/empty.hprof", "api-1/empty.gcdump"} {
+		view := openedView(t, f, capture, file)
+		code, b := f.call("alice-token", "GET", "/api/views/"+view+"/pages/summary", nil)
+		var summary struct{ Classes, Biggest json.RawMessage }
+		if code != 200 || json.Unmarshal(b, &summary) != nil || string(summary.Classes) != "[]" || string(summary.Biggest) != "[]" {
+			t.Errorf("%s: HTTP %d: %s", file, code, b)
+		}
+	}
+}
+
 // A Java heap dump opens as its summary: the classes with the number and
 // size of their objects as the JVM's class histogram gives them, the biggest
 // objects, the GC roots and the threads' stacks.
@@ -120,7 +139,7 @@ func TestHeapDumpView(t *testing.T) {
 // syntheticDotnetHeap writes a .NET heap dump (gcdump): two shop.Order
 // objects of the type's size, two strings with sizes of their own, and the
 // graph's root, which has no size.
-func syntheticDotnetHeap() []byte {
+func syntheticDotnetHeap(empty bool) []byte {
 	var dump bytes.Buffer
 	i32 := func(n int32) { binary.Write(&dump, binary.LittleEndian, n) }
 	str := func(s string) { i32(int32(len(s))); dump.WriteString(s) }
@@ -134,8 +153,12 @@ func syntheticDotnetHeap() []byte {
 	str("!FastSerialization.1")
 	object("GCHeapDump")
 	object("Graphs.MemoryGraph")
-	binary.Write(&dump, binary.LittleEndian, int64(414)) // the size of all objects
-	i32(0)                                               // the root
+	var total int64
+	if !empty {
+		total = 414
+	}
+	binary.Write(&dump, binary.LittleEndian, total) // the size of all objects
+	i32(0)                                          // the root
 	i32(3)
 	for _, kind := range []struct {
 		name string
@@ -151,6 +174,9 @@ func syntheticDotnetHeap() []byte {
 		{1 << 1, 0},                 // another
 		{2<<1 | 1, 50, 0},           // a string of 50 bytes
 		{2<<1 | 1, 0x80 | 2, 44, 0}, // a string of 300 bytes, in two bytes
+	}
+	if empty {
+		records = [][]byte{{0, 0}} // the graph root, with no objects beneath it
 	}
 	i32(int32(len(records)))
 	place := int32(0)
@@ -168,7 +194,7 @@ func syntheticDotnetHeap() []byte {
 // A .NET heap dump opens in the same viewer: its types with the number and
 // size of their objects, as "dotnet-gcdump report" counts them.
 func TestDotnetHeapDumpView(t *testing.T) {
-	dump := syntheticDotnetHeap()
+	dump := syntheticDotnetHeap(false)
 	f, capture, _ := viewed(t, map[string][]byte{"api-1/heap.gcdump": dump, "api-1/cut.gcdump": dump[:len(dump)-6], "api-1/other.gcdump": []byte("no heap dump")})
 	view := openedView(t, f, capture, "api-1/heap.gcdump")
 	code, b := f.call("alice-token", "GET", "/api/views/"+view+"/pages/summary", nil)

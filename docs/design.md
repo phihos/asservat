@@ -660,6 +660,7 @@ shows what the tool would show.
 The pod and event viewers build the folding JSON tree when its tab first opens.
 
 The hub reads a heap dump once as a stream and counts objects by class.
+A dump with zero recorded objects shows empty class and largest-object lists.
 It retains summary data and metadata, including a table of Java names
 indexed by the string IDs in the dump. It discards object contents. The sizes are the objects' own ("shallow"), computed as heap
 analysers do; for a JVM with compressed references, which is taken to be so
