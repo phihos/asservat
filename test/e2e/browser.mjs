@@ -129,7 +129,7 @@ const open = async url => { await send('Page.navigate', {url}); await until('the
 // says whether there was one.
 const choose = async () => {
   // Of several clusters none is chosen for the user either.
-  await until('clusters to choose from', `return [...document.getElementById('cluster').options].some(o => o.value)`);
+  await until('clusters to choose from', `return !document.getElementById('captureForm').inert && [...document.getElementById('cluster').options].some(o => o.value)`);
   await run(`const c = document.getElementById('cluster'); if (!c.value) { c.value = [...c.options].find(o => o.value).value; c.dispatchEvent(new Event('change', {bubbles: true})); }`);
   await until('namespaces to choose from', `return [...document.getElementById('namespace').options].some(o => o.value)`);
   const namespace = (await run(`return [...document.getElementById('namespace').options].map(o => o.value)`)).find(n => n && new RegExp(process.env.ONLY_NAMESPACES || '').test(n));
@@ -1433,6 +1433,36 @@ await check('desk: the notice after signing out leads to where the single sign-o
 });
 // On a slow line the page does not stand empty without a word: once its start takes longer than a moment it says
 // that it loads, and stops saying so when it has. A start that is quick says nothing, so nothing flickers.
+await check('desk: the capture target becomes editable when its draft is ready', async () => {
+  await open(hub + '/?synthetic-form-start#new');
+  await until('the form', `return formRestored && document.getElementById('loading').hidden`);
+  const result = await run(`const real = window.fetch, previous = sessionStorage.getItem('newCapture');
+    let ready, release;
+    const asked = new Promise(resolve => { ready = resolve; });
+    const answer = new Promise(resolve => { release = resolve; });
+    try {
+      $('cluster').innerHTML = '';
+      sessionStorage.setItem('newCapture', JSON.stringify({step:1, entered:{cluster:'saved'}}));
+      formRestored = false;
+      window.fetch = async (path, opts) => {
+        if (path === '/api/clusters') return Response.json([{name:'saved',nodes:[]},{name:'other',nodes:[]}]);
+        if (path === '/api/clusters/saved/namespaces') { ready(); await answer; return Response.json(['one','two']); }
+        return real(path, opts);
+      };
+      const starting = start();
+      await asked;
+      const cluster = $('cluster');
+      cluster.focus();
+      const during = document.activeElement === cluster;
+      release(); await starting;
+      cluster.focus();
+      return JSON.stringify([during, document.activeElement === cluster, cluster.value]);
+    } finally {
+      release(); window.fetch = real;
+      if (previous === null) sessionStorage.removeItem('newCapture'); else sessionStorage.setItem('newCapture', previous);
+    }`);
+  if (result !== JSON.stringify([false,true,'saved'])) throw new Error('editable during and after restoration: ' + result);
+});
 await check('desk: a slow start says that it loads', async () => {
   await open(hub + '/#captures');
   await until('the list', `return !document.getElementById('app').hidden`);
