@@ -841,7 +841,11 @@ async function loadCaptures() {
   const mine = ++capturesAsked;
   let all = [];
   for (let i = 0; i < pages; i++) {
-    if (all.length) asked.set('before', all.at(-1).createdAt);
+    if (all.length) {
+      const last = all.at(-1);
+      asked.set('before', last.createdAt);
+      asked.set('beforeNumber', last.number);
+    }
     const page = await call('GET', '/api/captures' + (asked.size ? '?' + asked : ''));
     // Asked anew meanwhile: this answer changes nothing, also not how many pages are loaded.
     if (mine !== capturesAsked) return;

@@ -932,8 +932,27 @@ func page(r *http.Request) (time.Time, int, error) {
 	return before, limit, nil
 }
 
+// beforeSequence breaks ties at the cursor time for capture numbers and audit IDs.
+func beforeSequence(r *http.Request, parameter string) (int64, error) {
+	if value := r.URL.Query().Get(parameter); value != "" {
+		n, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return 0, errStatus{http.StatusBadRequest, parameter + " must be a number"}
+		}
+		return n, nil
+	}
+	if r.URL.Query().Get("before") != "" {
+		return 0, nil // A time alone means strictly older.
+	}
+	return math.MaxInt64, nil
+}
+
 func (h *Hub) listCaptures(w http.ResponseWriter, r *http.Request, u User) error {
 	before, limit, err := page(r)
+	if err != nil {
+		return err
+	}
+	beforeNumber, err := beforeSequence(r, "beforeNumber")
 	if err != nil {
 		return err
 	}
@@ -948,7 +967,7 @@ func (h *Hub) listCaptures(w http.ResponseWriter, r *http.Request, u User) error
 		return errStatus{http.StatusBadRequest, `state is "active", for captures in progress, or "done", for those that have ended`}
 	}
 	// q: the words to find, all of them, in any order.
-	list, err := h.captures(r.Context(), u, before, limit, strings.Fields(r.URL.Query().Get("q")), active)
+	list, err := h.captures(r.Context(), u, before, beforeNumber, limit, strings.Fields(r.URL.Query().Get("q")), active)
 	if err != nil {
 		return err
 	}
@@ -992,12 +1011,12 @@ func (h *Hub) sees(ctx context.Context, u User) (requester string, shared []Plac
 }
 
 // captures lists the user's captures, or everyone's for an administrator.
-func (h *Hub) captures(ctx context.Context, u User, before time.Time, limit int, words []string, active *bool) ([]api.Capture, error) {
+func (h *Hub) captures(ctx context.Context, u User, before time.Time, beforeNumber int64, limit int, words []string, active *bool) ([]api.Capture, error) {
 	requester, shared, err := h.sees(ctx, u)
 	if err != nil {
 		return nil, err
 	}
-	list, err := h.Store.Captures(ctx, requester, shared, before, limit, words, active)
+	list, err := h.Store.Captures(ctx, requester, shared, before, beforeNumber, limit, words, active)
 	if list == nil {
 		list = []api.Capture{}
 	}
@@ -1492,14 +1511,9 @@ func (h *Hub) auditLog(w http.ResponseWriter, r *http.Request, _ User) error {
 	if err != nil {
 		return err
 	}
-	// beforeId narrows the entries of the moment "before" to those that a page has not shown yet.
-	beforeID := int64(math.MaxInt64)
-	if v := r.URL.Query().Get("beforeId"); v != "" {
-		if beforeID, err = strconv.ParseInt(v, 10, 64); err != nil {
-			return errStatus{http.StatusBadRequest, "beforeId must be a number"}
-		}
-	} else if r.URL.Query().Get("before") != "" {
-		beforeID = 0 // as before: everything older than the moment
+	beforeID, err := beforeSequence(r, "beforeId")
+	if err != nil {
+		return err
 	}
 	// Narrowed to one capture or one person, where the request names them.
 	capture, actor := r.URL.Query().Get("capture"), r.URL.Query().Get("actor")

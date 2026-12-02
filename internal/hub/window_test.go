@@ -69,12 +69,12 @@ func TestASearchFindsACaptureInTheShortForm(t *testing.T) {
 	}
 	defer store.db.Exec(ctx, `DELETE FROM captures WHERE id = $1`, id)
 	for _, words := range [][]string{{"pcap"}, {"network", "traffic", "payments"}} {
-		found, err := store.Captures(ctx, who, nil, time.Now().Add(time.Hour), 10, words, nil)
+		found, err := store.Captures(ctx, who, nil, time.Now().Add(time.Hour), 0, 10, words, nil)
 		if err != nil || len(found) != 1 || found[0].ID != id {
 			t.Errorf("looking for %v: %v, %d captures", words, err, len(found))
 		}
 	}
-	if found, _ := store.Captures(ctx, who, nil, time.Now().Add(time.Hour), 10, []string{"strace"}, nil); len(found) != 0 {
+	if found, _ := store.Captures(ctx, who, nil, time.Now().Add(time.Hour), 0, 10, []string{"strace"}, nil); len(found) != 0 {
 		t.Errorf("it is found by a kind that it is not: %d", len(found))
 	}
 }

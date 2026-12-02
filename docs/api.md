@@ -82,7 +82,7 @@ The list takes these query parameters:
 | `q` | Words to find, all of them, in the number, cluster, namespace, workload, requester, reason, state, kind of evidence or a pod. The hub looks through all captures, not through one page. |
 | `state` | `active` for captures in progress, `done` for those that have ended. |
 | `limit` | The length of a page; 50 if it is not given. |
-| `before` | The `createdAt` of the last capture of the page before, to get the next page. |
+| `before`, `beforeNumber` | The `createdAt` and `number` of the last capture on the previous page. Supplying only `before` returns captures strictly older than that time. |
 
 A capture request names where to record and what:
 
