@@ -16,8 +16,8 @@ import (
 	"asservat.local/asservat/internal/api"
 )
 
-// A line of strace (-f -tt -T): the process, the time and the rest.
-var straceLine = regexp.MustCompile(`^(?:\[pid\s+)?(\d+)?\]?\s*\d\d:\d\d:\d\d(?:\.\d+)? (.*)$`)
+// The process and time prefix of a strace line (-f -tt -T).
+var straceLine = regexp.MustCompile(`^(?:\[pid\s+)?(\d+)?\]?\s*\d\d:\d\d:\d\d(?:\.\d+)? `)
 
 // The end of a call: its result and how long it took.
 var (
@@ -88,7 +88,7 @@ func straceCalls(trace io.Reader) (rows []straceCall, all straceCall, err error)
 		if m == nil {
 			continue
 		}
-		pid, rest := m[1], m[2]
+		pid, rest := m[1], line[len(m[0]):]
 		if straceResumed.MatchString(rest) {
 			if name, was := open[pid]; was {
 				delete(open, pid)
