@@ -270,10 +270,10 @@ log "pod state and logs (edge, both replicas)"
 event_pod=$(edge -n shop get pods -l app=web -o jsonpath='{.items[0].metadata.name}')
 event_uid=$(edge -n shop get pod "$event_pod" -o jsonpath='{.metadata.uid}')
 for uid in "$event_uid" 00000000-0000-0000-0000-000000000001; do
-  edge -n shop create -f - >/dev/null <<EOF
+  edge -n shop apply -f - >/dev/null <<EOF
 apiVersion: v1
 kind: Event
-metadata: {name: capture-test.$uid, namespace: shop}
+metadata: {name: capture-test.$event_uid.$uid, namespace: shop}
 type: Normal
 reason: IdentityFixture
 involvedObject: {kind: Pod, namespace: shop, name: $event_pod, uid: $uid}
