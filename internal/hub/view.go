@@ -89,11 +89,7 @@ func (v *views) get(id string) *view {
 // ID. The response is an event stream that stays open; closing it ends the
 // view.
 func (h *Hub) openView(w http.ResponseWriter, r *http.Request, u User) error {
-	c, err := h.visible(r.Context(), u, r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	a, err := h.Store.Artifact(r.Context(), c.ID, r.PathValue("name"))
+	c, a, err := h.visibleArtifact(r.Context(), u, r.PathValue("id"), r.PathValue("name"))
 	if err != nil {
 		return err
 	}
@@ -122,11 +118,7 @@ func (h *Hub) openView(w http.ResponseWriter, r *http.Request, u User) error {
 		var base *storedArtifact
 		if named := r.URL.Query().Get("base"); named != "" {
 			id, name, _ := strings.Cut(named, "/")
-			from, err := h.visible(ctx, u, id)
-			if err != nil {
-				return err
-			}
-			b, err := h.Store.Artifact(ctx, from.ID, name)
+			from, b, err := h.visibleArtifact(ctx, u, id, name)
 			if err != nil {
 				return err
 			}

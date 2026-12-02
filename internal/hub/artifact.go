@@ -6,8 +6,19 @@ import (
 	"io"
 	"os"
 
+	"asservat.local/asservat/internal/api"
 	"asservat.local/asservat/internal/holes"
 )
+
+// visibleArtifact looks up a file after checking access to its capture.
+func (h *Hub) visibleArtifact(ctx context.Context, u User, id, name string) (api.Capture, storedArtifact, error) {
+	c, err := h.visible(ctx, u, id)
+	if err != nil {
+		return c, storedArtifact{}, err
+	}
+	a, err := h.Store.Artifact(ctx, c.ID, name)
+	return c, a, err
+}
 
 // plain writes an artifact, decrypted, to w.
 func (h *Hub) plain(ctx context.Context, a storedArtifact, w io.Writer) error {
