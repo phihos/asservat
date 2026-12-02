@@ -111,6 +111,11 @@ func straceArgs(rec api.Recording, pids []int) []string {
 	return args
 }
 
+// A pod name can be reused while events for its predecessor are still retained.
+func podEventSelector(pod *corev1.Pod) string {
+	return "involvedObject.kind=Pod,involvedObject.name=" + pod.Name + ",involvedObject.uid=" + string(pod.UID)
+}
+
 // podState is a pod and its events as the files of a capture. They are
 // written as kubectl prints them: without the record of which manager set
 // which field, which is most of an event and says nothing about the pod.
@@ -163,7 +168,7 @@ func (a *Agent) recording(ctx, frame context.Context, id string, t api.TaskAssig
 	up := func(name string, body io.Reader) error { return a.upload(ctx, id, t.Pod, name, body) }
 	switch rec.Kind {
 	case api.KindPodState:
-		events, err := a.Kube.CoreV1().Events(r.Namespace).List(ctx, metav1.ListOptions{FieldSelector: "involvedObject.name=" + t.Pod})
+		events, err := a.Kube.CoreV1().Events(r.Namespace).List(ctx, metav1.ListOptions{FieldSelector: podEventSelector(pod)})
 		if err != nil {
 			return err
 		}

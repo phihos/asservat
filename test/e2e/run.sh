@@ -266,13 +266,27 @@ target() { jq -cn --arg c "$1" --arg k "$2" --argjson extra "${3:-{\}}" '{cluste
 [ "$(status "$MALLORY" POST /api/captures "$(target edge pod-state)")" = 403 ] || fail "mallory captured"
 
 log "pod state and logs (edge, both replicas)"
+# Kubernetes can still hold events of a previous pod with the same name.
+event_pod=$(edge -n shop get pods -l app=web -o jsonpath='{.items[0].metadata.name}')
+event_uid=$(edge -n shop get pod "$event_pod" -o jsonpath='{.metadata.uid}')
+for uid in "$event_uid" 00000000-0000-0000-0000-000000000001; do
+  edge -n shop apply -f - >/dev/null <<EOF
+apiVersion: v1
+kind: Event
+metadata: {name: capture-test.$event_uid.$uid, namespace: shop}
+type: Normal
+reason: IdentityFixture
+involvedObject: {kind: Pod, namespace: shop, name: $event_pod, uid: $uid}
+EOF
+done
 id=$(capture "$ALICE" "$(target edge pod-state)"); completed "$ALICE" "$id"
 [ "$(ok "$ALICE" GET "/api/captures/$id" | jq '.artifacts | length')" = 4 ] || fail "pod-state files of two pods"
-name=$(ok "$ALICE" GET "/api/captures/$id" | jq -r '.artifacts[] | select(.name | endswith("pod.json")) | .name' | head -1)
+name="$event_pod/pod.json"
 fetch "$ALICE" "$id" "$name" "$WORK/pod.json"
 [ "$(jq -r .metadata.namespace "$WORK/pod.json")" = shop ] || fail "pod.json"
 # The pod and its events as kubectl prints them, without the managers of their fields.
 fetch "$ALICE" "$id" "${name%pod.json}events.json" "$WORK/events.json"
+jq -e --arg uid "$event_uid" '[.[] | select(.reason == "IdentityFixture") | .involvedObject.uid] == [$uid]' "$WORK/events.json" >/dev/null || fail "pod state included the wrong event identities"
 if grep -q managedFields "$WORK/pod.json" "$WORK/events.json"; then fail "pod state holds managedFields: $(grep -m2 -B3 managedFields "$WORK/pod.json" "$WORK/events.json" | head -c 500)"; fi
 
 log "a pod that does not run: its state is recorded, what needs it to run says so (edge)"
