@@ -846,8 +846,11 @@ const pageSize = 50;
 // The requests of others that wait for this user's word. An administrator
 // has them in the list of captures and of watches; for someone whom a
 // cluster lets approve in a namespace they are shown here.
+let approvalsAsked = 0;
 async function loadApprovals() {
+  const mine = ++approvalsAsked;
   const waiting = me.admin ? {captures: [], watches: []} : await call('GET', '/api/approvals').catch(() => ({captures: [], watches: []}));
+  if (mine !== approvalsAsked) return;
   // What still waits for this user's word comes first; what they have approved and that waits for others after it.
   const asks = [...waiting.captures.map(c => ({...c, path: 'captures', is: `capture ${String(c.number).padStart(4, '0')}`})), ...waiting.watches.map(w => ({...w, path: 'watches', is: `a watch (${told(w.when)})`}))]
     .sort((a, b) => approvedByMe(a) - approvedByMe(b));
