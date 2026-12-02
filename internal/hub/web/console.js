@@ -720,9 +720,14 @@ function drawAudit() {
 const loadLists = async () => { await loadWatches(false); await loadCaptures(); };
 // waiting holds the watches that still wait, by ID: a capture leads to its watch only while there is one.
 let waiting = new Set();
+let watchesAsked = 0;
 // redraw is false where the captures are loaded right after anyway.
 async function loadWatches(redraw = true) {
-  const list = await call('GET', '/api/watches');
+  const mine = ++watchesAsked;
+  const list = await call('GET', '/api/watches').catch(err => {
+    if (mine === watchesAsked) throw err;
+  });
+  if (mine !== watchesAsked) return;
   const before = [...waiting].join();
   // A watch that was refused waits for nothing: it is there for who asked for it to learn of it.
   waiting = new Set(list.filter(w => !w.deniedBy).map(w => w.id));

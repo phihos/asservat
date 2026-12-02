@@ -1223,6 +1223,25 @@ if (adminToken) {
     await open(hub + '/#audit');
   });
 }
+await check('desk: a delayed watch list cannot bring back an ended watch', async () => {
+  await open(hub + '/?synthetic-watch-list#watches');
+  await until('the initial lists', `return events?.readyState === EventSource.OPEN`);
+  const result = await run(`const real = window.fetch;
+    try {
+      let finish;
+      const held = new Promise(resolve => { finish = resolve; });
+      let answer = held;
+      window.fetch = (url, ...args) => url === '/api/watches' ? answer : real(url, ...args);
+      const previous = loadWatches(false);
+      answer = Promise.resolve(Response.json([]));
+      await loadWatches(false);
+      finish(Response.json([{id:'ended', remaining:1, recordings:[], when:{kind:'crash'}}]));
+      await previous;
+      return $('noWatches').hidden || waiting.has('ended') || $('watchCount').textContent
+        ? 'ended watch displayed' : 'current';
+    } finally { window.fetch = real; }`);
+  if (result !== 'current') throw new Error(result);
+});
 await check('desk: a damaged capture or audit link still opens the captures list', async () => {
   for (const hash of ['#capture=%', '#audit=who:%E2%82']) {
     await open('about:blank');
