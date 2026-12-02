@@ -1293,6 +1293,39 @@ if (adminToken) {
       } finally { window.fetch = real; auditLive = true; }`);
     if (result !== JSON.stringify(['Resume · at least 100 new entries', 2, 100, 101, false])) throw new Error('audit burst: ' + result);
   });
+  await check('desk: older audit entries follow the page still on screen', async () => {
+    await open(hub + '/?synthetic-audit-cursor#audit');
+    await until('the console', `return formRestored && $('loading').hidden`);
+    const result = await run(`const real = window.fetch;
+      const entries = (first, count) => Array.from({length:count}, (_, i) => ({id:first-i, at:new Date((first-i)*1000).toISOString(), action:'capture.stop'}));
+      try {
+        let finish;
+        const afterBurst = [];
+        for (const response of [Response.json(entries(100, 1)), Response.json({error:'obsolete fixture error'}, {status:503})]) {
+          showAuditPage(entries(200, 100), true);
+          window.fetch = () => new Promise(resolve => { finish = resolve; });
+          const older = $('auditOlder').onclick(new Event('click'));
+          window.fetch = async () => Response.json(entries(400, 100));
+          await takeAudit();
+          finish(response);
+          await older;
+          afterBurst.push([auditEntries.length, auditEntries.at(-1).id, $('auditOlderLine').hidden, $('auditProblem').textContent]);
+        }
+
+        window.fetch = () => new Promise(resolve => { finish = resolve; });
+        const current = loadAudit(false);
+        window.fetch = async () => Response.json(entries(401, 100));
+        await takeAudit();
+        finish(Response.json(entries(300, 1)));
+        await current;
+        window.fetch = async () => Response.json({error:'current fixture error'}, {status:503});
+        await $('auditOlder').onclick(new Event('click'));
+        return [afterBurst, [auditEntries.length, auditEntries.at(-1).id, $('auditOlderLine').hidden, $('auditProblem').textContent]];
+      } finally { window.fetch = real; }`);
+    if (JSON.stringify(result) !== JSON.stringify([[[100,301,false,''], [100,301,false,'']], [102,300,true,'current fixture error']])) {
+      throw new Error('audit rows and pagination after a live update: ' + JSON.stringify(result));
+    }
+  });
   // An auditor asks what was done with one capture, or by one person: the log
   // is narrowed to that from the capture and from a name, says so, and
   // leads back to all of it.
