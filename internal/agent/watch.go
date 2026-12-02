@@ -706,7 +706,7 @@ func matchLines(stream io.Reader, pattern *regexp.Regexp, found func(line string
 // the incident whose capture is being made.
 func (a *Agent) warned(agent, ctx context.Context, w api.Watch, pod *corev1.Pod) {
 	options := func(o metav1.ListOptions) metav1.ListOptions {
-		o.FieldSelector = "involvedObject.kind=Pod,involvedObject.name=" + pod.Name + ",involvedObject.uid=" + string(pod.UID) + ",type=" + corev1.EventTypeWarning
+		o.FieldSelector = podEventSelector(pod) + ",type=" + corev1.EventTypeWarning
 		if reason := w.When.Params["reason"]; reason != "" {
 			o.FieldSelector += ",reason=" + reason
 		}
