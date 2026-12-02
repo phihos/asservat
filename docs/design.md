@@ -935,6 +935,10 @@ from the hub's own files only (a content security policy without
 `unsafe-inline` for scripts), so the console's script is a file and no
 page carries script in its markup.
 
+Selecting a JSON log line indents it when doing so preserves its contents.
+If serialization would round a number or discard a repeated key, the viewer
+shows the original message.
+
 A viewer's address names the spot it shows (the packet and display filter,
 the log line, the trace entry, the stack, the base of a comparison), so a
 copied link leads there. A log or system call trace ignores an invalid row
