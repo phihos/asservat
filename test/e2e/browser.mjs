@@ -385,6 +385,17 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
         tab('overview'); return same;`);
       if (!reused) throw new Error('the JSON tree must be built on first use and retained across tab switches');
     }
+    if (size === 'desk' && file.viewer === 'heap') {
+      const kept = await run(`const tab = name => document.querySelector('[data-tab="' + name + '"]').click();
+        tab('classes');
+        const find = document.getElementById('find'); find.value = 'Order'; find.dispatchEvent(new Event('input'));
+        document.querySelector('[data-sort=name]').click(); const link = location.hash;
+        tab('overview'); tab('classes');
+        const kept = location.hash === link && link.includes('find=Order') && link.includes('sort=name');
+        find.value = ''; find.dispatchEvent(new Event('input')); document.querySelector('[data-sort=bytes]').click();
+        tab('overview'); return kept;`);
+      if (!kept) throw new Error('returning to the heap histogram lost its filter or sort in the copied link');
+    }
     // The pod's events are read on a phone without moving the page sideways: what happened stands below its reason.
     if (size === 'phone' && file.name.endsWith('/events.json')) {
       const wider = await run(`const page = document.querySelector('#overview .page'); return page.scrollWidth - page.clientWidth`);
