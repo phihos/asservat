@@ -395,6 +395,15 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
         find.value = ''; find.dispatchEvent(new Event('input')); document.querySelector('[data-sort=bytes]').click();
         tab('overview'); return kept;`);
       if (!kept) throw new Error('returning to the heap histogram lost its filter or sort in the copied link');
+      // Exercise a cached return even on runners that evict the document from history.
+      const summary = `performance.getEntriesByType('resource').find(r => new URL(r.name).pathname.endsWith('/pages/summary'))?.name`;
+      const first = await run(`return ${summary}`);
+      if (!first) throw new Error('the heap did not open a tool view');
+      const address = await run('return location.href');
+      await run(`dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}));
+        dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))`);
+      await until('the reopened heap', `const current = ${summary}; return location.href === ${JSON.stringify(address)} &&
+        current && current !== ${JSON.stringify(first)} && document.getElementById('notice').hidden`);
     }
     // The pod's events are read on a phone without moving the page sideways: what happened stands below its reason.
     if (size === 'phone' && file.name.endsWith('/events.json')) {
@@ -1258,7 +1267,15 @@ await check('desk: leaving the console closes its stream and Back follows again'
   if (state !== 'true') throw new Error('the console kept its stream open after navigation');
   await run(`history.back()`);
   await until('the restored stream', `return location.search === '?stream-history' && events?.readyState === EventSource.OPEN`);
-  await run(`sessionStorage.removeItem('streamOnLeave')`);
+  // Some browsers perform a fresh load for Back. Also exercise the cached document
+  // directly, and verify that it reads the captures it could have missed.
+  await run(`sessionStorage.removeItem('streamOnLeave');
+    window.beforeCache = events;
+    performance.clearResourceTimings();
+    dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}));
+    dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))`);
+  await until('a fresh stream and captures on a cached return', `return events !== window.beforeCache &&
+    events.readyState === EventSource.OPEN && performance.getEntriesByType('resource').some(r => new URL(r.name).pathname === '/api/captures')`);
 });
 // When the line to the hub drops, the page says so by itself, without anything being pressed: what it shows
 // may be old from then on. When the line is back it says so no more, has anew what it missed, and what was
