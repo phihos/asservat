@@ -110,8 +110,12 @@ export default async function (root) {
     if (to < 0 || to >= (order ? order.length : lines.length)) return;
     select(order ? order[to] : to);
   };
-  const first = parts(0)[0], last = lines.length ? parts(lines.length - 1)[0] : '';
-  $('span').textContent = `${lines.length.toLocaleString('en')} line${lines.length === 1 ? '' : 's'}` + (first && last ? ` · ${first.slice(0, 19).replace('T', ' ')} to ${last.slice(0, 19).replace('T', ' ')} UTC` : '');
+  const utc = line => {
+    const ms = Date.parse(stamp.exec(line)?.[1]);
+    return Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 19).replace('T', ' ') : '';
+  };
+  const first = utc(lines[0]), last = utc(lines.at(-1));
+  $('span').textContent = `${lines.length.toLocaleString('en')} line${lines.length === 1 ? '' : 's'}` + (first && last ? ` · ${first} to ${last} UTC` : '');
   if (truncated) { $('note').hidden = false; $('note').textContent = truncatedNote; }
   if (!lines.length) { $('note').hidden = false; $('note').textContent = 'This log is empty.'; }
   show();
