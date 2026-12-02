@@ -66,6 +66,24 @@ func TestRuntimeStacksAwaitADescriberWithTheirTool(t *testing.T) {
 	if len(Awaits(report)) != 0 || completed.Describer != 9 || len(completed.RuntimeStacks) != 1 || completed.RuntimeStacks[0].Runtime != "python" || completed.RuntimeStacks[0].Threads[0].Frames[0].Function != "handle_order" {
 		t.Fatalf("completed: %s", report)
 	}
+	// A mixed-runtime core can still await .NET after Python succeeded.
+	var partial map[string]json.RawMessage
+	if err := json.Unmarshal(report, &partial); err != nil {
+		t.Fatal(err)
+	}
+	partial["awaits"] = json.RawMessage(`["dotnet"]`)
+	partial["mappings"] = json.RawMessage(`[{"file":"` + python + `"},{"file":"` + coreclr + `"}]`)
+	mixed, err := json.Marshal(partial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retried := with.Complete(ctx, mixed, "core", root)
+	if err := json.Unmarshal(retried, &completed); err != nil {
+		t.Fatal(err)
+	}
+	if len(completed.RuntimeStacks) != 1 || !slices.Equal(Awaits(retried), []string{"dotnet"}) {
+		t.Fatalf("retry duplicated a completed stack or lost an awaited runtime: %s", retried)
+	}
 	// A tool that fails leaves the stacks awaited, for another try.
 	broken := with
 	broken.PystackPython = filepath.Join(tools, "broken")

@@ -739,7 +739,8 @@ meanwhile waits for it, and after a restart of the hub the first opening
 does the work. The hub decrypts the core into its work directory for this,
 which so needs room for the largest such core. Where a tool fails, as
 when a server does not answer, the description stays gdb's and goes on
-awaiting the stacks: the hub tries again when the core is opened ten
+awaiting the missing stacks. A retry preserves each runtime stack already
+collected and runs only the tools for the missing stacks. The hub tries again when the core is opened ten
 minutes or more after the last try. Not at every opening, as a try
 decrypts the whole core and may wait minutes for a server; and not only
 after the hub has started anew, as it was until Microsoft's symbol server
