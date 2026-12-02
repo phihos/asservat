@@ -1170,7 +1170,9 @@ files asks first.
   requests from other people that wait there (`GET /api/approvals`: who asks, for what and
   why) and sees such a request until it is decided; what is recorded is
   not theirs, and with the decision the capture is gone for them. The console
-  ignores older replies when refreshing the list of pending approvals. Their
+  ignores older replies when refreshing the list of pending approvals. If
+  that list cannot load, it hides the old controls and shows the error. A
+  successful refresh restores the current list. Their
   approvals and administrators' count alike where several are needed. A
   cluster whose agents do not answer lets nobody but administrators
   approve.

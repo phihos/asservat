@@ -876,8 +876,13 @@ const pageSize = 50;
 let approvalsAsked = 0;
 async function loadApprovals() {
   const mine = ++approvalsAsked;
-  const waiting = me.admin ? {captures: [], watches: []} : await call('GET', '/api/approvals').catch(() => ({captures: [], watches: []}));
+  let waiting = {captures: [], watches: []}, problem = '';
+  if (!me.admin) {
+    try { waiting = await call('GET', '/api/approvals'); }
+    catch (err) { problem = 'Pending approvals could not be loaded. ' + err.message; }
+  }
   if (mine !== approvalsAsked) return;
+  $('approvalsProblem').textContent = problem;
   // What still waits for this user's word comes first; what they have approved and that waits for others after it.
   const asks = [...waiting.captures.map(c => ({...c, path: 'captures', is: `capture ${String(c.number).padStart(4, '0')}`})), ...waiting.watches.map(w => ({...w, path: 'watches', is: `a watch (${told(w.when)})`}))]
     .sort((a, b) => approvedByMe(a) - approvedByMe(b));
@@ -893,7 +898,7 @@ let capturesAsked = 0;
 function loadCaptures() {
   // Ask the clusters about approvals when refreshing capture data. Changing
   // the search, filter or page only changes which captures are listed.
-  guard(loadApprovals, 'capturesProblem')();
+  guard(loadApprovals, 'approvalsProblem')();
   return loadCapturePage();
 }
 
