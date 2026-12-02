@@ -767,12 +767,13 @@ await check('desk: a saved process and profile endpoint survive discovery on rel
 // began at the top of the page and a screen reader said nothing of what had come.
 for (const [when, list] of [['now', 'captures'], ['restart', 'watches']]) {
   await check(`desk: a created request opens its ${list} list even if refreshing fails`, async () => {
-    await open(hub + '/#new');
+    // Give the mocked submission its own document so closing its stream cannot affect later navigation.
+    await open(hub + '/?synthetic-created-' + list + '#new');
     if (!(await choose())) throw new Error('no workload to choose');
     const result = await run(`events?.close();
       for (const box of document.querySelectorAll('input[name=kind]')) box.checked = box.value === 'pod-state';
       document.querySelector('input[name=when][value="${when}"]').checked = true;
-      const real = window.fetch, requests = [];
+      const real = window.fetch, requests = [], opened = sessionStorage.getItem('openCaptures');
       window.fetch = async (url, options) => {
         requests.push(options.method + ' ' + url);
         return options.method === 'POST' ? Response.json({id: 'synthetic-request'}) :
@@ -781,7 +782,10 @@ for (const [when, list] of [['now', 'captures'], ['restart', 'watches']]) {
       try {
         await $('captureForm').onsubmit(new Event('submit'));
         return {requests, hash: location.hash, draft: sessionStorage.getItem('newCapture'), message: $('${list}Problem').innerText, visible: !$('app').hidden && !document.querySelector('[data-view="${list}"]').hidden};
-      } finally { window.fetch = real; }`);
+      } finally {
+        window.fetch = real;
+        if (opened === null) sessionStorage.removeItem('openCaptures'); else sessionStorage.setItem('openCaptures', opened);
+      }`);
     if (result.requests.filter(r => r.startsWith('POST ')).join(',') !== 'POST /api/' + list || result.draft || result.hash !== '#' + list ||
         !result.visible || !result.message.includes('Fixture list unavailable') || !/created/i.test(result.message)) {
       throw new Error('after the hub accepted the request: ' + JSON.stringify(result));
