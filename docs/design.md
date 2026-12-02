@@ -935,7 +935,8 @@ page carries script in its markup.
 
 A viewer's address names the spot it shows (the packet and display filter,
 the log line, the trace entry, the stack, the base of a comparison), so a
-copied link leads there. Logs, packets and system calls of a capture share
+copied link leads there. A log or system call trace ignores an invalid row
+number and uses the moment in the link if one is given. Logs, packets and system calls of a capture share
 a clock: for a selected line, packet, call or event, the page offers the
 capture's other such files at that moment, and each opens at the first
 entry from then on. A trace's times of day are placed on the capture's day.
