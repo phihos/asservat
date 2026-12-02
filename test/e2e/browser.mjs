@@ -477,6 +477,13 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
       await sleep(150);
       if (await run(`return document.querySelector('#threads .selected')?.dataset.thread`) !== second) throw new Error('the arrow key did not go to the next thread');
     }
+    if (size === 'desk' && file.name.endsWith('/web.log')) {
+      const range = await run(`const {default: render} = await import('/view/log.js'), real = window.fetch;
+        window.fetch = async () => new Response(['2026-03-01T00:15:00.123456789+02:00 one', '2026-02-28T19:30:01-04:00 two'].join('\\n'));
+        try { await render(document.getElementById('root')); return document.getElementById('span').textContent; }
+        finally { window.fetch = real; }`);
+      if (range !== '2 lines · 2026-02-28 22:15:00 to 2026-02-28 23:30:01 UTC') throw new Error('UTC range of offset timestamps: ' + range);
+    }
   });
 }
 // A step of the new capture that has nothing to set for what is chosen, as
