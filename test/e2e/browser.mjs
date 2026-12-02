@@ -1223,6 +1223,18 @@ if (adminToken) {
     await open(hub + '/#audit');
   });
 }
+await check('desk: leaving the console closes its stream and Back follows again', async () => {
+  await open(hub + '/?stream-history#captures');
+  await until('the open stream', `return events?.readyState === EventSource.OPEN`);
+  await run(`sessionStorage.removeItem('streamOnLeave');
+    addEventListener('pagehide', () => sessionStorage.setItem('streamOnLeave', events.readyState === EventSource.CLOSED), {once:true})`);
+  await open(hub + '/?stream-away#captures');
+  const state = await run(`return sessionStorage.getItem('streamOnLeave')`);
+  if (state !== 'true') throw new Error('the console kept its stream open after navigation');
+  await run(`history.back()`);
+  await until('the restored stream', `return location.search === '?stream-history' && events?.readyState === EventSource.OPEN`);
+  await run(`sessionStorage.removeItem('streamOnLeave')`);
+});
 await check('desk: a damaged capture or audit link still opens the captures list', async () => {
   for (const hash of ['#capture=%', '#audit=who:%E2%82']) {
     await open('about:blank');

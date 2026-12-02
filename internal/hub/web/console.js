@@ -189,13 +189,14 @@ async function reach() {
 }
 addEventListener('offline', lost);
 addEventListener('online', reach);
-function follow() {
+function follow(refresh = false) {
   events?.close();
   events = new EventSource('/api/events');
   events.onmessage = guard(e => e.data === 'audit' ? followAudit() : e.data === 'agents' ? loadWatches() : loadLists());
   events.onerror = lost;
   events.onopen = guard(async () => {
-    if (!away) return;
+    if (!away && !refresh) return;
+    refresh = false;
     found();
     for (const said of document.querySelectorAll('.problem, #error')) if (said.textContent === unreachable) said.textContent = '';
     await Promise.all([atForm(loadClusters()), loadLists()]);
@@ -207,7 +208,12 @@ function follow() {
 // or loads the page anew, finds the page where it stood. The browser cannot put it there itself:
 // the lists are filled after the page has loaded.
 history.scrollRestoration = 'manual';
-addEventListener('pagehide', () => { try { sessionStorage.setItem('stood', JSON.stringify({at: scrollY, view: location.hash})); } catch { /* then it starts at the top */ } });
+addEventListener('pagehide', () => {
+  events?.close();
+  clearTimeout(asking);
+  try { sessionStorage.setItem('stood', JSON.stringify({at: scrollY, view: location.hash})); } catch { /* then it starts at the top */ }
+});
+addEventListener('pageshow', e => { if (e.persisted && me) follow(true); });
 function comeBack() {
   // Also after a reload, which the browser would have put back itself.
   if (!['back_forward', 'reload'].includes(performance.getEntriesByType('navigation')[0]?.type)) return;

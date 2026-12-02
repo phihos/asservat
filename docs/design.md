@@ -158,7 +158,9 @@ the line dropped or the hub restarts, the page says so by itself: it learns
 of it from the stream of events that breaks, from the browser, and from a
 request that does not get through. No event tells when the hub is back, so
 the page asks every three seconds until it is answered; then it follows
-the events again and has anew what it missed. What the form of a new
+the events again and has anew what it missed. Leaving the console releases
+its event stream, even if the browser caches the page for Back. Returning
+reopens the stream and refreshes the lists. What the form of a new
 capture cannot load at the start, as the namespaces of a cluster whose
 agents are away, is said at the form and does not keep the page from
 following the hub. A file's viewer whose
@@ -965,7 +967,8 @@ opens. The reader can load older captures a page at a time.
 
 A packet capture or a profile is not sent to the browser. It is opened as a
 **view**.
-The browser opens it with an event stream; the view lives as long as that stream, so nothing has to guess when somebody
+Navigating away from a tool-backed viewer releases its stream and tool.
+Returning with Back reopens the file at its URL. The browser opens it with an event stream; the view lives as long as that stream, so nothing has to guess when somebody
 stopped looking, and it ends early when the capture is deleted or its
 retention ends. The viewer's questions about the file go to the view and
 only its opener may ask them. For a packet capture, the hub decrypts the
