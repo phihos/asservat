@@ -1281,8 +1281,6 @@ func (h *Hub) Drain(ctx context.Context) error {
 		delete(h.watchers, changes)
 		h.mu.Unlock()
 	}()
-	// The captures to wait for: those with an agent that is connected and
-	// can end them. One whose node is away would be waited for in vain.
 	var awaited []string
 	for _, id := range running {
 		c, err := h.Store.Capture(ctx, id)
@@ -1293,25 +1291,26 @@ func (h *Hub) Drain(ctx context.Context) error {
 			slog.Warn("a running capture was not stopped with the hub", "capture", id, "error", err)
 			continue
 		}
-		connected := h.agents.nodes(c.Cluster)
-		if slices.ContainsFunc(c.Tasks, func(t api.Task) bool { return slices.Contains(connected, t.Node) }) {
-			awaited = append(awaited, id)
-		}
+		awaited = append(awaited, id)
 	}
 	// They end when their agents have sent what was recorded, some of it
 	// only once the recording has ended, and have reported: until then the
 	// hub stays, and until no file is on its way any more.
 	for {
+		still := 0
+		if len(awaited) > 0 {
+			clusters, nodes := h.agents.connectedNodes()
+			still, err = h.Store.DrainingCaptures(ctx, awaited, clusters, nodes)
+			if err != nil {
+				return err
+			}
+		}
 		h.mu.Lock()
 		quiet := h.quiet
 		if h.uploads == 0 {
 			quiet = nil
 		}
 		h.mu.Unlock()
-		still, err := h.Store.StillRunning(ctx, awaited)
-		if err != nil {
-			return err
-		}
 		if still == 0 && quiet == nil {
 			return nil
 		}
