@@ -1303,7 +1303,10 @@ files asks first.
   are in the audit log, as is every file that a colleague opens. If deletion
   wins a race with a sharing request, the request returns 404 and the audit
   log contains no sharing entry for it. What a colleague has open
-  closes when the sharing ends. The hint that the hub sends every signed-in
+  closes when the sharing ends. The capture list and its active count allow
+  five seconds for cluster permission checks. If a cluster does not answer,
+  users still see their own captures and shared captures from namespaces
+  whose checks succeeded. The hint that the hub sends every signed-in
   browser when something changed names no capture.
 
 ## Security
