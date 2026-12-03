@@ -1288,7 +1288,9 @@ files asks first.
   namespace, which the cluster's RBAC tells at every access as it does for
   a new capture. Nobody else learns that it exists, and only its requester
   and administrators change, stop or delete it. Sharing and taking it back
-  are in the audit log, as is every file that a colleague opens. What a colleague has open
+  are in the audit log, as is every file that a colleague opens. If deletion
+  wins a race with a sharing request, the request returns 404 and the audit
+  log contains no sharing entry for it. What a colleague has open
   closes when the sharing ends. The hint that the hub sends every signed-in
   browser when something changed names no capture.
 

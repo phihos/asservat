@@ -323,7 +323,10 @@ func (s *Store) SharedPlaces(ctx context.Context, requester string) ([]Place, er
 
 // Share says whether a capture is shared.
 func (s *Store) Share(ctx context.Context, id string, shared bool) error {
-	_, err := s.db.Exec(ctx, `UPDATE captures SET shared = $2 WHERE id = $1::uuid`, id, shared)
+	tag, err := s.db.Exec(ctx, `UPDATE captures SET shared = $2 WHERE id = $1::uuid`, id, shared)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
 	return err
 }
 
