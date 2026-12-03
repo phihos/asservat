@@ -1234,7 +1234,9 @@ files asks first.
   dispatch after that decision commits even if the approver disconnects. If
   a reconnecting node has already started a task, the hub sends the tasks
   that are still queued to their nodes. A
-  cluster whose agents do not answer lets nobody but administrators
+  burst of namespace checks can fill an agent’s command queue. The list waits
+  for queue space within its five-second permission budget and keeps the agent
+  connected. A cluster whose agents do not answer lets nobody but administrators
   approve.
 - A request that waits says whom to ask. The hub tells nobody outside
   itself that one waits (no mail, no chat), so the console names who may

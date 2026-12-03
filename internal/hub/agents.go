@@ -26,8 +26,16 @@ import (
 
 var errNoAgent = errors.New("no agent of this cluster is connected")
 
+// A query that found all node queues full can be picked up by any writer
+// in the cluster. The writer identifies its connection before sending it.
+type waitingQuery struct {
+	command  api.Command
+	accepted chan (<-chan struct{})
+}
+
 type agentStream struct {
 	commands chan api.Command
+	waiting  chan waitingQuery // shared by all connected writers of this cluster
 	done     chan struct{}
 	version  string
 }
@@ -55,7 +63,7 @@ func newAgents() *agents {
 	}
 }
 
-func (a *agents) connect(cluster, node, version string) chan api.Command {
+func (a *agents) openStream(cluster, node, version string) agentStream {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.streams[cluster] == nil {
@@ -65,8 +73,16 @@ func (a *agents) connect(cluster, node, version string) chan api.Command {
 		removeStream(a.streams[cluster], node)
 	}
 	ch := make(chan api.Command, 64)
-	a.streams[cluster][node] = agentStream{commands: ch, done: make(chan struct{}), version: version}
-	return ch
+	stream := agentStream{commands: ch, done: make(chan struct{}), version: version}
+	for _, peer := range a.streams[cluster] {
+		stream.waiting = peer.waiting
+		break
+	}
+	if stream.waiting == nil {
+		stream.waiting = make(chan waitingQuery)
+	}
+	a.streams[cluster][node] = stream
+	return stream
 }
 
 func (a *agents) disconnect(cluster, node string, ch chan api.Command) {
@@ -201,14 +217,30 @@ func (a *agents) queryOnce(ctx context.Context, cluster, node string, q api.Quer
 	a.mu.Lock()
 	streams := a.streams[cluster]
 	var done <-chan struct{}
+	var pending chan waitingQuery
 	if node != "" {
 		done = sendToNode(streams, node, command)
 	} else {
-		for candidate := range streams {
-			if done = sendToNode(streams, candidate, command); done != nil {
+		// A burst of cluster queries can fill a healthy stream. Try every
+		// connected node before waiting for one to drain.
+		for _, stream := range streams {
+			done = stream.done
+			select {
+			case stream.commands <- command:
+				pending = nil
+			default:
+				pending = stream.waiting
+			}
+			if pending == nil {
 				break
 			}
 		}
+	}
+	// Only wait for queue space when the caller supplied a deadline, as
+	// the approvals list does. Other callers can retry a busy cluster.
+	if _, bounded := ctx.Deadline(); pending != nil && !bounded {
+		a.mu.Unlock()
+		return api.Reply{}, errNoAgent
 	}
 	if done != nil {
 		a.replies[key] = wait
@@ -222,6 +254,17 @@ func (a *agents) queryOnce(ctx context.Context, cluster, node string, q api.Quer
 		delete(a.replies, key)
 		a.mu.Unlock()
 	}()
+	if pending != nil {
+		q := waitingQuery{command: command, accepted: make(chan (<-chan struct{}), 1)}
+		select {
+		case pending <- q:
+			done = <-q.accepted
+		case <-done:
+			return api.Reply{}, errStreamClosed
+		case <-ctx.Done():
+			return api.Reply{}, errQueryTimeout
+		}
+	}
 	var r api.Reply
 	select {
 	case r = <-wait:
@@ -264,12 +307,12 @@ func (h *Hub) agentStream(w http.ResponseWriter, r *http.Request, cluster string
 	}
 	// Register first, so that a task dispatched from now on is not missed;
 	// one that is also in the sync is started once by the agent.
-	ch := h.agents.connect(cluster, node, r.URL.Query().Get("version"))
+	stream := h.agents.openStream(cluster, node, r.URL.Query().Get("version"))
 	// The consoles are told when an agent comes and when it goes: a watch
 	// of its cluster says there whether anything watches.
 	h.hint("agents")
 	defer func() {
-		h.agents.disconnect(cluster, node, ch)
+		h.agents.disconnect(cluster, node, stream.commands)
 		h.hint("agents")
 	}()
 	open, err := h.Store.OpenTasks(r.Context(), cluster, node)
@@ -292,17 +335,23 @@ func (h *Hub) agentStream(w http.ResponseWriter, r *http.Request, cluster string
 	beat := time.NewTicker(h.StreamBeat)
 	defer beat.Stop()
 	for {
+		var c api.Command
 		select {
 		case <-r.Context().Done():
 			return nil
-		case c, ok := <-ch:
-			if !ok || enc.Encode(c) != nil {
+		case cmd, ok := <-stream.commands:
+			if !ok {
 				return nil
 			}
+			c = cmd
+		case q := <-stream.waiting:
+			q.accepted <- stream.done
+			c = q.command
 		case <-beat.C:
-			if enc.Encode(api.Command{Type: "beat"}) != nil {
-				return nil
-			}
+			c = api.Command{Type: "beat"}
+		}
+		if enc.Encode(c) != nil {
+			return nil
 		}
 		rc.Flush()
 	}
