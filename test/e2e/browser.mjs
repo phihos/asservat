@@ -1669,6 +1669,27 @@ await check('desk: a link to an older capture reads each page once', async () =>
     } finally { window.fetch = real; pages = 1; sought = ''; toggled.delete(target); }`);
   if (result !== '{"pages":3,"found":true}') throw new Error('opening the third page: ' + result);
 });
+await check('desk: reloading a filtered capture list restores its older results', async () => {
+  const rows = Array.from({length: 51}, (_, i) => ({
+    id: 'restore-' + i, number: 51 - i, createdAt: new Date(1700000000000 - i * 1000).toISOString(),
+    state: 'Completed', reason: 'restore fixture', recordings: [], tasks: [], artifacts: []
+  }));
+  hostile = [[/^\/api\/captures\?q=restore&state=done&before=/, rows.slice(50)],
+    [/^\/api\/captures\?q=restore&state=done$/, rows.slice(0, 50)], [/^\/api\/captures(?:\?|$)/, []]];
+  await send('Fetch.enable', {patterns: [{urlPattern: '*/api/captures*'}]});
+  try {
+    await open(hub + '/?restore-older-results#captures');
+    await until('startup', `return events?.readyState === EventSource.OPEN && $('loading').hidden`);
+    await run(`$('captureFind').value = 'restore'; $('states').querySelector('[data-filter=done]').click();`);
+    await until('the first results', `return $('captures').children.length === 50`);
+    await run(`$('older').click()`);
+    await until('the older result', `return $('captures').lastElementChild?.dataset.capture === 'restore-50'`);
+    await send('Page.reload');
+    await until('the reloaded list', `return performance.getEntriesByType('navigation')[0]?.type === 'reload' && events?.readyState === EventSource.OPEN && $('loading').hidden`);
+    const result = await run(`return [$('captureFind').value, $('states').querySelector('.on').dataset.filter, $('captures').lastElementChild?.dataset.capture]`);
+    if (result.join() !== 'restore,done,restore-50') throw new Error('search, filter and last result after reload: ' + JSON.stringify(result));
+  } finally { await send('Fetch.disable'); hostile = []; }
+});
 await check('desk: refining the capture list only requests matching captures', async () => {
   await open(hub + '/?synthetic-capture-search#captures');
   await until('the form has loaded', `return formRestored && document.getElementById('loading').hidden`);
