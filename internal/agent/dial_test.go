@@ -305,3 +305,60 @@ func TestACoreIsSentWithoutItsHoles(t *testing.T) {
 		t.Fatal("a file without holes was not sent as it is")
 	}
 }
+
+// A live capture can go quiet after its first burst. An HTTP/2 hub can
+// refuse it while the transport is still reading the next request chunk.
+func TestUploadReportsRefusalWhileSourceIsQuiet(t *testing.T) {
+	const frameSize = 16 << 10
+	// StdoutPipe returns an *os.File, including its Seek method.
+	source, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	firstBurst := make(chan struct{})
+	go func() {
+		defer close(firstBurst)
+		writer.Write(make([]byte, 2*frameSize+1))
+	}()
+	replied := make(chan struct{})
+	hub := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(replied)
+		if r.ProtoMajor != 2 {
+			t.Errorf("got %s, want HTTP/2", r.Proto)
+		}
+		if _, err := io.CopyN(io.Discard, r.Body, 1); err != nil {
+			t.Error(err)
+			return
+		}
+		<-firstBurst
+		http.Error(w, "storage is full", http.StatusInsufficientStorage)
+	}))
+	hub.EnableHTTP2 = true
+	hub.Config.HTTP2 = &http.HTTP2Config{MaxReadFrameSize: frameSize}
+	hub.StartTLS()
+	defer hub.Close()
+	defer source.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	a := Agent{HubURL: hub.URL, HTTP: hub.Client()}
+	done := make(chan error, 1)
+	go func() { done <- a.upload(ctx, "capture", "pod", "recording", source) }()
+	select {
+	case <-replied:
+	case <-ctx.Done():
+		t.Fatal("hub did not receive the first burst")
+	}
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "507") || !strings.Contains(err.Error(), "storage is full") {
+			t.Fatalf("got %v, want the hub's refusal", err)
+		}
+		if ctx.Err() != nil {
+			t.Fatal("reporting the refusal took the entire recording window")
+		}
+	case <-ctx.Done():
+		t.Fatal("agent waited for more input after the hub refused the upload")
+	}
+}
