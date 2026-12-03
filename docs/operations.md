@@ -123,11 +123,15 @@ helm install <release> charts/asservat -n <namespace> -f values.yaml
    go first:
 
 ```sh
-kubectl -n <namespace> scale deploy/<release>-hub --replicas=0
-kubectl -n <namespace> exec <release>-postgres-0 -- psql -U asservat postgres -c 'DROP DATABASE asservat'
-kubectl -n <namespace> exec <release>-postgres-0 -- psql -U asservat postgres -c 'CREATE DATABASE asservat OWNER asservat'
-kubectl -n <namespace> exec -i <release>-postgres-0 -- psql -U asservat asservat < asservat.sql
+kubectl -n <namespace> scale deploy/<release>-hub --replicas=0 &&
+  kubectl -n <namespace> wait --for=delete pod -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=hub --timeout=60s &&
+  kubectl -n <namespace> exec <release>-postgres-0 -- psql -U asservat postgres -c 'DROP DATABASE asservat' &&
+  kubectl -n <namespace> exec <release>-postgres-0 -- psql -U asservat postgres -c 'CREATE DATABASE asservat OWNER asservat' &&
+  kubectl -n <namespace> exec -i <release>-postgres-0 -- psql -X -U asservat asservat -v ON_ERROR_STOP=1 --single-transaction -f - < asservat.sql
 ```
+
+   Continue only if the commands succeeded. If loading the dump fails, PostgreSQL
+   rolls back the import. Keep the hub stopped while correcting the error.
 
 4. For a volume snapshot or bucket backup, restore the evidence to the
    configured storage before starting the hub. For a tar backup, start the hub
@@ -139,12 +143,6 @@ kubectl -n <namespace> scale deploy/<release>-hub --replicas=1
 kubectl -n <namespace> rollout status deploy/<release>-hub
 kubectl -n <namespace> exec -i deploy/<release>-hub -- tar -C /data -xf - < evidence.tar  # tar backups only
 ```
-
-!!! note
-    `DROP DATABASE` fails while the hub is still connected. Wait until the
-    hub's pod is gone after scaling it down:
-    `kubectl -n <namespace> wait --for=delete pod -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=hub --timeout=60s`
-    returns when it is.
 
 Evidence is deleted when its retention ends (`hub.retention`, 7 days by
 default), so a backup of the evidence is only worth as much as its age

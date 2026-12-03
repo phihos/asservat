@@ -993,7 +993,7 @@ hub -n asservat scale deploy/asservat-hub --replicas=0 >/dev/null
 hub -n asservat wait --for=delete pod -l app.kubernetes.io/component=hub --timeout=60s >/dev/null
 hub -n asservat exec asservat-postgres-0 -- psql -q -U asservat postgres -c 'DROP DATABASE asservat'
 hub -n asservat exec asservat-postgres-0 -- psql -q -U asservat postgres -c 'CREATE DATABASE asservat OWNER asservat'
-hub -n asservat exec -i asservat-postgres-0 -- psql -q -U asservat asservat -v ON_ERROR_STOP=1 <"$WORK/asservat.sql" >/dev/null || fail "the dump does not load"
+hub -n asservat exec -i asservat-postgres-0 -- psql -Xq -U asservat asservat -v ON_ERROR_STOP=1 --single-transaction -f - <"$WORK/asservat.sql" >/dev/null || fail "the dump does not load"
 # Every blob in the restored index must be in the backup, including files
 # outside the capture that is downloaded and checksummed below.
 hub -n asservat exec asservat-postgres-0 -- psql -XAt -U asservat asservat -v ON_ERROR_STOP=1 -c 'SELECT DISTINCT blob FROM artifacts' >"$WORK/indexed-blobs"
