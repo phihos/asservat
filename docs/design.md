@@ -16,6 +16,9 @@ what is deliberately left out. Change it together with the code.
 | PostgreSQL | Bundled or external | Captures, tasks, watches, artifact index, audit log |
 | Evidence store | Volume or S3 bucket | Encrypted artifact bytes |
 
+The hub sends capture requests, recording status, watches and audit details to
+PostgreSQL as JSON, including when its connection uses unprepared queries.
+
 Both components are the same binary (`asservat hub`, `asservat agent`). The
 agent's image, which every node pulls, is the hub's without the viewers'
 tools (Wireshark's sharkd, graphviz, Go's trace tool) and without those

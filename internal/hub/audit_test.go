@@ -15,9 +15,37 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"asservat.local/asservat/internal/api"
 )
+
+func TestAuditDetailWithoutPreparedStatements(t *testing.T) {
+	ctx := t.Context()
+	cfg := OpenTestStore(t).db.Config()
+	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := Store{db: pool}
+	t.Cleanup(store.Close)
+	actor := "fixture-" + uuid.NewString()
+	detail := map[string]string{"reason": "a quoted \"value\""}
+	if err := store.Audit(ctx, actor, "capture.request", "", detail); err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Exec(ctx, "DELETE FROM audit WHERE actor = $1", actor)
+	entries, err := store.AuditLog(ctx, time.Now().Add(time.Hour), 0, 1, "", actor)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("audit entries: %v, %v", entries, err)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(entries[0].Detail, &got); err != nil || got["reason"] != detail["reason"] {
+		t.Fatalf("audit detail: %s, %v", entries[0].Detail, err)
+	}
+}
 
 type failingWriter struct{}
 

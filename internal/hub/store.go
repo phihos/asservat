@@ -55,14 +55,21 @@ func (s *Store) Close() { s.db.Close() }
 // is used.
 func (s *Store) AuditTo(w io.Writer) { s.audit = w }
 
+// Marshal database parameters as JSON. Without a prepared statement pgx
+// infers the PostgreSQL type from the Go type and sends []byte as bytea.
+func postgresJSON(v any) (json.RawMessage, error) { return json.Marshal(v) }
+
 func (s *Store) Audit(ctx context.Context, actor, action, capture string, detail any) error {
-	b, _ := json.Marshal(detail)
+	b, err := postgresJSON(detail)
+	if err != nil {
+		return err
+	}
 	e := AuditEntry{Actor: actor, Action: action, Detail: b}
 	if capture != "" {
 		e.Capture = &capture
 	}
 	// With the capture's number, as the log shows the entry while the capture exists.
-	err := s.db.QueryRow(ctx, `WITH a AS (INSERT INTO audit(actor, action, capture_id, detail) VALUES ($1,$2,nullif($3,'')::uuid,$4) RETURNING id, at, capture_id)
+	err = s.db.QueryRow(ctx, `WITH a AS (INSERT INTO audit(actor, action, capture_id, detail) VALUES ($1,$2,nullif($3,'')::uuid,$4) RETURNING id, at, capture_id)
  SELECT a.id, a.at, c.number FROM a LEFT JOIN captures c ON c.id = a.capture_id`, actor, action, capture, b).Scan(&e.ID, &e.At, &e.Number)
 	if err == nil && s.audited != nil {
 		s.audited()
@@ -122,7 +129,7 @@ func (s *Store) KeepWatches(ctx context.Context, clusters []string) error {
 }
 
 func (s *Store) CreateCapture(ctx context.Context, c api.Capture) error {
-	spec, _ := json.Marshal(c.CaptureRequest)
+	spec, _ := postgresJSON(c.CaptureRequest)
 	pods := make([]string, len(c.Tasks))
 	nodes := make([]string, len(c.Tasks))
 	states := make([]string, len(c.Tasks))
@@ -466,7 +473,7 @@ func (s *Store) SetTask(ctx context.Context, id string, st api.TaskStatus) error
 				st.Recordings[i].StartedAt = &now
 			}
 		}
-		progress, _ := json.Marshal(st.Recordings)
+		progress, _ := postgresJSON(st.Recordings)
 		if _, err := tx.Exec(ctx, `UPDATE tasks SET recordings = $3 WHERE capture_id = $1::uuid AND pod = $2`, id, st.Pod, progress); err != nil {
 			return err
 		}
@@ -487,7 +494,7 @@ func (s *Store) SetTask(ctx context.Context, id string, st api.TaskStatus) error
 			}
 		}
 		if ended {
-			progress, _ := json.Marshal(before)
+			progress, _ := postgresJSON(before)
 			if _, err := tx.Exec(ctx, `UPDATE tasks SET recordings = $3 WHERE capture_id = $1::uuid AND pod = $2`, id, st.Pod, progress); err != nil {
 				return err
 			}
@@ -645,9 +652,9 @@ func (s *Store) Expired(ctx context.Context) (ids []string, next *time.Time, err
 }
 
 func (s *Store) CreateWatch(ctx context.Context, w api.Watch, groups []string) error {
-	request, _ := json.Marshal(w.CaptureRequest)
-	g, _ := json.Marshal(groups)
-	condition, _ := json.Marshal(w.When)
+	request, _ := postgresJSON(w.CaptureRequest)
+	g, _ := postgresJSON(groups)
+	condition, _ := postgresJSON(w.When)
 	_, err := s.db.Exec(ctx, `INSERT INTO watches(id, requester, groups, cluster, request, selector, remaining, sensitive, approver, condition, before_seconds, approvals) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
 		w.ID, w.Requester, g, w.Cluster, request, w.Selector, w.Remaining, w.Sensitive, w.Approver, condition, w.BeforeSeconds, names(w.Approvals))
 	return err
