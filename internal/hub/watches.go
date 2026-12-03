@@ -302,22 +302,8 @@ func (h *Hub) agentTrigger(w http.ResponseWriter, r *http.Request, cluster strin
 	if watch.Reason != "" {
 		request.Reason += " (" + watch.Reason + ")"
 	}
-	if _, err := h.record(r.Context(), u, request, []api.Pod{{Name: in.Pod, Node: in.Node}}, "capture.trigger", watch.Approver); err != nil {
-		// Nothing was recorded, so this time does not count.
-		if e := h.Store.RefundWatch(context.WithoutCancel(r.Context()), id, ""); e != nil {
-			slog.Error("watch's count not given back", "watch", id, "error", e)
-		}
-		return err
-	}
-	if remaining > 0 {
-		return nil
-	}
-	// The capture exists: a failed cleanup is no failed report.
-	if err := h.Store.DeleteWatch(r.Context(), id); err != nil {
-		slog.Error("ended watch not deleted", "watch", id, "error", err)
-	}
-	h.pushWatches(r.Context(), cluster)
-	return nil
+	_, err = h.recordTrigger(r.Context(), u, request, []api.Pod{{Name: in.Pod, Node: in.Node}}, watch.Approver, "", remaining)
+	return err
 }
 
 // fire creates the capture of a watch for something that the hub learns of
@@ -359,22 +345,25 @@ func (h *Hub) fire(ctx context.Context, id, key, pod, on, message string) (api.C
 	if watch.Reason != "" {
 		request.Reason += " (" + watch.Reason + ")"
 	}
-	// From here on the caller's time limit no longer applies: the cluster
-	// has answered, and a limit that ran out between making the capture and
-	// reading it back gave the count back for a capture that exists, so
-	// that the same moment was recorded again at the next try.
-	capture, err := h.record(context.WithoutCancel(ctx), u, request, pods, "capture.trigger", watch.Approver)
+	return h.recordTrigger(ctx, u, request, pods, watch.Approver, key, remaining)
+}
+
+// Once a trigger has consumed a count, finish recording and updating the
+// watch even if the agent disconnects or the scheduler's deadline expires.
+func (h *Hub) recordTrigger(ctx context.Context, u User, request api.CaptureRequest, pods []api.Pod, approver, key string, remaining int) (api.Capture, error) {
+	ctx = context.WithoutCancel(ctx)
+	capture, err := h.record(ctx, u, request, pods, "capture.trigger", approver)
 	if err != nil {
-		if e := h.Store.RefundWatch(context.WithoutCancel(ctx), id, key); e != nil {
-			slog.Error("watch's count not given back", "watch", id, "error", e)
+		if e := h.Store.RefundWatch(ctx, request.Watch, key); e != nil {
+			slog.Error("watch's count not given back", "watch", request.Watch, "error", e)
 		}
 		return api.Capture{}, err
 	}
 	if remaining == 0 {
-		if err := h.Store.DeleteWatch(ctx, id); err != nil {
-			slog.Error("ended watch not deleted", "watch", id, "error", err)
+		if err := h.Store.DeleteWatch(ctx, request.Watch); err != nil {
+			slog.Error("ended watch not deleted", "watch", request.Watch, "error", err)
 		}
-		h.pushWatches(ctx, watch.Cluster)
+		h.pushWatches(ctx, request.Cluster)
 	}
 	return capture, nil
 }
