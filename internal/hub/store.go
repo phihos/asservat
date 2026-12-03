@@ -456,47 +456,17 @@ func (s *Store) SetTask(ctx context.Context, id string, st api.TaskStatus) error
 	if err != nil {
 		return err
 	}
-	if st.Recordings != nil {
-		// A recording keeps the time at which the hub first saw it run.
-		var before []api.RecordingStatus
-		if err := json.Unmarshal(stored, &before); err != nil {
-			return err
-		}
-		now := time.Now()
-		for i, rec := range st.Recordings {
-			st.Recordings[i].StartedAt = nil
-			for _, b := range before {
-				if b.Kind == rec.Kind {
-					st.Recordings[i].StartedAt = b.StartedAt
-				}
-			}
-			if st.Recordings[i].StartedAt == nil && rec.State != api.StateWaiting {
-				st.Recordings[i].StartedAt = &now
-			}
-		}
-		progress, _ := postgresJSON(st.Recordings)
-		if _, err := tx.Exec(ctx, `UPDATE tasks SET recordings = $3 WHERE capture_id = $1::uuid AND pod = $2`, id, st.Pod, progress); err != nil {
-			return err
-		}
-	}
 	open := st.State == api.StateRunning || st.State == api.StateQueued
-	if st.Recordings == nil && !open {
-		// The task has ended without word of its recordings, as one that its
-		// agent reports as lost: none of them runs any more. They ended with it.
+	if st.Recordings != nil || !open {
 		var before []api.RecordingStatus
 		if err := json.Unmarshal(stored, &before); err != nil {
 			return err
 		}
-		ended := false
-		for i, rec := range before {
-			if rec.State == api.StateRunning || rec.State == api.StateWaiting {
-				// It says what its task says: that is why it ended, and a
-				// capture shows a pod's own word only where no recording has one.
-				before[i].State, before[i].Message, ended = api.StateFailed, cmp.Or(st.Message, "ended with its task"), true
+		if updated := recordingProgress(st, before); updated != nil {
+			progress, err := postgresJSON(updated)
+			if err != nil {
+				return err
 			}
-		}
-		if ended {
-			progress, _ := postgresJSON(before)
 			if _, err := tx.Exec(ctx, `UPDATE tasks SET recordings = $3 WHERE capture_id = $1::uuid AND pod = $2`, id, st.Pod, progress); err != nil {
 				return err
 			}
@@ -531,6 +501,38 @@ func (s *Store) SetTask(ctx context.Context, id string, st api.TaskStatus) error
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// recordingProgress merges a recording report with the starts the hub observed.
+// A terminal task report can omit recordings, for example when an agent restarts.
+// In that case only its unfinished recordings change. Nil means no update.
+func recordingProgress(st api.TaskStatus, before []api.RecordingStatus) []api.RecordingStatus {
+	if st.Recordings != nil {
+		now := time.Now()
+		for i := range st.Recordings {
+			rec := &st.Recordings[i]
+			rec.StartedAt = nil
+			for _, prev := range before {
+				if prev.Kind == rec.Kind {
+					rec.StartedAt = prev.StartedAt
+				}
+			}
+			if rec.StartedAt == nil && rec.State != api.StateWaiting {
+				rec.StartedAt = &now
+			}
+		}
+		return st.Recordings
+	}
+
+	var updated []api.RecordingStatus
+	for i, rec := range before {
+		if rec.State == api.StateRunning || rec.State == api.StateWaiting {
+			before[i].State = api.StateFailed
+			before[i].Message = cmp.Or(st.Message, "ended with its task")
+			updated = before
+		}
+	}
+	return updated
 }
 
 // OpenTasks returns a node's tasks that are approved and have not finished,
