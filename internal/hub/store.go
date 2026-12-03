@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -760,10 +761,18 @@ func (s *Store) CapturesOf(ctx context.Context, watches []string) (map[string][]
 	return made, rows.Err()
 }
 
-// ActiveWatches lists the watches that a cluster's agents observe: those
-// that need no approval or have it.
+// ActiveWatches lists watches that have work for the cluster's agents.
 func (s *Store) ActiveWatches(ctx context.Context, cluster string) ([]api.Watch, error) {
-	return s.watches(ctx, `cluster = $1 AND `+armedWatch, cluster)
+	list, err := s.watches(ctx, `cluster = $1 AND `+armedWatch, cluster)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(list, func(w api.Watch) bool {
+		// The hub detects times and alerts. Nodes only observe their pods
+		// in advance when a recording needs a pre-trigger buffer.
+		return (w.When.Kind == api.OnTime || w.When.Kind == api.OnAlert) &&
+			!slices.ContainsFunc(w.Recordings, api.Recording.Buffers)
+	}), nil
 }
 
 func (s *Store) watches(ctx context.Context, where, arg string) ([]api.Watch, error) {
