@@ -26,7 +26,7 @@ func TestEncryptRoundTripAndTamper(t *testing.T) {
 		if err := encrypt(&sealed, bytes.NewReader(plain), key); err != nil {
 			t.Fatal(size, err)
 		}
-		if err := decrypt(&opened, bytes.NewReader(sealed.Bytes()), key); err != nil || !bytes.Equal(opened.Bytes(), plain) {
+		if err := decrypt(t.Context(), &opened, bytes.NewReader(sealed.Bytes()), key); err != nil || !bytes.Equal(opened.Bytes(), plain) {
 			t.Fatal("round trip", size, err)
 		}
 		if size > 0 && bytes.Contains(sealed.Bytes(), plain[:min(size, 32)]) && size >= 32 {
@@ -35,15 +35,15 @@ func TestEncryptRoundTripAndTamper(t *testing.T) {
 		// A flipped bit, a missing tail and a missing last chunk all fail.
 		flipped := bytes.Clone(sealed.Bytes())
 		flipped[len(flipped)-1] ^= 1
-		if decrypt(&bytes.Buffer{}, bytes.NewReader(flipped), key) == nil {
+		if decrypt(t.Context(), &bytes.Buffer{}, bytes.NewReader(flipped), key) == nil {
 			t.Fatal("tampered stream opened", size)
 		}
-		if decrypt(&bytes.Buffer{}, bytes.NewReader(sealed.Bytes()[:sealed.Len()-1]), key) == nil {
+		if decrypt(t.Context(), &bytes.Buffer{}, bytes.NewReader(sealed.Bytes()[:sealed.Len()-1]), key) == nil {
 			t.Fatal("truncated stream opened", size)
 		}
 		if size > chunkSize {
 			first := 4 + chunkSize + 16
-			if decrypt(&bytes.Buffer{}, bytes.NewReader(sealed.Bytes()[:first]), key) == nil {
+			if decrypt(t.Context(), &bytes.Buffer{}, bytes.NewReader(sealed.Bytes()[:first]), key) == nil {
 				t.Fatal("stream without its last chunk opened", size)
 			}
 		}
@@ -91,7 +91,7 @@ func TestEncryptionReusesItsBuffers(t *testing.T) {
 		t.Errorf("sealing 64 chunks allocated %d bytes, more than 4 chunks", got)
 	}
 	if got := allocated(func() {
-		if err := decrypt(io.Discard, bytes.NewReader(sealed.Bytes()), key); err != nil {
+		if err := decrypt(t.Context(), io.Discard, bytes.NewReader(sealed.Bytes()), key); err != nil {
 			t.Fatal(err)
 		}
 	}); got > 4*chunkSize {
@@ -112,7 +112,7 @@ func TestChunkMetadataAllocations(t *testing.T) {
 			}
 		})
 		open := testing.AllocsPerRun(2, func() {
-			if err := decrypt(io.Discard, bytes.NewReader(sealed.Bytes()), key); err != nil {
+			if err := decrypt(t.Context(), io.Discard, bytes.NewReader(sealed.Bytes()), key); err != nil {
 				t.Fatal(err)
 			}
 		})

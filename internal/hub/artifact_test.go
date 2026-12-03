@@ -1,6 +1,9 @@
 package hub
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -39,5 +42,31 @@ func TestOneFileDoesNotLoadTheCapturesTasksAndFileList(t *testing.T) {
 	}
 	if len(got.Tasks) != 0 || len(got.Artifacts) != 0 {
 		t.Fatalf("single file lookup loaded %d tasks and %d file records", len(got.Tasks), len(got.Artifacts))
+	}
+}
+
+type closingView struct {
+	close   context.CancelFunc
+	written int
+}
+
+func (v *closingView) Write(p []byte) (int, error) {
+	v.written += len(p)
+	v.close()
+	return len(p), nil
+}
+
+func TestClosingViewStopsDecryptingVolumeArtifact(t *testing.T) {
+	h := Hub{Config: Config{MasterKey: make([]byte, 32), Blobs: DirBlobs(t.TempDir())}}
+	file, err := h.keep(t.Context(), "pod/capture.pcap", bytes.NewReader(make([]byte, 16*chunkSize)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	view := &closingView{close: cancel}
+	err = h.plain(ctx, file, view)
+	if !errors.Is(err, context.Canceled) || view.written != chunkSize {
+		t.Fatalf("after closing the view: decrypted %d bytes, error %v; want one chunk and cancellation", view.written, err)
 	}
 }
