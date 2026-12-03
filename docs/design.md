@@ -991,7 +991,9 @@ Changing a packet filter keeps the details and copied link tied to a packet
 in the new list, even if a previous request is still in flight.
 
 The profile viewer lists comparison bases from recent captures while the profile
-opens. The reader can load older captures a page at a time.
+opens. The reader can load older captures a page at a time. An open
+comparison closes when either input capture is deleted or the viewer loses
+access to it because sharing ends.
 
 A packet capture or a profile is not sent to the browser. It is opened as a
 **view**.

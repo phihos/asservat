@@ -29,13 +29,15 @@ import (
 // the browser keeps the stream that opened it, so nothing has to guess when
 // somebody stopped looking.
 
-// view is one file that a user has open.
+// A comparison depends on both its profile and its baseline.
+type viewSource struct {
+	capture string
+	shared  bool // the viewer needs this capture to be shared
+}
+
 type view struct {
 	user    string
-	capture string
-	// shared tells that the user sees the capture only because it is
-	// shared: neither its requester nor an administrator.
-	shared bool
+	sources []viewSource
 	// end closes the view; its stream ends with it.
 	end context.CancelFunc
 	// ask sends one question to the program that holds the file, for a
@@ -66,15 +68,18 @@ func (v *views) remove(id string) {
 	delete(v.open, id)
 }
 
-// endOf closes the views of a capture's files, when the capture is deleted.
 // endOf ends the views of a capture's files: all of them, or only those of
 // users who see the capture because it is shared.
 func (v *views) endOf(capture string, sharedOnly bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	for _, opened := range v.open {
-		if opened.capture == capture && (!sharedOnly || opened.shared) {
-			opened.end()
+	for id, opened := range v.open {
+		for _, source := range opened.sources {
+			if source.capture == capture && (!sharedOnly || source.shared) {
+				delete(v.open, id)
+				opened.end()
+				break
+			}
 		}
 	}
 }
@@ -103,7 +108,7 @@ func (h *Hub) openView(w http.ResponseWriter, r *http.Request, u User) error {
 	// The view ends with the stream, whichever way the stream ends.
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	opened := &view{user: u.Name, capture: c.ID, end: cancel, shared: !owns(u, c)}
+	opened := &view{user: u.Name, end: cancel, sources: []viewSource{{capture: c.ID, shared: !owns(u, c)}}}
 	id := uuid.NewString()
 	switch viewer {
 	case "pcap":
@@ -129,6 +134,7 @@ func (h *Hub) openView(w http.ResponseWriter, r *http.Request, u User) error {
 			if err := h.Store.Audit(ctx, u.Name, "artifact.view", from.ID, map[string]string{"name": b.Name}); err != nil {
 				return err
 			}
+			opened.sources = append(opened.sources, viewSource{capture: from.ID, shared: !owns(u, from)})
 			base = &b
 		}
 		opened.pages, err = h.profilePages(ctx, a, base)
