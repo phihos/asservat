@@ -120,7 +120,12 @@ func (a *agents) connectedNodes() (clusters, nodes []string) {
 func (a *agents) send(cluster, node string, c api.Command) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	ch := a.streams[cluster][node].commands
+	return sendToNode(a.streams[cluster], node, c)
+}
+
+// sendToNode enqueues a command while the caller holds the agents lock.
+func sendToNode(streams map[string]agentStream, node string, c api.Command) bool {
+	ch := streams[node].commands
 	if ch == nil {
 		return false
 	}
@@ -129,7 +134,7 @@ func (a *agents) send(cluster, node string, c api.Command) bool {
 		return true
 	default:
 		close(ch)
-		delete(a.streams[cluster], node)
+		delete(streams, node)
 		return false
 	}
 }
@@ -143,27 +148,32 @@ func (a *agents) query(ctx context.Context, cluster, node string, q api.Query) (
 	}
 	id := uuid.NewString()
 	wait := make(chan api.Reply, 1)
+	key := cluster + "/" + id
+	command := api.Command{Type: "query", ID: id, Query: &q}
 	a.mu.Lock()
-	a.replies[cluster+"/"+id] = wait
-	a.mu.Unlock()
-	defer func() {
-		a.mu.Lock()
-		delete(a.replies, cluster+"/"+id)
-		a.mu.Unlock()
-	}()
-	nodes := []string{node}
-	if node == "" {
-		nodes = a.nodes(cluster)
-	}
-	sent := false
-	for _, n := range nodes {
-		if sent = a.send(cluster, n, api.Command{Type: "query", ID: id, Query: &q}); sent {
-			break
+	streams := a.streams[cluster]
+	var sent bool
+	if node != "" {
+		sent = sendToNode(streams, node, command)
+	} else {
+		for candidate := range streams {
+			if sent = sendToNode(streams, candidate, command); sent {
+				break
+			}
 		}
 	}
+	if sent {
+		a.replies[key] = wait
+	}
+	a.mu.Unlock()
 	if !sent {
 		return api.Reply{}, errNoAgent
 	}
+	defer func() {
+		a.mu.Lock()
+		delete(a.replies, key)
+		a.mu.Unlock()
+	}()
 	select {
 	case r := <-wait:
 		if r.Error != "" {
