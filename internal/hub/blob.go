@@ -201,7 +201,7 @@ func (r *sealedReader) Read(p []byte) (int, error) {
 }
 
 // decrypt copies the opened chunks of src to dst.
-func decrypt(dst io.Writer, src io.Reader, key []byte) error {
+func decrypt(ctx context.Context, dst io.Writer, src io.Reader, key []byte) error {
 	aead, err := newGCM(key)
 	if err != nil {
 		return err
@@ -214,6 +214,11 @@ func decrypt(dst io.Writer, src io.Reader, key []byte) error {
 	// One buffer serves every chunk, which is opened in place.
 	buf := make([]byte, chunkSize+aead.Overhead())
 	for i := uint64(0); ; i++ {
+		// A viewer can close while its file is being prepared locally.
+		// Neither the volume nor the scratch file observes the request.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		n := binary.BigEndian.Uint32(size[:])
 		if n > chunkSize+uint32(aead.Overhead()) {
 			return errors.New("corrupt artifact")

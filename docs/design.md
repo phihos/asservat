@@ -1374,7 +1374,8 @@ files asks first.
   into the cluster's logs.
 - A file that is open in a viewer rests decrypted in the hub's work
   directory until the program that reads it has opened it, and in that
-  program's memory while the view lasts. The program (`sharkd` for packet
+  program's memory while the view lasts. If the viewer closes during preparation,
+  the hub stops decrypting the file at the next chunk. The program (`sharkd` for packet
   captures) parses recorded traffic inside the hub's container. A profile
   is only ever decrypted into the hub's memory, and so is a heap dump, as
   a stream of which the hub keeps the counts per class.

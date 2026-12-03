@@ -1490,7 +1490,7 @@ func (h *Hub) download(w http.ResponseWriter, r *http.Request, u User) error {
 		w.Header().Set("Content-Length", strconv.FormatInt(a.Size, 10))
 	}
 	// The reading ends with the part: by then all of it is written, whatever the reader makes of being stopped.
-	if err := unpacked(out, blob, key, a.Packed); err != nil && (asked == nil || !asked.full()) {
+	if err := unpacked(r.Context(), out, blob, key, a.Packed); err != nil && (asked == nil || !asked.full()) {
 		// The headers are sent; aborting the response tells the client.
 		panic(http.ErrAbortHandler)
 	}
