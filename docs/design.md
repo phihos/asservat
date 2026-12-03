@@ -1152,7 +1152,8 @@ files asks first.
   draft have loaded. The form restores the chosen process, profile port and
   profile endpoints after it discovers what the workload still offers.
   When a process or profile lookup fails, reselecting the recording retries
-  it for the same workload. Successful lookups are reused. Where there is
+  it for the same workload. The retry keeps a selected process if it is
+  still offered and preserves a custom profile path. Successful lookups are reused. Where there is
   no namespace, the console
   says so in the first step of a new capture, names the right that is
   missing (`pods/exec`) and does not go on to the next step.

@@ -388,7 +388,8 @@ async function loadProfiles() {
   // diagnostics are not, since they write into the container and signal.
   const groups = {}, where = p => p.container || p.port, served = found.profiles.filter(p => !p.container);
   for (const p of found.profiles) (groups[`${p.runtime} ${p.container ? 'in container' : 'on port'} ${where(p)}`] ||= []).push(p);
-  const first = served.find(p => p.timed && !p.sensitive) || served.find(p => !p.sensitive);
+  const custom = !!$('profilePath').value.trim();
+  const first = !custom && (served.find(p => p.timed && !p.sensitive) || served.find(p => !p.sensitive));
   $('profileChoices').innerHTML = Object.entries(groups).map(([title, list]) => `<div class="group"><div>${esc(title)}</div>${list.map(p =>
     `<label><input type="checkbox" data-endpoint="${esc(where(p))}/${esc(p.endpoint)}" ${p.timed ? 'data-timed' : ''} ${p.sensitive ? 'data-sensitive' : ''} ${p === first ? 'checked' : ''}>${esc(p.name)}${
       p.sensitive ? `<span class="badge">${badgeText()}</span>` : ''}${p.timed ? '<span class="muted">runs for the time frame</span>' : ''}</label>`).join('')}</div>`).join('');
@@ -398,7 +399,7 @@ async function loadProfiles() {
       + (ports.length ? ' If the application serves a different endpoint, enter it below.' : '')
       + ' Without an endpoint, "CPU profile" and "Memory growth" in the previous step record from outside the application.')
     + (found.notes || []).map(note => ' ' + note).join('');
-  $('otherEndpoint').open = !found.profiles.length && ports.length > 0;
+  $('otherEndpoint').open = custom || !found.profiles.length && ports.length > 0;
   showParams();
 }
 const profileBoxes = () => [...document.querySelectorAll('#profileChoices input:checked')];
@@ -485,6 +486,7 @@ async function loadProcesses() {
   const of = target();
   if (!wantsProcess() || !$('workload').value || processesOf === of) return;
   processesOf = of;
+  const selected = $('process').value;
   $('process').innerHTML = '<option>Looking at the running processes…</option>';
   $('process').disabled = true;
   $('processHint').textContent = '';
@@ -508,6 +510,7 @@ async function loadProcesses() {
     groups.push(`<optgroup label="Container ${esc(container)}">${options}</optgroup>`);
   }
   $('process').innerHTML = groups.join('');
+  if (selected && [...$('process').options].some(o => o.value === selected)) $('process').value = selected;
   $('process').disabled = false;
   $('process').dataset.note = problem ? `Could not list the processes (${problem}), so only the main processes are offered. `
     : found.notInspected?.length ? `${plural(found.notInspected.length, 'pod')} could not be inspected: no agent is connected on their node, or the pod is restarting. ` : '';
@@ -1078,7 +1081,11 @@ $('captureForm').onchange = guard(async e => {
   showParams();
   // A condition that asks for something shows it: its fields come into sight.
   if (e.target.name === 'when') conditionFields()?.scrollIntoView({block: 'nearest', behavior: 'smooth'});
-  if (['kind', 'when'].includes(e.target.name)) await Promise.all([loadProcesses(), loadProfiles()]);
+  if (e.target.name === 'when' && kinds().includes('coredump')) await loadProcesses();
+  if (e.target.name === 'kind' && e.target.checked) {
+    if (['strace', 'coredump'].includes(e.target.value)) await loadProcesses();
+    if (e.target.value === 'pprof') await loadProfiles();
+  }
 }, 'formProblem');
 $('profilePath').oninput = showParams;
 $('sample').onclick = guard(async () => {

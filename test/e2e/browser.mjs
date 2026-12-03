@@ -737,24 +737,34 @@ await check('desk: reselecting a recording retries discovery after a failed look
     try {
       $('workload').innerHTML = '<option>Deployment/fixture</option>';
       for (const box of document.querySelectorAll('input[name=kind]')) box.checked = false;
+      containers = ['first', 'second'];
       window.fetch = async (url, opts) => {
         const op = new URL(url, location.href).pathname.split('/').pop();
         if (!Object.hasOwn(calls, op)) return real(url, opts);
         if (++calls[op] === 1) return Response.json({error:'fixture unavailable'}, {status:503});
         return Response.json(op === 'profiles' ? {ports:[6060], profiles:[{port:6060, endpoint:'heap', name:'Fixture profile'}]} :
-          {processes:[{container:'fixture', name:'worker', executable:'/bin/worker', processes:1, pods:1}]});
+          {processes:[{container:'first', name:'worker', executable:'/bin/worker', processes:1, pods:1},{container:'second', name:'side', executable:'/bin/side', processes:1, pods:1}]});
       };
       for (const kind of ['strace', 'pprof']) {
         const box = document.querySelector('input[name=kind][value=' + kind + ']');
-        for (const checked of [true,false,true,false,true,false]) {
+        box.checked = true;
+        await $('captureForm').onchange({target:box});
+        if (kind === 'strace') $('process').value = JSON.stringify({container:'second'});
+        else $('profilePath').value = '/fixture/profile';
+        const logs = document.querySelector('input[name=kind][value=logs]');
+        logs.checked = true; await $('captureForm').onchange({target:logs});
+        if (calls[kind === 'strace' ? 'processes' : 'profiles'] !== 1) throw new Error('an unrelated recording retried ' + kind);
+        logs.checked = false; await $('captureForm').onchange({target:logs});
+        for (const checked of [false,true,false,true,false]) {
           box.checked = checked;
           await $('captureForm').onchange({target:box});
         }
       }
-      return {calls, processes:$('process').textContent, profiles:$('profileChoices').textContent};
+      return {calls, selected:$('process').value, custom:profileParams(), open:$('otherEndpoint').open, processes:$('process').textContent, profiles:$('profileChoices').textContent};
     } finally { window.fetch = real; }`);
   if (result.calls.profiles !== 2 || result.calls.processes !== 2 ||
-      !result.processes.includes('/bin/worker') || !result.profiles.includes('Fixture profile')) throw new Error(JSON.stringify(result));
+      !result.open || result.custom.path !== '/fixture/profile' || result.custom.port !== '6060' ||
+      result.selected !== JSON.stringify({container:'second'}) || !result.processes.includes('/bin/worker') || !result.profiles.includes('Fixture profile')) throw new Error(JSON.stringify(result));
 });
 await check('desk: a saved process and profile endpoint survive discovery on reload', async () => {
   await open(hub + '/?synthetic-discovery#new');
