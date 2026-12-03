@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -424,6 +423,7 @@ func (h *Hub) recordNow(w http.ResponseWriter, r *http.Request, u User) error {
 // refused, as when its creator may no longer record, is given up.
 func (h *Hub) RunSchedule(ctx context.Context) {
 	done := map[string]time.Time{} // the last time recorded for each watch
+	active := map[string]time.Time{}
 	for {
 		list, err := h.Store.watchesForCondition(ctx, api.OnTime)
 		var timer <-chan time.Time
@@ -434,7 +434,8 @@ func (h *Hub) RunSchedule(ctx context.Context) {
 		var soonest time.Time
 		for _, w := range list {
 			last, next := w.When.Due(time.Now())
-			if !last.IsZero() && !done[w.ID].Equal(last) {
+			recorded := done[w.ID]
+			if !last.IsZero() && !recorded.Equal(last) {
 				// An agent that does not answer must not hold up the times
 				// of the other watches: it gets as long as a retry waits.
 				once, cancel := context.WithTimeout(ctx, h.ScheduleRetry)
@@ -443,23 +444,27 @@ func (h *Hub) RunSchedule(ctx context.Context) {
 				var refused errStatus
 				switch {
 				case err == nil || err == ErrNotFound: // not found: recorded before, or the watch has ended
-					done[w.ID] = last
+					recorded = last
 				case errors.As(err, &refused) && refused.code < 500: // not the cluster's failure to answer
 					slog.Warn("time not recorded", "watch", w.ID, "error", err)
-					done[w.ID] = last
+					recorded = last
 				case ctx.Err() == nil:
 					slog.Warn("time not recorded; trying again", "watch", w.ID, "in", h.ScheduleRetry, "error", err)
 					timer = time.After(h.ScheduleRetry)
 				}
 			}
+			if !recorded.IsZero() {
+				active[w.ID] = recorded
+			}
 			if !next.IsZero() && (soonest.IsZero() || next.Before(soonest)) {
 				soonest = next
 			}
 		}
-		// The watches that are gone are forgotten.
-		maps.DeleteFunc(done, func(id string, _ time.Time) bool {
-			return err == nil && !slices.ContainsFunc(list, func(w triggerWatch) bool { return w.ID == id })
-		})
+		// A successful scan carries forward only watches still present.
+		if err == nil {
+			done, active = active, done
+		}
+		clear(active)
 		if !soonest.IsZero() && (timer == nil || time.Until(soonest) < h.ScheduleRetry) {
 			timer = time.After(time.Until(soonest))
 		}
