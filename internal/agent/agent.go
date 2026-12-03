@@ -125,7 +125,7 @@ func nextDelay(delay time.Duration) time.Duration {
 	return min(2*delay, 5*time.Second)
 }
 
-func (a *Agent) request(ctx context.Context, method, path string, body io.Reader, headers ...string) (*http.Response, error) {
+func (a *Agent) request(ctx context.Context, method, path string, body io.Reader, cancelOnRefusal context.CancelFunc, headers ...string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, a.HubURL+path, body)
 	if err != nil {
 		return nil, err
@@ -140,6 +140,11 @@ func (a *Agent) request(ctx context.Context, method, path string, body io.Reader
 	}
 	if res.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(res.Body, 1<<10))
+		if cancelOnRefusal != nil {
+			// HTTP/2 response Close can wait for the request writer, which
+			// may be waiting for the next packet or log line from the node.
+			cancelOnRefusal()
+		}
 		res.Body.Close()
 		err := fmt.Errorf("%s %s: %s %s", method, path, res.Status, bytes.TrimSpace(msg))
 		// A proxy in front of a hub that is away says 502 to 504. Everything
@@ -155,7 +160,7 @@ func (a *Agent) request(ctx context.Context, method, path string, body io.Reader
 
 func (a *Agent) post(ctx context.Context, path string, v any) error {
 	b, _ := json.Marshal(v)
-	res, err := a.request(ctx, http.MethodPost, path, bytes.NewReader(b))
+	res, err := a.request(ctx, http.MethodPost, path, bytes.NewReader(b), nil)
 	if err != nil {
 		return err
 	}
@@ -219,7 +224,7 @@ func (a *Agent) report(ctx context.Context, id string, status api.TaskStatus) {
 // stream holds the agent's connection to the hub until it ends, and says
 // whether it was open at all.
 func (a *Agent) stream(ctx context.Context) (connected bool, err error) {
-	res, err := a.request(ctx, http.MethodGet, "/agent/stream?node="+url.QueryEscape(a.Node)+"&version="+url.QueryEscape(a.Version), nil)
+	res, err := a.request(ctx, http.MethodGet, "/agent/stream?node="+url.QueryEscape(a.Node)+"&version="+url.QueryEscape(a.Version), nil, nil)
 	if err != nil {
 		return false, err
 	}
@@ -481,6 +486,17 @@ func (a *Agent) Drain(wait time.Duration) {
 // a crashed process leaves its core once. What a running tool writes
 // cannot be read again, and its upload fails with the hub.
 func (a *Agent) upload(ctx context.Context, id, pod, name string, r io.Reader) error {
+	file, rests := r.(io.Seeker)
+	if rests {
+		// A tool's stdout is an *os.File too, but a pipe cannot rewind.
+		_, err := file.Seek(0, io.SeekCurrent)
+		rests = err == nil
+	}
+	var cancel context.CancelFunc
+	if !rests {
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+	}
 	for {
 		a.mu.Lock()
 		back := a.connected
@@ -490,18 +506,17 @@ func (a *Agent) upload(ctx context.Context, id, pod, name string, r io.Reader) e
 		// memory its process mapped and never touched.
 		body, headers := r, []string(nil)
 		var packed io.ReadCloser
-		if core, is := r.(*os.File); is && holes.Sparse(core) {
+		if core, is := r.(*os.File); rests && is && holes.Sparse(core) {
 			packed = holes.Pack(core)
 			body, headers = packed, []string{"Asservat-Holes", "1"}
 		}
-		res, err := a.request(ctx, http.MethodPut, "/agent/captures/"+id+"/artifacts/"+url.PathEscape(pod)+"/"+url.PathEscape(name), &full{r: body}, headers...)
+		res, err := a.request(ctx, http.MethodPut, "/agent/captures/"+id+"/artifacts/"+url.PathEscape(pod)+"/"+url.PathEscape(name), &full{r: body}, cancel, headers...)
 		if packed != nil {
 			packed.Close()
 		}
 		if err == nil {
 			return res.Body.Close()
 		}
-		file, rests := r.(io.Seeker)
 		var no refused
 		if !rests || errors.As(err, &no) || ctx.Err() != nil {
 			return err
