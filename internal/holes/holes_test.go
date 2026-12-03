@@ -121,3 +121,26 @@ func TestUnpackPropagatesFinalReadError(t *testing.T) {
 		t.Fatalf("final read error = %v, want %v", err, failure)
 	}
 }
+
+// Hashing an upload must not allocate a new copy buffer for each extent.
+func TestUnpackReusesBuffersAcrossExtents(t *testing.T) {
+	allocations := func(extents int) float64 {
+		var packed bytes.Buffer
+		packed.WriteString(magic)
+		for i := range extents {
+			packed.Write(record(uint64(i)*8, 4, "data"))
+		}
+		packed.Write(record(uint64(extents)*8, 0, ""))
+		sum := sha256.New()
+		return testing.AllocsPerRun(10, func() {
+			sum.Reset()
+			if _, err := Unpack(sum, bytes.NewReader(packed.Bytes())); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	one, many := allocations(1), allocations(128)
+	if many > one {
+		t.Fatalf("unpack allocations increased from %.0f to %.0f across 128 equal-sized extents", one, many)
+	}
+}

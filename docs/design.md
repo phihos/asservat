@@ -40,7 +40,8 @@ data with the places they belong at, and the hub stores it so and puts the
 holes back for whoever reads it: the size and the checksum of a core are
 those of the file as it is downloaded, which a debugger opens as before.
 The hub checks what it is sent, an agent's word, as it unpacks it to
-count and sum it, and takes no size beyond a process's address space. A
+count and sum it, and takes no size beyond a process's address space.
+Unpacking reuses a copy buffer across the file’s data and holes. A
 packed core is complete once its end record is followed by a clean end of
 stream. A storage read error at that point fails the read. If storage refuses
 a packed upload midstream, the hub ends validation and reports the storage

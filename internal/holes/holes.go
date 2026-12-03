@@ -114,9 +114,30 @@ func Unpack(w io.Writer, r io.Reader) (int64, error) {
 		return 0, errors.New("the file is not packed as one with holes")
 	}
 	file, _ := w.(*os.File)
+	// Reuse the limited reader and copy buffer for both data and streamed zeros.
+	// As in io.Copy, 32 KiB bounds the scratch space for a large span.
+	var span io.LimitedReader
+	var buf []byte
+	copySpan := func(src io.Reader, n int64) (int64, error) {
+		span.R, span.N = src, n
+		const maxBuffer = 32 << 10
+		if buf == nil {
+			buf = make([]byte, min(n, maxBuffer))
+		} else if len(buf) < maxBuffer && int64(len(buf)) < n {
+			buf = make([]byte, maxBuffer)
+		}
+		copied, err := io.CopyBuffer(w, &span, buf)
+		if copied == n {
+			return copied, nil
+		}
+		if err == nil {
+			err = io.EOF
+		}
+		return copied, err
+	}
+	var record [16]byte
 	written := int64(0)
 	for {
-		var record [16]byte
 		if _, err := io.ReadFull(r, record[:]); err != nil {
 			return written, errors.New("the packed file ends before its end is told")
 		}
@@ -135,7 +156,7 @@ func Unpack(w io.Writer, r io.Reader) (int64, error) {
 				if err := past.Skip(gap); err != nil {
 					return written, err
 				}
-			} else if _, err := io.CopyN(w, zeros{}, gap); err != nil {
+			} else if _, err := copySpan(zeros{}, gap); err != nil {
 				return written, err
 			}
 			written = int64(at)
@@ -156,7 +177,7 @@ func Unpack(w io.Writer, r io.Reader) (int64, error) {
 			}
 			return written, nil
 		}
-		n, err := io.CopyN(w, r, int64(length))
+		n, err := copySpan(r, int64(length))
 		written += n
 		if err != nil {
 			return written, errors.New("the packed file ends in the middle of its data")
