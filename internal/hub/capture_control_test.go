@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"asservat.local/asservat/internal/api"
 )
@@ -103,9 +105,17 @@ func TestCaptureDeletionFinishesWhenTheRequesterDisconnects(t *testing.T) {
 	store := OpenTestStore(t)
 	request, disconnect := context.WithCancel(t.Context())
 	defer disconnect()
-	blobs := &disconnectingBlobs{disconnect: disconnect}
-	h := Hub{Config: Config{Store: store, Blobs: blobs}, agents: newAgents()}
-	c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StateRunning, ExpiresAt: time.Now().Add(time.Hour)}
+	c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StateRunning, ExpiresAt: time.Now().Add(time.Hour),
+		CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString()}, Tasks: []api.Task{{Pod: "pod", Node: "node", State: api.StateRunning}}}
+	agents := newAgents()
+	node := agents.connect(c.Cluster, "node", "")
+	blobs := &disconnectingBlobs{disconnect: func() {
+		if len(node) != 1 {
+			t.Errorf("sent %d control commands before blob cleanup, want one", len(node))
+		}
+		disconnect()
+	}}
+	h := Hub{Config: Config{Store: store, Blobs: blobs}, agents: agents}
 	if err := store.CreateCapture(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
@@ -130,6 +140,43 @@ func TestCaptureDeletionFinishesWhenTheRequesterDisconnects(t *testing.T) {
 	}
 }
 
+func TestAbortedDeletionLeavesAgentRecording(t *testing.T) {
+	ctx := t.Context()
+	store := OpenTestStore(t)
+	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateRunning, ExpiresAt: time.Now().Add(time.Hour), CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString()}, Tasks: []api.Task{{Pod: "pod", Node: "node", State: api.StateRunning}}}
+	if err := store.CreateCapture(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	defer store.DeleteCapture(ctx, c.ID)
+	request, disconnect := context.WithCancel(ctx)
+	defer disconnect()
+	config := store.db.Config()
+	config.ConnConfig.Tracer = afterTestQuery(func(result pgx.TraceQueryEndData) {
+		// The ownership lookup succeeds, then the requester disconnects before deletion.
+		if result.CommandTag.Select() {
+			disconnect()
+		}
+	})
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	h := Hub{Config: Config{Store: &Store{db: pool}}, agents: newAgents()}
+	node := h.agents.connect(c.Cluster, "node", "")
+	r := httptest.NewRequestWithContext(request, "DELETE", "/api/captures/"+c.ID, nil)
+	r.SetPathValue("id", c.ID)
+	if err := h.deleteCapture(httptest.NewRecorder(), r, User{Name: c.Requester}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("delete: %v", err)
+	}
+	if got, err := store.Capture(ctx, c.ID); err != nil || got.State != api.StateRunning {
+		t.Fatalf("remaining capture state %s, error %v", got.State, err)
+	}
+	if len(node) != 0 {
+		t.Fatalf("sent %q to the node although deletion failed", (<-node).Type)
+	}
+}
+
 func TestRetentionPreservesCaptureKeptAfterExpiryScan(t *testing.T) {
 	ctx := t.Context()
 	store := OpenTestStore(t)
@@ -146,7 +193,7 @@ func TestRetentionPreservesCaptureKeptAfterExpiryScan(t *testing.T) {
 	if kept, err := store.Keep(ctx, c.ID, time.Now().Add(time.Hour), "admin", "investigating"); !kept || err != nil {
 		t.Fatalf("keep: %v, %v", kept, err)
 	}
-	if err := h.remove(ctx, c.ID, "retention", expireAction); err != nil {
+	if err := h.remove(ctx, api.Capture{ID: c.ID}, "retention", expireAction); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := store.Capture(ctx, c.ID); err != nil || got.KeptBy != "admin" {
@@ -160,7 +207,7 @@ func TestRetentionPreservesCaptureKeptAfterExpiryScan(t *testing.T) {
 		t.Fatalf("release: %v, %v", released, err)
 	}
 	for range 2 {
-		if err := h.remove(ctx, c.ID, "retention", expireAction); err != nil {
+		if err := h.remove(ctx, api.Capture{ID: c.ID}, "retention", expireAction); err != nil {
 			t.Fatal(err)
 		}
 	}
