@@ -689,9 +689,16 @@ async function loadAudit(fresh) {
   // A page begins where the last one ended: at its moment, below its entry.
   const last = auditEntries.at(-1), before = fresh || !last ? '' : `&before=${encodeURIComponent(last.at)}&beforeId=${last.id}`;
   const of = auditNarrow();
-  const page = await call('GET', `/api/audit?limit=${auditPage}${of}${before}`);
-  if (of !== auditNarrow()) return; // asked for another narrowing than the one that is shown now
-  showAuditPage(page, fresh);
+  // A filter change or a live burst can replace the page while an older read is in flight.
+  const current = () => of === auditNarrow() && (fresh || last?.id === auditEntries.at(-1)?.id);
+  let page;
+  try {
+    page = await call('GET', `/api/audit?limit=${auditPage}${of}${before}`);
+  } catch (err) {
+    if (current()) throw err;
+    return;
+  }
+  if (current()) showAuditPage(page, fresh);
 }
 function showAuditPage(page, fresh) {
   auditEntries = fresh ? page : auditEntries.concat(page);
