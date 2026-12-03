@@ -463,7 +463,7 @@ func (h *Hub) RunSchedule(ctx context.Context) {
 		}
 		// The watches that are gone are forgotten.
 		maps.DeleteFunc(done, func(id string, _ time.Time) bool {
-			return err == nil && !slices.ContainsFunc(list, func(w api.Watch) bool { return w.ID == id })
+			return err == nil && !slices.ContainsFunc(list, func(w triggerWatch) bool { return w.ID == id })
 		})
 		if !soonest.IsZero() && (timer == nil || time.Until(soonest) < h.ScheduleRetry) {
 			timer = time.After(time.Until(soonest))
