@@ -1926,16 +1926,16 @@ await check('desk: what the console says is announced to a screen reader', async
 });
 // The clusters page shows which agents do not run what the hub runs: the
 // hub's cluster is upgraded first and the others after it.
-await check('desk: an agent that is behind the hub says so', async () => {
+await check('desk: an agent change updates the visible cluster nodes and versions', async () => {
   await send('Emulation.setDeviceMetricsOverride', {width: 1400, height: 900, deviceScaleFactor: 1, mobile: false});
   await open(hub + '/#clusters');
-  await until('the clusters', `return !document.getElementById('app').hidden && document.querySelectorAll('#clusterList tr').length > 0`);
+  await until('the clusters', `return !document.getElementById('app').hidden && events?.readyState === EventSource.OPEN && document.querySelectorAll('#clusterList tr').length > 0`);
   const said = await run(`const real = window.fetch, was = me.version; me.version = 'abc1234def';
     window.fetch = (url, options) => String(url).endsWith('/api/clusters') ? Promise.resolve(new Response(JSON.stringify([{name: 'hub-cluster', nodes: ['n1', 'n2'], versions: {n1: 'abc1234def', n2: 'abc1234def'}},
       {name: 'edge', nodes: ['e1', 'e2'], versions: {e1: '0ld5678aaa', e2: ''}}]), {headers: {'Content-Type': 'application/json'}})) : real(url, options);
-    try { await loadClusters(); } finally { window.fetch = real; }
+    try { await events.onmessage({data:'agents'}); } finally { window.fetch = real; }
     const out = [...document.querySelectorAll('#clusterList tr')].map(row => row.innerText.replace(/\\s+/g, ' ').trim()).join(' | ') + ' || ' + document.getElementById('hubRuns').innerText;
-    me.version = was; await loadClusters(); return out`);
+    me.version = was; await events.onmessage({data:'agents'}); return out`);
   if (said !== 'hub-cluster n1, n2 | edge e1 runs 0ld5678, e2 older than the hub || The hub runs abc1234.') throw new Error('the clusters page says: ' + said);
 });
 // Trouble on the way to the hub is said in words of the product, not in the

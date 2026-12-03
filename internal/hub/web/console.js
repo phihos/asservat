@@ -204,7 +204,7 @@ function onHints(read) {
 function follow(refresh) {
   events?.close();
   events = new EventSource('/api/events');
-  events.onmessage = guard(e => e.data === 'audit' ? followAudit() : e.data === 'agents' ? followWatches() : followLists());
+  events.onmessage = guard(e => e.data === 'audit' ? followAudit() : e.data === 'agents' ? Promise.all([followWatches(), refreshClusterTable()]) : followLists());
   events.onerror = lost;
   events.onopen = guard(async () => {
     if (!away && !refresh) return;
@@ -214,7 +214,7 @@ function follow(refresh) {
     for (const said of document.querySelectorAll('.problem, #error')) if (said.textContent === unreachable) said.textContent = '';
     // A snapshot read before subscribing may already be stale when the stream opens.
     // The target form needs new choices only after a disconnect or a cached navigation.
-    await Promise.all([refreshTargets ? atForm(loadClusters()) : undefined, loadLists()]);
+    await Promise.all([refreshTargets ? atForm(loadClusters()) : undefined, loadLists(), refreshClusterTable()]);
     if (me?.admin && !$('auditTable').closest('[data-view]').hidden) await loadAudit(true);
   });
 }
@@ -270,6 +270,7 @@ function route() {
   const led = document.activeElement === $('newButton') && view === 'new';
   $('newButton').hidden = !me || view === 'new';
   if (led) document.querySelector('[data-view=new] h2').focus({preventScroll: true});
+  if (view === 'clusters' && me) guard(refreshClusterTable)();
   if (view === 'new') showStep(step);
   if (view === 'audit' && me?.admin) guard(() => loadAudit(true), 'auditProblem')();
 }
@@ -286,7 +287,8 @@ document.addEventListener('click', e => {
 // once. At the start the list is loaded anyway, once, and finds it.
 window.onhashchange = () => { route(); if (sought && me) guard(loadCapturePage, 'capturesProblem')(); };
 
-async function loadClusters() {
+const refreshClusterTable = onHints(async () => {
+  if ($('clusterList').closest('[data-view]').hidden) return;
   const clusters = await call('GET', '/api/clusters');
   // What an agent runs is said where it is not what the hub runs: the hub's
   // cluster is upgraded first and the others after it, and here it shows
@@ -296,6 +298,10 @@ async function loadClusters() {
   $('clusterList').innerHTML = clusters.map(c => `<tr><td>${esc(c.name)}</td><td>${c.nodes.length ? c.nodes.map(n => esc(n) + runs(c, n)).join(', ') : '<span class="muted">None. No agent of this cluster is connected.</span>'}</td></tr>`).join('')
     || '<tr><td colspan="2" class="muted">No clusters yet.</td></tr>';
   $('hubRuns').textContent = me?.version ? `The hub runs ${short(me.version)}.` : '';
+});
+
+async function loadClusters() {
+  const clusters = await call('GET', '/api/clusters');
   const selected = $('cluster').value;
   const names = clusters.map(c => c.name);
   $('cluster').innerHTML = choice(names, 'a cluster');

@@ -228,7 +228,9 @@ watch, so the hub says with every watch it lists how many agents of its
 cluster are connected (`agents`), and the console writes "Not watching: no
 agent of this cluster is connected" at a watch that has none. Consoles are
 told when an agent comes or goes. The cluster listing reports node names
-and versions from the same set of open agent connections. When the console first
+and versions from the same set of open agent connections. Opening the
+Clusters page reads that list afresh. While the page is visible, agent
+connection changes refresh it without disturbing a draft capture. When the console first
 connects to live updates, it refreshes the lists so changes made while the
 page was loading appear. For each open console, the hub keeps one pending
 hint each for capture and watch changes, audit entries, and agent connections.
