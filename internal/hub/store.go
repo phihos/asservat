@@ -723,9 +723,20 @@ func (s *Store) Watches(ctx context.Context, requester string) ([]api.Watch, err
 
 const armedWatch = `(NOT sensitive OR approver <> '')`
 
-// watchesForCondition lists the watches for a trigger handled by the hub.
-func (s *Store) watchesForCondition(ctx context.Context, kind string) ([]api.Watch, error) {
-	return s.watches(ctx, `condition->>'kind' = $1 AND `+armedWatch, kind)
+// A triggerWatch carries the fields used to match a hub-side event. Once a
+// watch matches, fire reads its current request and checks its creator's rights.
+type triggerWatch struct {
+	ID, Cluster, Namespace string
+	When                   api.Condition
+}
+
+func (s *Store) watchesForCondition(ctx context.Context, kind string) ([]triggerWatch, error) {
+	rows, err := s.db.Query(ctx, `SELECT id::text, cluster, COALESCE(request->>'namespace', ''), condition
+ FROM watches WHERE condition->>'kind' = $1 AND `+armedWatch+` AND remaining > 0 ORDER BY created_at DESC`, kind)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[triggerWatch])
 }
 
 // InProgress counts the captures in progress among those of a requester and
