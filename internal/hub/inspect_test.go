@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"asservat.local/asservat/internal/api"
 	"asservat.local/asservat/internal/hub"
 )
@@ -22,7 +23,7 @@ import (
 // programs of a workload and its connections, each with a packet filter.
 func TestInspection(t *testing.T) {
 	store := hub.OpenTestStore(t)
-	cluster := "inspect" + hex.EncodeToString([]byte(time.Now().Format("150405.000")))[:10]
+	cluster := "inspect-" + uuid.NewString()
 	joined := hub.Cluster{Name: cluster, Token: "join-token-of-the-inspected-cluster-0123456789"}
 	h, err := hub.New(hub.Config{Store: store, Blobs: hub.DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, AdminGroups: []string{"admins"}, Clusters: []hub.Cluster{joined},
 		Users: []hub.StaticUser{{Name: "alice", Token: "alice-token"}, {Name: "mallory", Token: "mallory-token"}, {Name: "root", Token: "root-token", Groups: []string{"admins"}}}})
@@ -244,7 +245,7 @@ func scriptedAgent(t *testing.T, f fixture, token, node string, answer func(api.
 // of the time frame is left, and can be stopped with what it has.
 func TestOwnApprovalProgressAndStop(t *testing.T) {
 	store := hub.OpenTestStore(t)
-	cluster := "own" + hex.EncodeToString([]byte(time.Now().Format("150405.000")))[:10]
+	cluster := "own-" + uuid.NewString()
 	joined := hub.Cluster{Name: cluster, Token: "join-token-of-the-administrator's-cluster-0123456789"}
 	h, err := hub.New(hub.Config{Store: store, Blobs: hub.DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, AdminGroups: []string{"admins"}, AllowSelfApproval: true, Clusters: []hub.Cluster{joined},
 		Users: []hub.StaticUser{{Name: "alice", Token: "alice-token"}, {Name: "mallory", Token: "mallory-token"}, {Name: "root", Token: "root-token", Groups: []string{"admins"}}}})
