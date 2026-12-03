@@ -1368,19 +1368,18 @@ func (h *Hub) deleteCapture(w http.ResponseWriter, r *http.Request, u User) erro
 		return err
 	}
 	h.sendCaptureControl(c, "cancel")
-	if err := h.remove(r.Context(), c.ID); err != nil {
-		return err
-	}
-	return h.Store.Audit(r.Context(), u.Name, "capture.delete", c.ID, nil)
+	return h.remove(r.Context(), c.ID, u.Name, "capture.delete")
 }
 
 // remove deletes a capture's rows and then its blobs.
-func (h *Hub) remove(ctx context.Context, id string) error {
+func (h *Hub) remove(ctx context.Context, id, actor, action string) error {
 	blobs, err := h.Store.DeleteCapture(ctx, id)
 	if err != nil {
 		return err
 	}
-	// Nobody keeps looking at files that are gone.
+	// The rows that identified these blobs are gone. Finish cleanup and
+	// record who deleted them even if the request or retention loop ends.
+	ctx = context.WithoutCancel(ctx)
 	h.views.endOf(id, false)
 	for _, b := range blobs {
 		if err := h.Blobs.Delete(ctx, b); err != nil {
@@ -1388,7 +1387,7 @@ func (h *Hub) remove(ctx context.Context, id string) error {
 		}
 	}
 	h.notify(id)
-	return nil
+	return h.Store.Audit(ctx, actor, action, id, nil)
 }
 
 func (h *Hub) download(w http.ResponseWriter, r *http.Request, u User) error {
@@ -1616,11 +1615,9 @@ func (h *Hub) RunRetention(ctx context.Context) {
 	for {
 		ids, next, err := h.Store.Expired(ctx)
 		for _, id := range ids {
-			if e := h.remove(ctx, id); e != nil {
+			if e := h.remove(ctx, id, "retention", "capture.expire"); e != nil {
 				err = e
-				continue
 			}
-			h.Store.Audit(ctx, "retention", "capture.expire", id, nil)
 		}
 		var timer <-chan time.Time
 		switch {

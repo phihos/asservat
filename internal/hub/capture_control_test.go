@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -76,5 +77,52 @@ func TestCreateCaptureRollsBackWhenATaskFails(t *testing.T) {
 	got, err := store.Capture(ctx, c.ID)
 	if err != nil || len(got.Tasks) != 1 || got.Tasks[0].Pod != task.Pod || got.Tasks[0].Node != task.Node || got.Tasks[0].State != task.State {
 		t.Fatalf("tasks after retry: %+v, error %v", got.Tasks, err)
+	}
+}
+
+// disconnectingBlobs models a remote store that honors the caller's context.
+type disconnectingBlobs struct {
+	Blobs
+	disconnect context.CancelFunc
+	deleted    []string
+}
+
+func (b *disconnectingBlobs) Delete(ctx context.Context, key string) error {
+	b.disconnect()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	b.deleted = append(b.deleted, key)
+	return nil
+}
+
+func TestCaptureDeletionFinishesWhenTheRequesterDisconnects(t *testing.T) {
+	store := OpenTestStore(t)
+	request, disconnect := context.WithCancel(t.Context())
+	defer disconnect()
+	blobs := &disconnectingBlobs{disconnect: disconnect}
+	h := Hub{Config: Config{Store: store, Blobs: blobs}, agents: newAgents()}
+	c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StateRunning, ExpiresAt: time.Now().Add(time.Hour)}
+	if err := store.CreateCapture(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	defer store.DeleteCapture(t.Context(), c.ID)
+	for _, name := range []string{"pod/first.log", "pod/second.log"} {
+		a := storedArtifact{Artifact: api.Artifact{Name: name}, Blob: uuid.NewString(), Key: []byte("fixture")}
+		if added, err := store.AddArtifact(t.Context(), c.ID, a); !added || err != nil {
+			t.Fatalf("add %s: %v", name, err)
+		}
+	}
+	req := httptest.NewRequestWithContext(request, "DELETE", "/api/captures/"+c.ID, nil)
+	req.SetPathValue("id", c.ID)
+	if err := h.deleteCapture(httptest.NewRecorder(), req, User{Name: c.Requester}); err != nil {
+		t.Errorf("delete capture: %v", err)
+	}
+	if len(blobs.deleted) != 2 {
+		t.Errorf("deleted %d of 2 blobs", len(blobs.deleted))
+	}
+	entries, err := store.AuditLog(t.Context(), time.Now().Add(time.Hour), 0, 10, c.ID, c.Requester)
+	if err != nil || len(entries) != 1 || entries[0].Action != "capture.delete" {
+		t.Fatalf("deletion audit: %+v, %v", entries, err)
 	}
 }
