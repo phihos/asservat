@@ -32,7 +32,7 @@ func readArtifact(ctx context.Context, h *Hub, u User, args json.RawMessage) (an
 	if err := json.Unmarshal(args, &in); err != nil {
 		return nil, err
 	}
-	c, err := h.visible(ctx, u, in.ID)
+	c, err := h.loadVisible(ctx, u, in.ID, h.Store.captureForFile)
 	if err != nil {
 		return nil, err
 	}
