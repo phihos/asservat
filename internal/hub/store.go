@@ -849,6 +849,17 @@ func (s *Store) DenyWatch(ctx context.Context, id, by, why string) (bool, error)
 	return tag.RowsAffected() == 1, err
 }
 
+// deleteUserWatch removes a watch its caller may end and identifies the cluster
+// to notify. Only the caller whose DELETE removed the row can audit its removal.
+func (s *Store) deleteUserWatch(ctx context.Context, id string, u User) (string, error) {
+	var cluster string
+	err := s.db.QueryRow(ctx, `DELETE FROM watches WHERE id = $1::uuid AND (requester = $2 OR $3) RETURNING cluster`, id, u.Name, u.Admin).Scan(&cluster)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return cluster, err
+}
+
 func (s *Store) DeleteWatch(ctx context.Context, id string) error {
 	_, err := s.db.Exec(ctx, `DELETE FROM watches WHERE id = $1::uuid`, id)
 	return err
