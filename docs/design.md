@@ -173,7 +173,9 @@ request that does not get through. No event tells when the hub is back, so
 the page asks every three seconds until it is answered; then it follows
 the events again and has anew what it missed. Leaving the console releases
 its event stream, even if the browser caches the page for Back. Returning
-reopens the stream and refreshes the lists. What the form of a new
+reopens the stream and refreshes the lists. If the first read of the watches
+or captures fails, the console shows the error and refreshes when its
+event stream opens. What the form of a new
 capture cannot load at the start, as the namespaces of a cluster whose
 agents are away, is said at the form and does not keep the page from
 following the hub. A file's viewer whose

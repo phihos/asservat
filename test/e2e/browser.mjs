@@ -1774,6 +1774,28 @@ await check('desk: the notice after signing out leads to where the single sign-o
     signedOut = false;
   }
 });
+await check('desk: a failed first capture list recovers when the stream opens', async () => {
+  await open(hub + '/?synthetic-startup-recovery#captures');
+  await until('startup', `return formRestored && $('loading').hidden`);
+  const result = await run(`const real = window.fetch, source = window.EventSource;
+    let reads = 0, stream;
+    events?.close(); events = null;
+    try {
+      window.EventSource = class { constructor() { stream = this; } close() {} };
+      window.fetch = async (path, opts) => {
+        if (String(path).split('?')[0] === '/api/captures') {
+          if (++reads === 1) return Response.json({error:'fixture list unavailable'}, {status:503});
+          return Response.json([]);
+        }
+        return real(path, opts);
+      };
+      await start();
+      const reported = $('error').textContent.includes('fixture list unavailable');
+      if (stream) await stream.onopen();
+      return {reported, reads, followed:!!stream, recovered:!$('error').textContent};
+    } finally { window.fetch = real; window.EventSource = source; follow(); }`);
+  if (!result.reported || !result.followed || !result.recovered || result.reads !== 2) throw new Error(JSON.stringify(result));
+});
 // On a slow line the page does not stand empty without a word: once its start takes longer than a moment it says
 // that it loads, and stops saying so when it has. A start that is quick says nothing, so nothing flickers.
 await check('desk: the capture target becomes editable when its draft is ready', async () => {

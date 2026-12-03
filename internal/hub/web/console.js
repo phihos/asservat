@@ -135,24 +135,19 @@ async function begin() {
   $('nav').hidden = $('newButton').hidden = false;
   $('auditNav').hidden = !me.admin;
   route();
-  try {
-    // What the form of a new capture cannot load, as the namespaces of a cluster whose agents are away, is
-    // the form's matter and is said there. It does not end the start: the lists are there and are followed.
-    // Startup can replace the selected target and entered fields with a saved
-    // draft. Let the rest of the console remain usable while this form loads.
-    const form = $('captureForm');
-    form.inert = true;
-    const loadingForm = loadClusters().then(restoreForm).finally(() => { form.inert = false; });
-    await Promise.all([atForm(loadingForm), loadLists()]);
-  } catch (err) {
-    // The session ended while the page was loading: the sign-in page is shown and says so. Anything else is said at the top.
-    if (!sessionEnded) $('error').textContent = err.message;
-    return;
-  }
+  // The form can restore a saved draft while the independent lists load.
+  // Wait for both before refreshing, so a retry cannot race draft restoration.
+  const form = $('captureForm');
+  form.inert = true;
+  const loadingForm = loadClusters().then(restoreForm).finally(() => { form.inert = false; });
+  const [, lists] = await Promise.allSettled([atForm(loadingForm), loadLists()]);
+  if (!me) return;
+  const refresh = lists.status === 'rejected';
+  if (refresh) $('error').textContent = lists.reason.message;
   // The word that the page loads goes first: the place where the page stood is measured without it.
   $('loading').hidden = true;
   comeBack();
-  follow();
+  follow(refresh);
 }
 // The page follows the hub over one stream of events. When the hub cannot be
 // reached, the page says so by itself: what it shows may be old from then
