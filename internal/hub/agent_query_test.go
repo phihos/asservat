@@ -93,7 +93,7 @@ func TestBroadcastReachesOnlyConnectedNodesInCluster(t *testing.T) {
 	for range cap(busy) {
 		busy <- api.Command{Type: "beat"}
 	}
-	a.broadcast("east", api.Command{Type: "watches", Watches: []api.Watch{{ID: "scheduled"}}})
+	a.broadcastWatches("east", a.watchRead.Add(1), []api.Watch{{ID: "scheduled"}})
 	for _, ch := range []chan api.Command{first, second} {
 		select {
 		case received := <-ch:

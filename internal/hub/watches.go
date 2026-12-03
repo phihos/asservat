@@ -198,12 +198,13 @@ func (h *Hub) DenyWatch(ctx context.Context, u User, id, why string) error {
 // pushWatches sends the cluster's watches to its connected agents and tells
 // the event streams. An agent that is away receives them when it connects.
 func (h *Hub) pushWatches(ctx context.Context, cluster string) {
+	read := h.agents.watchRead.Add(1)
 	list, err := h.Store.ActiveWatches(ctx, cluster)
 	if err != nil {
 		// The agents keep their previous list until the next change or reconnect.
 		slog.Error("watches not sent", "cluster", cluster, "error", err)
 	} else {
-		h.agents.broadcast(cluster, api.Command{Type: "watches", Watches: list})
+		h.agents.broadcastWatches(cluster, read, list)
 	}
 	h.notify("watches")
 	select { // the schedule looks at the watches again
