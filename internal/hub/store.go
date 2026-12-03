@@ -337,11 +337,14 @@ func (s *Store) Keep(ctx context.Context, id string, until time.Time, by, reason
 	return tag.RowsAffected() == 1, err
 }
 
-// Release gives a kept capture back to the retention, with the time it had
-// before it was kept, and says whether it was kept.
-func (s *Store) Release(ctx context.Context, id string) (bool, error) {
-	tag, err := s.db.Exec(ctx, `UPDATE captures SET expires_at = kept_from, kept_from = NULL, kept_by = '', kept_reason = '' WHERE id = $1::uuid AND kept_from IS NOT NULL`, id)
-	return tag.RowsAffected() == 1, err
+// Release restores a held capture's previous expiry and returns that deadline.
+func (s *Store) Release(ctx context.Context, id string) (time.Time, error) {
+	var expires time.Time
+	err := s.db.QueryRow(ctx, `UPDATE captures SET expires_at = kept_from, kept_from = NULL, kept_by = '', kept_reason = '' WHERE id = $1::uuid AND kept_from IS NOT NULL RETURNING expires_at`, id).Scan(&expires)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return expires, ErrNotFound
+	}
+	return expires, err
 }
 
 // names is a list of names as the database takes it: never NULL.
