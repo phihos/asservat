@@ -13,7 +13,7 @@ require (
 	github.com/ianlancetaylor/demangle v0.0.0-20250417193237-f615e6bd150b
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/minio/minio-go/v7 v7.4.1
-	go.opentelemetry.io/ebpf-profiler v0.0.202646-0.20261126101054-6dea5aab9ca0
+	go.opentelemetry.io/ebpf-profiler v0.0.202646-0.20261202075227-c2f4f1aba79b
 	golang.org/x/oauth2 v0.36.0
 	golang.org/x/sys v0.50.0
 	k8s.io/api v0.37.1
@@ -85,7 +85,7 @@ require (
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/arch v0.33.0 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
-	golang.org/x/exp v0.0.0-20261124000051-d6646c509b6d // indirect
+	golang.org/x/exp v0.0.0-20261201173642-769317750722 // indirect
 	golang.org/x/net v0.60.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/telemetry v0.0.0-20241106142447-58a1122356f5 // indirect

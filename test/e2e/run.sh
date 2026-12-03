@@ -487,6 +487,31 @@ EOF
   grown=$(go tool pprof -top "$WORK/sampled-memory.pprof" 2>&1)
   grep -q 'Total samples = [1-9][0-9.]*[kMG]B' <<<"$grown" || fail "the amount of memory growth: $(head -8 <<<"$grown")"
   kill "$viewer"
+  # The programs and maps count as the agent's kernel memory. Check after
+  # every run, not just at the end, so a leak cannot accumulate unnoticed.
+  profiler_idle() {
+    local seen= held
+    for _ in $(seq 90); do
+      held=$(edge -n asservat exec ds/asservat-agent -- sh -c 'grep "^kernel " /sys/fs/cgroup/memory.stat | cut -d" " -f2')
+      seen="$seen $((held >> 20))"
+      [ "$held" -lt $((40 << 20)) ] && return
+      sleep 1
+    done
+    fail "the agent still holds $((held >> 20)) MiB of kernel memory after sampling (second by second:$seen)"
+  }
+  profiler_idle
+  for cycle in 1 2 3; do
+    id=$(capture "$ALICE" '{"cluster":"edge","namespace":"shop","workload":"Deployment/py","recordings":[{"kind":"cpu"},{"kind":"memory"}],"durationSeconds":10}')
+    completed "$ALICE" "$id"
+    pod=$(ok "$ALICE" GET "/api/captures/$id" | jq -r '.tasks[0].pod')
+    fetch "$ALICE" "$id" "$pod/sampled-cpu.pprof" "$WORK/restart-cpu.pprof"
+    fetch "$ALICE" "$id" "$pod/sampled-memory.pprof" "$WORK/restart-memory.pprof"
+    go tool pprof -traces "$WORK/restart-cpu.pprof" >"$WORK/restart-cpu.traces" 2>&1
+    go tool pprof -traces "$WORK/restart-memory.pprof" >"$WORK/restart-memory.traces" 2>&1
+    grep -q 'burn' "$WORK/restart-cpu.traces" || fail "CPU profile after restart $cycle"
+    grep -q 'grow' "$WORK/restart-memory.traces" || fail "memory profile after restart $cycle"
+    profiler_idle
+  done
   # A watch keeps the CPU profile running: the capture of the busy program,
   # made as soon as its CPU use is measured, holds the seconds before that
   # moment as well as the two after it.
@@ -503,18 +528,8 @@ EOF
   sampled=$(go tool pprof -top "$WORK/before.pprof" 2>/dev/null | sed -n 's/.*Total samples = \([0-9.]*\)s.*/\1/p')
   awk -v s="${sampled:-0}" 'BEGIN { exit !(s > 3.5) }' || fail "the profile of a watch that reaches back holds ${sampled:-no} seconds of samples, not more than its two seconds after the moment"
   edge -n shop delete deployment py --wait=false >/dev/null
-  # Once nothing is sampled, the agent gives the kernel back the profiler's
-  # programs and maps, which count as the agent's memory: over 100 MiB while
-  # the profiler runs, a few without it.
-  seen=
-  # The watch above ended half a minute ago at most: its profile runs that much longer.
-  for _ in $(seq 90); do
-    held=$(edge -n asservat exec ds/asservat-agent -- sh -c 'grep "^kernel " /sys/fs/cgroup/memory.stat | cut -d" " -f2')
-    seen="$seen $((held >> 20))"
-    [ "$held" -lt $((40 << 20)) ] && break
-    sleep 1
-  done
-  [ "$held" -lt $((40 << 20)) ] || fail "the agent still holds $((held >> 20)) MiB of kernel memory after sampling (second by second:$seen)"
+  # The watch's profile may still run for half a minute.
+  profiler_idle
 fi
 # The pod's ports are asked for the known profile endpoints; the found ones are fetched at once.
 found=$(ok "$ALICE" POST '/api/clusters/edge/namespaces/shop/profiles?workload=Deployment/web')
