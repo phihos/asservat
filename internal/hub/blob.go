@@ -184,7 +184,10 @@ func (r *sealedReader) Read(p []byte) (int, error) {
 			plain = plain[:chunkSize]
 		case io.EOF:
 		default:
-			return 0, err
+			// A bare ErrUnexpectedEOF means a short final part to the
+			// multipart uploader. This error came from the recording.
+			r.err = fmt.Errorf("read recording: %w", err)
+			return 0, r.err
 		}
 		r.auth.set(r.index, err == io.EOF)
 		r.index++

@@ -1,18 +1,18 @@
-package hub_test
+package hub
 
 import (
 	"bytes"
 	"context"
 	"crypto/rand"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
-
-	"asservat.local/asservat/internal/hub"
 )
 
 // The S3 store streams an object of unknown size, reads it back and deletes
@@ -35,7 +35,7 @@ func TestS3Blobs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	blobs, err := hub.NewS3Blobs(parts[0], bucket, parts[1], parts[2], false)
+	blobs, err := NewS3Blobs(parts[0], bucket, parts[1], parts[2], false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,11 +43,23 @@ func TestS3Blobs(t *testing.T) {
 	if err := blobs.Check(t.Context()); err != nil {
 		t.Fatal("a bucket that is there:", err)
 	}
-	if missing, err := hub.NewS3Blobs(parts[0], "asservat-no-such-bucket", parts[1], parts[2], false); err != nil || missing.Check(t.Context()) == nil {
+	if missing, err := NewS3Blobs(parts[0], "asservat-no-such-bucket", parts[1], parts[2], false); err != nil || missing.Check(t.Context()) == nil {
 		t.Fatal("a bucket that is not there is taken for one that is", err)
 	}
 	data := make([]byte, 20<<20) // more than one multipart part
 	rand.Read(data)
+	// The S3 client accepts a short final multipart part. A recording
+	// that reports a transfer error must still fail at the hub.
+	h := Hub{Config: Config{MasterKey: make([]byte, 32), Blobs: blobs}}
+	broken := io.MultiReader(bytes.NewReader(data), iotest.ErrReader(io.ErrUnexpectedEOF))
+	a, err := h.keep(t.Context(), "pod/file", broken)
+	if err == nil {
+		blobs.Delete(t.Context(), a.Blob)
+		t.Fatal("multipart storage accepted interrupted evidence")
+	}
+	if told(err).code != http.StatusBadRequest {
+		t.Fatalf("interrupted transfer: %v", err)
+	}
 	// io.MultiReader hides the length, like an upload that is still recording.
 	if err := blobs.Put(t.Context(), "object", io.MultiReader(bytes.NewReader(data))); err != nil {
 		t.Fatal(err)
