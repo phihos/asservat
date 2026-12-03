@@ -981,7 +981,7 @@ kept=$(ok "$ALICE" GET "/api/captures/$id" | jq -c '[.number, .artifacts[0].name
 file=$(jq -r '.[1]' <<<"$kept")
 hub -n asservat get secret asservat-hub -o jsonpath='{.data.master-key}' >"$WORK/master-key.b64"
 hub -n asservat exec asservat-postgres-0 -- pg_dump -U asservat asservat >"$WORK/asservat.sql"
-hub -n asservat exec deploy/asservat-hub -- sh -c 'cd /data && tar -cf - -- *' >"$WORK/evidence.tar"
+hub -n asservat exec deploy/asservat-hub -- bash -o pipefail -c 'cd /data && find . -maxdepth 1 -type f -printf "%f\0" | tar -cf - --null -T -' >"$WORK/evidence.tar"
 helm --kube-context "kind-$HUB" uninstall asservat -n asservat --wait >/dev/null
 # What the chart keeps through an uninstall goes too: a lost cluster keeps nothing.
 hub -n asservat delete secret/asservat-hub pvc/asservat-evidence pvc/data-asservat-postgres-0 --wait >/dev/null
