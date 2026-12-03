@@ -44,7 +44,8 @@ count and sum it, and takes no size beyond a process's address space. A
 packed core is complete once its end record is followed by a clean end of
 stream. A storage read error at that point fails the read. If storage refuses
 a packed upload midstream, the hub ends validation and reports the storage
-failure to the agent.
+failure to the agent. When a sparse upload ends early, the agent stops packing
+the file before retrying it or releasing it.
 
 The agent finds a container's processes once per capture, in the node's
 `/proc`, by the container's ID in their cgroup. A core dump or a trace may
