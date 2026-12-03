@@ -2,7 +2,6 @@ package hub
 
 import (
 	"net/http/httptest"
-	"os"
 	"testing"
 	"time"
 
@@ -12,16 +11,8 @@ import (
 )
 
 func TestCaptureControlSendsOneCommandPerAffectedNode(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
 	ctx := t.Context()
-	store, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := OpenTestStore(t)
 	user := StaticUser{Name: "alice", Token: "synthetic-token"}
 	h := Hub{Config: Config{Store: store, Users: []StaticUser{user}}, agents: newAgents()}
 	handler := h.Handler()

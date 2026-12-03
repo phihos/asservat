@@ -260,16 +260,8 @@ echo '{"runtime":"python","title":"Python threads","version":"3.12.1","threads":
 // the description goes on awaiting them, and the hub tries once more after
 // it has started anew.
 func TestHubAddsTheRuntimeStacksThatTheAgentLeft(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
 	ctx := context.Background()
-	store, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := OpenTestStore(t)
 	c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StateRunning, ExpiresAt: time.Now().Add(time.Hour), Tasks: []api.Task{{Pod: "api-1", Node: "node-a", State: api.StateRunning}}}
 	c.Cluster, c.Namespace, c.Workload = "c"+c.ID[:8], "payments", "Deployment/api"
 	joined := Cluster{Name: c.Cluster, Token: "join-token-of-the-cluster-with-a-python-core-0123456789"}
@@ -419,16 +411,8 @@ func TestHubAddsTheRuntimeStacksThatTheAgentLeft(t *testing.T) {
 // connected, how many captures it holds in which state, and how much
 // evidence. It names no workload and no person.
 func TestMetrics(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
 	ctx := context.Background()
-	store, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := OpenTestStore(t)
 	c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StateRunning, ExpiresAt: time.Now().Add(time.Hour), Tasks: []api.Task{{Pod: "api-1", Node: "node-a", State: api.StateRunning}}}
 	c.Cluster, c.Namespace, c.Workload = "m"+c.ID[:8], "payments", "Deployment/api"
 	h, err := New(Config{Store: store, Blobs: DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, WorkDir: t.TempDir(),
@@ -459,16 +443,8 @@ func TestMetrics(t *testing.T) {
 // say how many do, captures and watches alike: an alert on them is how
 // approvers are told.
 func TestMetricsCountRequestsThatAwaitApproval(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
 	ctx := context.Background()
-	store, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := OpenTestStore(t)
 	h, err := New(Config{Store: store, Blobs: DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, WorkDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)

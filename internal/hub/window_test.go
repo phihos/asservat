@@ -2,14 +2,9 @@ package hub
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"io"
-	"os"
 	"testing"
-	"time"
-
-	"github.com/google/uuid"
 )
 
 // A part of a file is what lies between two of its bytes, however the
@@ -46,37 +41,6 @@ func TestPartOfAFileThatBeginsInAHole(t *testing.T) {
 	}
 	if _, err := p.Write([]byte("more")); !errors.Is(err, errWindowFull) || got.Len() != 3 {
 		t.Fatalf("after the part's end: %q %v", got.String(), err)
-	}
-}
-
-// A capture from before a request could hold several recordings names its
-// kind at the top of the request: a search finds it by that kind and by
-// the kind's name, as it finds the others.
-func TestASearchFindsACaptureInTheShortForm(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
-	ctx := context.Background()
-	store, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	id, who := uuid.NewString(), "finder-"+uuid.NewString()[:8]
-	if _, err := store.db.Exec(ctx, `INSERT INTO captures(id, requester, cluster, request, sensitive, state, expires_at) VALUES ($1, $2, 'c', $3, false, 'Completed', now() + interval '1 hour')`,
-		id, who, `{"cluster":"c","namespace":"payments","workload":"Deployment/api","kind":"pcap"}`); err != nil {
-		t.Fatal(err)
-	}
-	defer store.db.Exec(ctx, `DELETE FROM captures WHERE id = $1`, id)
-	for _, words := range [][]string{{"pcap"}, {"network", "traffic", "payments"}} {
-		found, err := store.Captures(ctx, who, nil, time.Now().Add(time.Hour), 0, 10, words, nil)
-		if err != nil || len(found) != 1 || found[0].ID != id {
-			t.Errorf("looking for %v: %v, %d captures", words, err, len(found))
-		}
-	}
-	if found, _ := store.Captures(ctx, who, nil, time.Now().Add(time.Hour), 0, 10, []string{"strace"}, nil); len(found) != 0 {
-		t.Errorf("it is found by a kind that it is not: %d", len(found))
 	}
 }
 

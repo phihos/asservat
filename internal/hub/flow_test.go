@@ -101,15 +101,7 @@ func (f fixture) wait(token, id string, states ...string) api.Capture {
 }
 
 func TestCaptureFlow(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
-	store, err := hub.OpenStore(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := hub.OpenTestStore(t)
 	blobDir := t.TempDir()
 	// The clusters and their join tokens are configuration of the hub.
 	// A name of its own for every run: what an earlier run left open in
@@ -1216,15 +1208,7 @@ func TestCaptureFlow(t *testing.T) {
 
 // Evidence is deleted when its retention ends.
 func TestRetention(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
-	store, err := hub.OpenStore(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := hub.OpenTestStore(t)
 	dir := t.TempDir()
 	h, err := hub.New(hub.Config{Store: store, Blobs: hub.DirBlobs(dir), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour})
 	if err != nil {
@@ -1255,15 +1239,7 @@ func TestRetention(t *testing.T) {
 
 // Pods that finish at the same moment still complete the capture.
 func TestConcurrentTasksCompleteTheCapture(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
-	store, err := hub.OpenStore(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := hub.OpenTestStore(t)
 	for round := range 20 {
 		c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StateQueued, ExpiresAt: time.Now().Add(time.Hour),
 			CaptureRequest: api.CaptureRequest{Cluster: "concurrent", Namespace: "n", Workload: "Deployment/d", Kind: api.KindLogs}}
