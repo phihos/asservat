@@ -252,6 +252,8 @@ the first trigger uses up its count before the response reaches the caller. Once
 a watch change is committed, the hub finishes its audit and notifies the
 scheduler, consoles and connected agents even if the caller disconnects.
 A failed agent refresh leaves the scheduler and console notifications intact.
+If two callers remove the same watch, the hub audits the caller who removed
+it. The other caller receives the usual response for a watch that has ended.
 
 1. A user creates a watch: a capture request, with one or more recordings,
    a condition, and the number of times to record (default 1). The

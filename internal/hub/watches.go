@@ -120,18 +120,12 @@ func (h *Hub) Unwatch(ctx context.Context, u User, id string) error {
 	if uuid.Validate(id) != nil {
 		return ErrNotFound
 	}
-	w, _, err := h.Store.Watch(ctx, id)
+	cluster, err := h.Store.deleteUserWatch(ctx, id, u)
 	if err != nil {
 		return err
 	}
-	if !u.Admin && w.Requester != u.Name {
-		return ErrNotFound
-	}
-	if err := h.Store.DeleteWatch(ctx, id); err != nil {
-		return err
-	}
 	ctx = context.WithoutCancel(ctx)
-	defer h.pushWatches(ctx, w.Cluster)
+	defer h.pushWatches(ctx, cluster)
 	return h.Store.Audit(ctx, u.Name, "watch.delete", "", map[string]string{"id": id})
 }
 
