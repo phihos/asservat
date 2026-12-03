@@ -720,9 +720,11 @@ func (s *Store) Watches(ctx context.Context, requester string) ([]api.Watch, err
 	return s.watches(ctx, `($1 = '' OR requester = $1)`, requester)
 }
 
+const armedWatch = `(NOT sensitive OR approver <> '')`
+
 // watchesForCondition lists the watches for a trigger handled by the hub.
 func (s *Store) watchesForCondition(ctx context.Context, kind string) ([]api.Watch, error) {
-	return s.watches(ctx, `condition->>'kind' = $1`, kind)
+	return s.watches(ctx, `condition->>'kind' = $1 AND `+armedWatch, kind)
 }
 
 // InProgress counts the captures in progress among those of a requester and
@@ -761,7 +763,7 @@ func (s *Store) CapturesOf(ctx context.Context, watches []string) (map[string][]
 // ActiveWatches lists the watches that a cluster's agents observe: those
 // that need no approval or have it.
 func (s *Store) ActiveWatches(ctx context.Context, cluster string) ([]api.Watch, error) {
-	return s.watches(ctx, `cluster = $1 AND (NOT sensitive OR approver <> '')`, cluster)
+	return s.watches(ctx, `cluster = $1 AND `+armedWatch, cluster)
 }
 
 func (s *Store) watches(ctx context.Context, where, arg string) ([]api.Watch, error) {
@@ -832,9 +834,13 @@ func (s *Store) RefundWatch(ctx context.Context, id, key string) error {
 // ApproveWatch records one person's approval of a sensitive watch that
 // awaits it, which is approved once it has as many as needed, and reports
 // whether it did: not for a watch that is approved, or by this person.
-func (s *Store) ApproveWatch(ctx context.Context, id, approver string, needed int) (bool, error) {
-	tag, err := s.db.Exec(ctx, `UPDATE watches SET `+approved+` WHERE id = $1::uuid AND sensitive AND approver = '' AND denied_by = '' AND NOT ($2 = ANY(approvals))`, id, approver, needed)
-	return tag.RowsAffected() == 1, err
+func (s *Store) ApproveWatch(ctx context.Context, w *api.Watch, approver string, needed int) (bool, error) {
+	err := s.db.QueryRow(ctx, `UPDATE watches SET `+approved+` WHERE id = $1::uuid AND sensitive AND approver = '' AND denied_by = '' AND NOT ($2 = ANY(approvals))
+ RETURNING approvals, approver`, w.ID, approver, needed).Scan(&w.Approvals, &w.Approver)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // DenyWatch refuses a watch that still awaits approval and says whether
