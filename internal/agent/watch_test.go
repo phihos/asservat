@@ -25,41 +25,41 @@ func TestCrashes(t *testing.T) {
 	seen := map[string]string{}
 
 	set(corev1.ContainerStatus{Name: "app", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}})
-	if got := crashes(pod, seen); got != "" {
+	if got, _ := crashes(pod, seen); got != "" {
 		t.Fatal("a running container crashed:", got)
 	}
 	// The kubelet first shows the terminated container, then its successor
 	// with the termination as last state: one crash.
 	set(corev1.ContainerStatus{Name: "app", State: corev1.ContainerState{Terminated: terminated("c1", 137, "OOMKilled")}})
-	if got := crashes(pod, seen); got != "container app crashed: exit code 137, OOMKilled" {
+	if got, _ := crashes(pod, seen); got != "container app crashed: exit code 137, OOMKilled" {
 		t.Fatal(got)
 	}
 	set(corev1.ContainerStatus{Name: "app", RestartCount: 1, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}},
 		LastTerminationState: corev1.ContainerState{Terminated: terminated("c1", 137, "OOMKilled")}})
-	if got := crashes(pod, seen); got != "" {
+	if got, _ := crashes(pod, seen); got != "" {
 		t.Fatal("one crash reported twice:", got)
 	}
 	// Also when the kubelet fills in the time of the termination later.
 	pod.Status.ContainerStatuses[0].LastTerminationState.Terminated.FinishedAt = metav1.Now()
-	if got := crashes(pod, seen); got != "" {
+	if got, _ := crashes(pod, seen); got != "" {
 		t.Fatal("one crash reported twice:", got)
 	}
 	// The next crash of the same container, together with a sidecar's.
 	set(corev1.ContainerStatus{Name: "app", RestartCount: 2, State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
 		LastTerminationState: corev1.ContainerState{Terminated: terminated("c2", 1, "Error")}},
 		corev1.ContainerStatus{Name: "proxy", State: corev1.ContainerState{Terminated: terminated("p1", 2, "Error")}})
-	if got := crashes(pod, seen); got != "container app crashed: exit code 1, Error; container proxy crashed: exit code 2, Error" {
+	if got, _ := crashes(pod, seen); got != "container app crashed: exit code 1, Error; container proxy crashed: exit code 2, Error" {
 		t.Fatal(got)
 	}
 	// A clean exit and the stop of a deleted pod are no crashes.
 	set(corev1.ContainerStatus{Name: "job", State: corev1.ContainerState{Terminated: terminated("j1", 0, "Completed")}})
-	if got := crashes(pod, seen); got != "" {
+	if got, _ := crashes(pod, seen); got != "" {
 		t.Fatal("a completed container crashed:", got)
 	}
 	now := metav1.Now()
 	pod.DeletionTimestamp = &now
 	set(corev1.ContainerStatus{Name: "app", State: corev1.ContainerState{Terminated: terminated("c3", 143, "Error")}})
-	if got := crashes(pod, seen); got != "" {
+	if got, _ := crashes(pod, seen); got != "" {
 		t.Fatal("a deleted pod crashed:", got)
 	}
 }
@@ -81,7 +81,7 @@ func TestRingKeepsTheLastSecondsWithoutPayload(t *testing.T) {
 	record := 16 + 14 + 20 + 8
 	count := func(r *ring) (int, uint32) {
 		t.Helper()
-		got := r.snapshot(time.Time{})
+		got := r.snapshot(time.Time{}, time.Time{})
 		if !bytes.Equal(got[:24], stream[:24]) || (len(got)-24)%record != 0 || strings.Contains(string(got), "secret") {
 			t.Fatal("snapshot is not a pcap file of bare headers")
 		}
@@ -89,7 +89,7 @@ func TestRingKeepsTheLastSecondsWithoutPayload(t *testing.T) {
 	}
 
 	r := &ring{window: 30 * time.Second, limit: 1 << 20}
-	if r.snapshot(time.Time{}) != nil {
+	if r.snapshot(time.Time{}, time.Time{}) != nil {
 		t.Fatal("snapshot before the stream began")
 	}
 	if err := r.fill(bytes.NewReader(stream)); err != nil {
@@ -99,7 +99,7 @@ func TestRingKeepsTheLastSecondsWithoutPayload(t *testing.T) {
 		t.Fatal("window: packets", n, "from second", first)
 	}
 	// A capture takes the packets from a moment on: here the last ten seconds.
-	if got := r.snapshot(time.Unix(190, 0)); len(got) != 24+10*record || le.Uint32(got[24:]) != 190 {
+	if got := r.snapshot(time.Unix(190, 0), time.Time{}); len(got) != 24+10*record || le.Uint32(got[24:]) != 190 {
 		t.Fatal("packets from a moment on", (len(got)-24)/record)
 	}
 	// A watch that was approved for payload keeps whole packets.
@@ -107,7 +107,7 @@ func TestRingKeepsTheLastSecondsWithoutPayload(t *testing.T) {
 	if err := r.fill(bytes.NewReader(stream)); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.snapshot(time.Time{}); len(got) != 24+31*(16+len(packet)) || !strings.Contains(string(got), "secret payload") {
+	if got := r.snapshot(time.Time{}, time.Time{}); len(got) != 24+31*(16+len(packet)) || !strings.Contains(string(got), "secret payload") {
 		t.Fatal("payload ring", len(got))
 	}
 	// The byte limit drops the oldest packets first.
@@ -229,16 +229,16 @@ func TestRecentHoldsTheLastRecords(t *testing.T) {
 			size -= recordHead + len(listed[0])
 			listed = listed[1:]
 		}
-		if got := r.since(time.Time{}, nil); !bytes.Equal(got, bytes.Join(listed, nil)) {
+		if got := r.since(time.Time{}, time.Time{}, nil); !bytes.Equal(got, bytes.Join(listed, nil)) {
 			t.Fatalf("after %d records the buffer holds %d bytes, a list %d", i+1, len(got), len(bytes.Join(listed, nil)))
 		}
-		if got, want := r.since(at.Add(-2*time.Second), []byte("since")), bytes.Join(listed[max(0, len(listed)-3):], nil); string(got) != "since"+string(want) {
+		if got, want := r.since(at.Add(-2*time.Second), time.Time{}, []byte("since")), bytes.Join(listed[max(0, len(listed)-3):], nil); string(got) != "since"+string(want) {
 			t.Fatalf("after %d records: the last three seconds are %d bytes, in a list %d", i+1, len(got)-5, len(want))
 		}
 	}
 	// A record that the limit cannot hold is not kept, and costs nothing held.
 	r.add(start.Add(3000*time.Second), time.Hour, limit, make([]byte, limit))
-	if got := r.since(time.Time{}, nil); !bytes.Equal(got, bytes.Join(listed, nil)) || len(r.buf) > limit {
+	if got := r.since(time.Time{}, time.Time{}, nil); !bytes.Equal(got, bytes.Join(listed, nil)) || len(r.buf) > limit {
 		t.Fatal("after a record over the limit:", len(got), len(r.buf))
 	}
 }
@@ -276,10 +276,10 @@ func TestBuffersOfSmallRecordsHoldTheirLimit(t *testing.T) {
 	if most := uint64(ringBytes * 105 / 100); packets > most || calls > most {
 		t.Fatal("more than the limit")
 	}
-	if got := r.snapshot(time.Time{}); len(got) < ringBytes*3/4 || (len(got)-24)%76 != 0 {
+	if got := r.snapshot(time.Time{}, time.Time{}); len(got) < ringBytes*3/4 || (len(got)-24)%76 != 0 {
 		t.Fatal("packets in a full buffer:", len(got))
 	}
-	if got := l.since(time.Time{}); len(got) < ringBytes*3/4 || len(got)%100 != 0 {
+	if got := l.since(time.Time{}, time.Time{}); len(got) < ringBytes*3/4 || len(got)%100 != 0 {
 		t.Fatal("lines in a full buffer:", len(got))
 	}
 	runtime.KeepAlive(stream) // or the measure is short of what was read
@@ -297,39 +297,39 @@ func TestRestartsAndReadiness(t *testing.T) {
 	restart := api.Condition{Kind: api.OnRestart}
 	seen := map[string]string{}
 	container(3, nil)
-	if got := met(restart, pod, seen); got != "" {
+	if got, _ := met(restart, pod, seen); got != "" {
 		t.Fatal("the restarts before the watch:", got)
 	}
-	if got := met(restart, pod, seen); got != "" {
+	if got, _ := met(restart, pod, seen); got != "" {
 		t.Fatal("no change:", got)
 	}
 	// The count rises before the new instance runs: the report waits for it.
 	container(4, &corev1.ContainerStateTerminated{ExitCode: 0, Reason: "Completed"})
-	if got := met(restart, pod, seen); got != "" {
+	if got, _ := met(restart, pod, seen); got != "" {
 		t.Fatal("a restart whose new instance does not run yet:", got)
 	}
 	pod.Status.ContainerStatuses[0].State.Running = &corev1.ContainerStateRunning{}
-	if got := met(restart, pod, seen); got != "container app was restarted: it ended with exit code 0, Completed" {
+	if got, _ := met(restart, pod, seen); got != "container app was restarted: it ended with exit code 0, Completed" {
 		t.Fatal(got)
 	}
 	// A crash watch does not report that clean exit.
-	if got := met(api.Condition{}, pod, map[string]string{}); got != "" {
+	if got, _ := met(api.Condition{}, pod, map[string]string{}); got != "" {
 		t.Fatal("a clean exit as a crash:", got)
 	}
 	// A container in a crash loop may never be seen running: its restart is
 	// reported when the next one shows that it went on.
 	container(5, &corev1.ContainerStateTerminated{ExitCode: 1, Reason: "Error"})
-	if got := met(restart, pod, seen); got != "" {
+	if got, _ := met(restart, pod, seen); got != "" {
 		t.Fatal("a restart whose new instance does not run yet:", got)
 	}
-	if got := met(restart, pod, seen); got != "" {
+	if got, _ := met(restart, pod, seen); got != "" {
 		t.Fatal("the same state again:", got)
 	}
 	container(6, &corev1.ContainerStateTerminated{ExitCode: 1, Reason: "Error"})
-	if got := met(restart, pod, seen); got != "container app was restarted: it ended with exit code 1, Error" {
+	if got, _ := met(restart, pod, seen); got != "container app was restarted: it ended with exit code 1, Error" {
 		t.Fatal("a crash loop:", got)
 	}
-	if got := met(restart, pod, seen); got != "" {
+	if got, _ := met(restart, pod, seen); got != "" {
 		t.Fatal("reported twice:", got)
 	}
 
@@ -339,18 +339,18 @@ func TestRestartsAndReadiness(t *testing.T) {
 	unready := api.Condition{Kind: api.OnNotReady}
 	seen = map[string]string{}
 	ready(corev1.ConditionFalse, "containers with unready status: [app]")
-	if got := met(unready, pod, seen); got != "" {
+	if got, _ := met(unready, pod, seen); got != "" {
 		t.Fatal("a pod that was not ready when first seen:", got)
 	}
 	ready(corev1.ConditionTrue, "")
-	if got := met(unready, pod, seen); got != "" {
+	if got, _ := met(unready, pod, seen); got != "" {
 		t.Fatal("a pod that became ready:", got)
 	}
 	ready(corev1.ConditionFalse, "containers with unready status: [app]")
-	if got := met(unready, pod, seen); got != "pod is not ready any more: containers with unready status: [app]" {
+	if got, _ := met(unready, pod, seen); got != "pod is not ready any more: containers with unready status: [app]" {
 		t.Fatal(got)
 	}
-	if got := met(unready, pod, seen); got != "" {
+	if got, _ := met(unready, pod, seen); got != "" {
 		t.Fatal("reported twice:", got)
 	}
 	// Ready again and then stopped on purpose: no report.
@@ -359,7 +359,7 @@ func TestRestartsAndReadiness(t *testing.T) {
 	now := metav1.Now()
 	pod.DeletionTimestamp = &now
 	ready(corev1.ConditionFalse, "")
-	if got := met(unready, pod, seen); got != "" {
+	if got, _ := met(unready, pod, seen); got != "" {
 		t.Fatal("a deleted pod:", got)
 	}
 }
@@ -388,15 +388,15 @@ func TestMatchLines(t *testing.T) {
 func TestLinesKeepTheLastOfAStream(t *testing.T) {
 	l := &lines{window: time.Hour, limit: 80} // four lines and their heads fit, or two of the longer ones
 	l.fill(strings.NewReader("one\ntwo\nthree\nwithout an end"))
-	if got := string(l.since(time.Time{})); got != "one\ntwo\nthree\nwithout an end" {
+	if got := string(l.since(time.Time{}, time.Time{})); got != "one\ntwo\nthree\nwithout an end" {
 		t.Fatalf("%q", got)
 	}
-	if got := l.since(time.Now().Add(time.Minute)); len(got) != 0 {
+	if got := l.since(time.Now().Add(time.Minute), time.Time{}); len(got) != 0 {
 		t.Fatalf("lines of the future: %q", got)
 	}
 	// Over the limit the oldest go.
 	l.fill(strings.NewReader(strings.Repeat("a line of twenty-two\n", 10)))
-	if got := string(l.since(time.Time{})); got != strings.Repeat("a line of twenty-two\n", 2) {
+	if got := string(l.since(time.Time{}, time.Time{})); got != strings.Repeat("a line of twenty-two\n", 2) {
 		t.Fatalf("over the limit: %q", got)
 	}
 	// Out of the window they go as well.
@@ -404,7 +404,7 @@ func TestLinesKeepTheLastOfAStream(t *testing.T) {
 	old.fill(strings.NewReader("early\n"))
 	time.Sleep(5 * time.Millisecond)
 	old.fill(strings.NewReader("late\n"))
-	if got := string(old.since(time.Time{})); got != "late\n" {
+	if got := string(old.since(time.Time{}, time.Time{})); got != "late\n" {
 		t.Fatalf("out of the window: %q", got)
 	}
 }

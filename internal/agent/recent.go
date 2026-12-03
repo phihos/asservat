@@ -56,11 +56,15 @@ func (r *recent) add(at time.Time, window time.Duration, limit int, parts ...[]b
 	}
 }
 
-// since appends the records from a moment on to out, oldest first.
-func (r *recent) since(from time.Time, out []byte) []byte {
+// since appends records from the start up to the exclusive end, oldest first.
+// A zero end includes everything still buffered after the start.
+func (r *recent) since(from, until time.Time, out []byte) []byte {
 	found := false
 	for at, left := r.first, r.used; left > 0; {
 		then, length := r.head(at)
+		if !until.IsZero() && !then.Before(until) {
+			break
+		}
 		at = r.wrapped(at + recordHead)
 		if found = found || !then.Before(from); found {
 			n := min(length, len(r.buf)-at)

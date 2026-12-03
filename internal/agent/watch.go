@@ -141,6 +141,15 @@ func (a *Agent) observe(agent, ctx context.Context, w api.Watch) {
 		}
 	}()
 	changed := func(pod *corev1.Pod, known bool) {
+		message, at := met(w.When, pod, seen)
+		var triggerID string
+		if known && message != "" {
+			triggerID = uuid.NewString()
+			if w.When.Crash() {
+				// Save the crashed instance before trace can attach to its successor.
+				a.saveCrashBuffers(w, pod.Name, triggerID, at)
+			}
+		}
 		if packets := w.Recording(api.KindPcap); packets != nil && packets.Buffers() {
 			a.buffer(ctx, w, *packets, pod)
 		}
@@ -188,8 +197,13 @@ func (a *Agent) observe(agent, ctx context.Context, w api.Watch) {
 			}
 			return
 		}
-		if message := met(w.When, pod, seen); message != "" && known {
-			go a.trigger(agent, w, pod, message)
+		if triggerID != "" {
+			go func() {
+				if w.Recording(api.KindCoredump) != nil && w.When.Crash() && a.Cores != "" {
+					a.Cores.take(string(pod.UID), triggerID)
+				}
+				a.tell(agent, w, pod, triggerID, message)
+			}()
 		}
 	}
 	gone := func(pod *corev1.Pod) {
@@ -248,19 +262,18 @@ func (a *Agent) observe(agent, ctx context.Context, w api.Watch) {
 	cache.ShutDownEventHandler(pods, told)
 }
 
-// met describes how the pod has come to meet a condition since the last
-// call, or returns "". seen remembers what was reported and the state the
-// pod was in.
-func met(when api.Condition, pod *corev1.Pod, seen map[string]string) string {
+// met describes a newly met condition and, for a crash, the last termination
+// time in the report. seen remembers what has already been reported.
+func met(when api.Condition, pod *corev1.Pod, seen map[string]string) (string, time.Time) {
 	switch when.Kind {
 	case api.OnRestart:
-		return restarts(pod, seen)
+		return restarts(pod, seen), time.Time{}
 	case api.OnNotReady:
-		return unready(pod, seen)
+		return unready(pod, seen), time.Time{}
 	case api.OnCrash, "":
 		return crashes(pod, seen)
 	default: // told by something else than the agent, such as an alert
-		return ""
+		return "", time.Time{}
 	}
 }
 
@@ -325,11 +338,12 @@ func unready(pod *corev1.Pod, seen map[string]string) string {
 // killed for exceeding the memory limit. seen remembers the reported
 // terminations. A pod that is being deleted has no crashes: its containers
 // are stopped on purpose.
-func crashes(pod *corev1.Pod, seen map[string]string) string {
+func crashes(pod *corev1.Pod, seen map[string]string) (string, time.Time) {
 	if pod.DeletionTimestamp != nil {
-		return ""
+		return "", time.Time{}
 	}
 	var out []string
+	var latest time.Time
 	for _, s := range append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...) {
 		t := s.State.Terminated
 		if t == nil {
@@ -348,38 +362,47 @@ func crashes(pod *corev1.Pod, seen map[string]string) string {
 			continue
 		}
 		seen[key] = instance
+		if t.FinishedAt.After(latest) {
+			latest = t.FinishedAt.Time
+		}
 		out = append(out, fmt.Sprintf("container %s crashed: exit code %d, %s", s.Name, t.ExitCode, t.Reason))
 	}
-	return strings.Join(out, "; ")
+	return strings.Join(out, "; "), latest
 }
 
-// trigger reports to the hub that a pod met the watch's condition; the hub
-// answers with a capture task for the pod. The packets from before and, after
-// a crash, the cores of the crashed processes are set aside for that task.
-func (a *Agent) trigger(ctx context.Context, w api.Watch, crashed *corev1.Pod, message string) {
-	id := uuid.NewString()
-	if w.Recording(api.KindCoredump) != nil && w.When.Crash() && a.Cores != "" {
-		a.Cores.take(string(crashed.UID), id)
+// trigger reports a condition observed directly by the agent.
+func (a *Agent) trigger(ctx context.Context, w api.Watch, pod *corev1.Pod, message string) {
+	a.tell(ctx, w, pod, uuid.NewString(), message)
+}
+
+// saveCrashBuffers sets aside the evidence for a trigger before the restarted
+// process can replace it. Kubernetes reports container termination to the second.
+func (a *Agent) saveCrashBuffers(w api.Watch, pod, id string, at time.Time) {
+	var until time.Time
+	if at.IsZero() {
+		at = time.Now()
+	} else {
+		until = at.Truncate(time.Second).Add(time.Second)
 	}
-	a.tell(ctx, w, crashed, id, message)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if r := a.rings[w.ID+"/"+pod]; r != nil {
+		a.snapshots[id] = r.snapshot(at.Add(-r.before), until)
+	}
+	if l := a.traces[w.ID+"/"+pod]; l != nil {
+		// An ended trace can contain exit lines read from the pipe just
+		// after the reported second. A still-running trace can also
+		// belong to a different container in the pod.
+		if l.ended.Load() {
+			until = time.Time{}
+		}
+		a.calls[id] = setAside{name: l.name, content: l.since(at.Add(-l.before), until)}
+	}
 }
 
-// tell is trigger for a report whose cores, if it has any, are set aside
-// under id already.
+// tell reports a trigger whose buffered recordings have already been set aside.
 func (a *Agent) tell(ctx context.Context, w api.Watch, crashed *corev1.Pod, id, message string) (recorded bool) {
 	pod := crashed.Name
-	// After a crash the packets up to it are set aside. A pod that goes on
-	// is recorded on by its buffer, which the capture reads when it is done.
-	a.mu.Lock()
-	if r := a.rings[w.ID+"/"+pod]; r != nil && w.When.Crash() {
-		a.snapshots[id] = r.snapshot(time.Now().Add(-r.before))
-	}
-	// Likewise the system calls up to the crash: the trace starts anew with
-	// the restarted process.
-	if l := a.traces[w.ID+"/"+pod]; l != nil && w.When.Crash() {
-		a.calls[id] = setAside{name: l.name, content: l.since(time.Now().Add(-l.before))}
-	}
-	a.mu.Unlock()
 	slog.Info("watch met", "watch", w.ID, "pod", pod, "message", message)
 	if err := a.post(ctx, "/agent/watches/"+w.ID+"/trigger", api.Trigger{ID: id, Pod: pod, Node: a.Node, Message: message}); err != nil {
 		// Also when the watch ended with another pod's report.
@@ -494,14 +517,14 @@ func (r *ring) fill(src io.Reader) error {
 
 // snapshot returns the buffered packets from a moment on as a pcap file, or
 // nil before the stream began.
-func (r *ring) snapshot(from time.Time) []byte {
+func (r *ring) snapshot(from, until time.Time) []byte {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.header == nil {
 		return nil
 	}
 	// From the beginning of the moment's second: packets are held by the second.
-	return r.packets.since(time.Unix(from.Unix(), 0), slices.Clone(r.header))
+	return r.packets.since(time.Unix(from.Unix(), 0), until, slices.Clone(r.header))
 }
 
 // setAside is a file's content that the agent kept at a crash, for the
@@ -544,10 +567,10 @@ func (l *lines) fill(src io.Reader) {
 }
 
 // since returns the lines read from a moment on.
-func (l *lines) since(from time.Time) []byte {
+func (l *lines) since(from, until time.Time) []byte {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.text.since(from, nil)
+	return l.text.since(from, until, nil)
 }
 
 // trace keeps tracing the system calls of the pod's process for a watch,

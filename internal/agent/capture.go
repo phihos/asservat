@@ -198,7 +198,7 @@ func (a *Agent) recording(ctx, frame context.Context, id string, t api.TaskAssig
 					case <-time.After(duration):
 					}
 				}
-				packets = ring.snapshot(from)
+				packets = ring.snapshot(from, time.Time{})
 			}
 			if packets == nil {
 				return errors.New("the node agent holds no packets of this pod from before the watch's condition was met")
@@ -236,7 +236,7 @@ func (a *Agent) recording(ctx, frame context.Context, id string, t api.TaskAssig
 					case <-time.After(duration):
 					}
 				}
-				calls = setAside{name: traced.name, content: traced.since(from)}
+				calls = setAside{name: traced.name, content: traced.since(from, time.Time{})}
 			}
 			if len(calls.content) == 0 {
 				return errors.New("the node agent holds no system calls of this pod from before the watch's condition was met")
