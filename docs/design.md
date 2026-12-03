@@ -140,8 +140,9 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
    checks the current expiry as it locks the capture for deletion, so an
    extension granted after the expiry scan still takes effect. With
    `days: 0` it is the retention's again, which deletes it at once if its
-   time has passed. Without this, the way to keep evidence was to download
-   it, which takes it out of Asservat's control.
+   time has passed. The release response reports the restored expiry even if
+   retention deletes the capture before the reply. Without a hold, the way to
+   keep evidence was to download it, which takes it out of Asservat's control.
 
 While a capture runs, the agent reports how each recording of each pod gets
 on (waiting, running, completed, failed), and the hub says how much of the

@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http/httptest"
 	"slices"
@@ -181,7 +182,7 @@ func TestRetentionPreservesCaptureKeptAfterExpiryScan(t *testing.T) {
 	ctx := t.Context()
 	store := OpenTestStore(t)
 	h := Hub{Config: Config{Store: store}}
-	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateCompleted, ExpiresAt: time.Now().Add(-time.Hour)}
+	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateCompleted, ExpiresAt: time.Now().Add(-time.Hour).Truncate(time.Microsecond)}
 	if err := store.CreateCapture(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -203,8 +204,8 @@ func TestRetentionPreservesCaptureKeptAfterExpiryScan(t *testing.T) {
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("expiry audit for a kept capture: %+v, %v", entries, err)
 	}
-	if released, err := store.Release(ctx, c.ID); !released || err != nil {
-		t.Fatalf("release: %v, %v", released, err)
+	if expires, err := store.Release(ctx, c.ID); err != nil || !expires.Equal(c.ExpiresAt) {
+		t.Fatalf("restored expiry: %v, %v", expires, err)
 	}
 	for range 2 {
 		if err := h.remove(ctx, api.Capture{ID: c.ID}, "retention", expireAction); err != nil {
@@ -247,5 +248,43 @@ func TestShorteningAHoldReschedulesRetention(t *testing.T) {
 	case <-h.changed:
 	default:
 		t.Fatal("retention is still waiting for the old deadline")
+	}
+}
+
+func TestReleaseReturnsRestoredExpiryAfterRetentionDeletesCapture(t *testing.T) {
+	ctx := t.Context()
+	store := OpenTestStore(t)
+	expired := time.Now().Add(-time.Hour).UTC().Truncate(time.Microsecond)
+	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateCompleted, ExpiresAt: expired}
+	if err := store.CreateCapture(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	defer store.DeleteCapture(ctx, c.ID)
+	if ok, err := store.Keep(ctx, c.ID, time.Now().Add(24*time.Hour), "admin", "investigating"); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	h := Hub{Config: Config{Store: store}}
+	// The restored deadline is already due. Retention wins before the handler replies.
+	store.audited = func() {
+		store.audited = nil
+		if err := h.remove(ctx, api.Capture{ID: c.ID}, "retention", expireAction); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := httptest.NewRequestWithContext(ctx, "POST", "/", strings.NewReader(`{"days":0}`))
+	req.SetPathValue("id", c.ID)
+	res := httptest.NewRecorder()
+	if err := h.keepCapture(res, req, User{Name: "admin", Admin: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Capture(ctx, c.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("capture after retention: %v", err)
+	}
+	var got api.Capture
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != c.ID || got.KeptBy != "" || got.KeptReason != "" || !got.ExpiresAt.Equal(expired) {
+		t.Fatalf("released capture has expiry %s, held by %q for %q; want %s and no hold", got.ExpiresAt, got.KeptBy, got.KeptReason, expired)
 	}
 }

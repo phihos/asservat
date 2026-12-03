@@ -834,12 +834,12 @@ func (h *Hub) keepCapture(w http.ResponseWriter, r *http.Request, u User) error 
 	if in.Days == 0 {
 		// Only what is kept is released, and to the time it had before:
 		// nothing expires earlier for it than it would have.
-		released, err := h.Store.Release(r.Context(), c.ID)
+		expires, err := h.Store.Release(r.Context(), c.ID)
+		if errors.Is(err, ErrNotFound) {
+			return errStatus{http.StatusConflict, "nobody keeps this capture"}
+		}
 		if err != nil {
 			return err
-		}
-		if !released {
-			return errStatus{http.StatusConflict, "nobody keeps this capture"}
 		}
 		err = h.Store.Audit(r.Context(), u.Name, "capture.release", c.ID, nil)
 		h.Wake() // the restored expiry may already be due
@@ -847,14 +847,8 @@ func (h *Hub) keepCapture(w http.ResponseWriter, r *http.Request, u User) error 
 			return err
 		}
 		h.notify(c.ID)
-		now, err := h.Store.Capture(r.Context(), c.ID)
-		if errors.Is(err, ErrNotFound) {
-			return reply(w, c) // its time had passed: it is gone already
-		}
-		if err != nil {
-			return err
-		}
-		return reply(w, now)
+		c.ExpiresAt, c.KeptBy, c.KeptReason = expires, "", ""
+		return reply(w, c)
 	}
 	switch {
 	case most == 0:
