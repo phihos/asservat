@@ -589,10 +589,11 @@ func (a storedArtifact) stored() int64 {
 }
 
 // AddArtifact records a stored file of a capture that is still open. It
-// reports false when the capture has ended or is gone.
+// reports false when the capture has ended, is gone, or already has the name.
 func (s *Store) AddArtifact(ctx context.Context, capture string, a storedArtifact) (bool, error) {
 	tag, err := s.db.Exec(ctx, `INSERT INTO artifacts(capture_id, name, size, sha256, blob, wrapped_key, packed, stored)
- SELECT id, $2, $3, $4, $5, $6, $7, $8 FROM captures WHERE id = $1::uuid AND state IN ('Queued','Running') FOR SHARE`, capture, a.Name, a.Size, a.SHA256, a.Blob, a.Key, a.Packed, a.stored())
+ SELECT id, $2, $3, $4, $5, $6, $7, $8 FROM captures WHERE id = $1::uuid AND state IN ('Queued','Running') FOR SHARE
+ ON CONFLICT (capture_id, name) DO NOTHING`, capture, a.Name, a.Size, a.SHA256, a.Blob, a.Key, a.Packed, a.stored())
 	return tag.RowsAffected() == 1, err
 }
 

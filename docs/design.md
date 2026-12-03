@@ -1419,7 +1419,9 @@ files asks first.
   as during an upgrade, reports its result when its agent's stream to the
   hub is open again, and counts as running until then. A file that rests
   on the node, as a core or a trace that was set aside does, is uploaded
-  again from its beginning then. What a tool writes while it runs (packets,
+  again from its beginning then. If the hub already stored it and its reply was
+  lost, it acknowledges the repeat upload. Different bytes under the same name
+  are refused and the original file stays available. What a tool writes while it runs (packets,
   a profile from an endpoint) cannot be read again: a hub that is told to
   stop therefore ends the running captures as a user's stop does and waits
   for connected agents to finish sending their files, including when a user

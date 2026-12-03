@@ -431,12 +431,22 @@ func (h *Hub) agentUpload(w http.ResponseWriter, r *http.Request, cluster string
 	}
 	added, err := h.Store.AddArtifact(r.Context(), c.ID, a)
 	if err != nil || !added {
-		// The capture ended or was deleted while the file streamed.
 		h.Blobs.Delete(context.WithoutCancel(r.Context()), a.Blob)
-		if err == nil {
-			err = errStatus{http.StatusConflict, "the capture has ended"}
+		if err != nil {
+			return err
 		}
-		return err
+		// A retry after a lost reply can find its first upload already indexed.
+		existing, err := h.Store.Artifact(r.Context(), c.ID, a.Name)
+		if errors.Is(err, ErrNotFound) {
+			return errStatus{http.StatusConflict, "the capture has ended"}
+		}
+		if err != nil {
+			return err
+		}
+		if existing.SHA256 != a.SHA256 || existing.Size != a.Size {
+			return errStatus{http.StatusConflict, "the capture already has a different file with that name"}
+		}
+		return nil
 	}
 	h.notify(c.ID)
 	// The program's files come last of a core: with them here, the hub adds
