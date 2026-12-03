@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -37,13 +38,21 @@ type agents struct {
 	mu      sync.Mutex
 	streams map[string]map[string]agentStream // cluster -> node -> stream
 	replies map[string]chan api.Reply         // cluster + query ID -> waiting caller
+	// Number reads before querying PostgreSQL. Under mu, watchSent tracks
+	// the most recent successful refresh delivered to each cluster.
+	watchRead atomic.Uint64
+	watchSent map[string]uint64
 	// clusters names the clusters of the installation, where it has any:
 	// one that is asked about and is none of them is told so.
 	clusters []string
 }
 
 func newAgents() *agents {
-	return &agents{streams: map[string]map[string]agentStream{}, replies: map[string]chan api.Reply{}}
+	return &agents{
+		streams:   map[string]map[string]agentStream{},
+		replies:   map[string]chan api.Reply{},
+		watchSent: map[string]uint64{},
+	}
 }
 
 func (a *agents) connect(cluster, node, version string) chan api.Command {
@@ -132,10 +141,15 @@ func (a *agents) send(cluster, node string, c api.Command) bool {
 	return sendToNode(a.streams[cluster], node, c) != nil
 }
 
-// broadcast enqueues the same command on each connected stream of a cluster.
-func (a *agents) broadcast(cluster string, c api.Command) {
+// broadcastWatches sends a snapshot unless a later read has already been sent.
+func (a *agents) broadcastWatches(cluster string, read uint64, list []api.Watch) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if read <= a.watchSent[cluster] {
+		return
+	}
+	a.watchSent[cluster] = read
+	c := api.Command{Type: "watches", Watches: list}
 	streams := a.streams[cluster]
 	for node := range streams {
 		sendToNode(streams, node, c)

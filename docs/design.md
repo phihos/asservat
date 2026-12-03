@@ -263,7 +263,8 @@ it. The other caller receives the usual response for a watch that has ended.
    it, by the same rules as a capture. The approval precedes the event, so
    it covers the captures that the watch creates.
 2. The hub sends the cluster's watches to its agents, and again whenever they
-   change or an agent connects. Each agent follows the pods of its node
+   change or an agent connects. Overlapping refreshes cannot replace a
+   newer broadcast with an older one. Each agent follows the pods of its node
    through one Kubernetes watch, however many watches wait, and tells each
    watch of its workload's pods.
 3. The agent reports a pod that meets the condition, and the hub creates the
