@@ -17,6 +17,18 @@ import (
 	"asservat.local/asservat/internal/api"
 )
 
+func TestEndedTraceIncludesLateReadExitLine(t *testing.T) {
+	crash := time.Unix(100, 0)
+	trace := &lines{before: 5 * time.Second}
+	trace.text.add(crash.Add(1003*time.Millisecond), time.Minute, 4096, []byte("+++ exited with 3 +++\n"))
+	trace.ended.Store(true)
+	a := Agent{traces: map[string]*lines{"watch/pod": trace}, calls: map[string]setAside{}}
+	a.saveCrashBuffers(api.Watch{ID: "watch"}, "pod", "trigger", crash)
+	if got := string(a.calls["trigger"].content); got != "+++ exited with 3 +++\n" {
+		t.Fatalf("exit line read after the reported second = %q", got)
+	}
+}
+
 func TestCrashTraceWindowSurvivesDelayedPodUpdate(t *testing.T) {
 	const window = 5 * time.Second
 	crash := time.Now().Add(-2 * window).Truncate(time.Second)

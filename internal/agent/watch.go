@@ -390,6 +390,12 @@ func (a *Agent) saveCrashBuffers(w api.Watch, pod, id string, at time.Time) {
 		a.snapshots[id] = r.snapshot(at.Add(-r.before), until)
 	}
 	if l := a.traces[w.ID+"/"+pod]; l != nil {
+		// An ended trace can contain exit lines read from the pipe just
+		// after the reported second. A still-running trace can also
+		// belong to a different container in the pod.
+		if l.ended.Load() {
+			until = time.Time{}
+		}
 		a.calls[id] = setAside{name: l.name, content: l.since(at.Add(-l.before), until)}
 	}
 }

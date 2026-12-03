@@ -363,7 +363,7 @@ each per pod. A capture of the watch takes the seconds before it and then
 the time frame after it, in one file; after a crash only the seconds
 before. The agent uses the container termination time Kubernetes reports
 when available, including its final second. It saves the buffered packets
-and system calls before tracing a restarted process. A trace then ends with the lines of the process's death. A recording that is not
+and system calls before tracing a restarted process. For a trace that has ended, it keeps the final lines even if the agent read them after the reported second. A recording that is not
 kept running starts with the capture, as in a capture made by hand. A watch
 ends with the report of its last time; the agent goes on observing it for
 its time frame and half a minute more, so that the capture which that
