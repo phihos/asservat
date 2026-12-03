@@ -814,8 +814,6 @@ func (h *Hub) own(ctx context.Context, u User, id string) (api.Capture, error) {
 	return c, err
 }
 
-// shareCapture shares a capture with everyone who may capture in its
-// namespace, or takes that back.
 // keepCapture keeps one capture beyond the retention, for an administrator:
 // {"days": 30, "reason": "..."} keeps it for that many days from now, at
 // the most what the installation allows, once it has ended; {"days": 0}
@@ -884,6 +882,8 @@ func (h *Hub) keepCapture(w http.ResponseWriter, r *http.Request, u User) error 
 	return reply(w, c)
 }
 
+// shareCapture shares a capture with everyone who may capture in its
+// namespace, or takes that back.
 func (h *Hub) shareCapture(w http.ResponseWriter, r *http.Request, u User) error {
 	var in struct{ Shared bool }
 	if err := decode(r, &in); err != nil {
