@@ -1002,6 +1002,10 @@ opens. The reader can load older captures a page at a time. An open
 comparison closes when either input capture is deleted or the viewer loses
 access to it because sharing ends.
 
+When opening one file, the hub reads the capture metadata needed to check
+access and interpret the recording, and the record for that file. Looking up
+one file does not enumerate the capture's other files or pod tasks.
+
 A packet capture or a profile is not sent to the browser. It is opened as a
 **view**.
 Navigating away from a tool-backed viewer releases its stream and tool.
