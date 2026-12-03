@@ -1387,15 +1387,15 @@ func (h *Hub) deleteCapture(w http.ResponseWriter, r *http.Request, u User) erro
 	if err != nil {
 		return err
 	}
-	h.sendCaptureControl(c, "cancel")
-	return h.remove(r.Context(), c.ID, u.Name, "capture.delete")
+	return h.remove(r.Context(), c, u.Name, "capture.delete")
 }
 
 const expireAction = "capture.expire"
 
-// remove deletes a capture's rows and then its blobs.
-func (h *Hub) remove(ctx context.Context, id, actor, action string) error {
-	blobs, err := h.Store.deleteCapture(ctx, id, action == expireAction)
+// remove deletes a capture before canceling its tasks and deleting its blobs.
+// An expiry scan supplies only the capture ID.
+func (h *Hub) remove(ctx context.Context, c api.Capture, actor, action string) error {
+	blobs, err := h.Store.deleteCapture(ctx, c.ID, action == expireAction)
 	if errors.Is(err, ErrNotFound) {
 		return nil
 	}
@@ -1405,14 +1405,15 @@ func (h *Hub) remove(ctx context.Context, id, actor, action string) error {
 	// The rows that identified these blobs are gone. Finish cleanup and
 	// record who deleted them even if the request or retention loop ends.
 	ctx = context.WithoutCancel(ctx)
-	h.views.endOf(id, false)
+	h.sendCaptureControl(c, "cancel")
+	h.views.endOf(c.ID, false)
 	for _, b := range blobs {
 		if err := h.Blobs.Delete(ctx, b); err != nil {
 			slog.Error("blob not deleted", "blob", b, "error", err)
 		}
 	}
-	h.notify(id)
-	return h.Store.Audit(ctx, actor, action, id, nil)
+	h.notify(c.ID)
+	return h.Store.Audit(ctx, actor, action, c.ID, nil)
 }
 
 func (h *Hub) download(w http.ResponseWriter, r *http.Request, u User) error {
@@ -1640,7 +1641,7 @@ func (h *Hub) RunRetention(ctx context.Context) {
 	for {
 		ids, next, err := h.Store.Expired(ctx)
 		for _, id := range ids {
-			if e := h.remove(ctx, id, "retention", expireAction); e != nil {
+			if e := h.remove(ctx, api.Capture{ID: id}, "retention", expireAction); e != nil {
 				err = e
 			}
 		}
