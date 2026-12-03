@@ -1203,13 +1203,14 @@ func (h *Hub) Decide(ctx context.Context, u User, id, state, why string) (api.Ca
 	if state == api.StateQueued && slices.Contains(c.Approvals, u.Name) {
 		return c, errStatus{http.StatusConflict, "you have approved this request; it needs another person's approval"}
 	}
-	ok, err := h.Store.Decide(ctx, id, u.Name, state, h.needed(), why)
+	decided, err := h.Store.Decide(ctx, id, u.Name, state, h.needed(), why)
 	if err != nil {
 		return c, err
 	}
-	if !ok {
+	if decided == "" {
 		return c, errStatus{http.StatusConflict, "the capture is not awaiting approval"}
 	}
+	ctx = context.WithoutCancel(ctx)
 	action := "capture.approve"
 	if state == api.StateDenied {
 		action = "capture.deny"
@@ -1224,7 +1225,7 @@ func (h *Hub) Decide(ctx context.Context, u User, id, state, why string) (api.Ca
 	h.notify(id)
 	now, err := h.Store.Capture(ctx, id)
 	// It starts with the last of the approvals it needs.
-	if err == nil && state == api.StateQueued && now.State == api.StateQueued {
+	if err == nil && decided == api.StateQueued && now.State == api.StateQueued {
 		h.dispatch(now)
 	}
 	return now, err

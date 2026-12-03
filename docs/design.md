@@ -1214,7 +1214,9 @@ files asks first.
   ignores older replies when refreshing the list of pending approvals. If
   that list cannot load, it hides the old controls and shows the error. A
   successful refresh restores the current list. Their
-  approvals and administrators' count alike where several are needed. A
+  approvals and administrators' count alike where several are needed. Only
+  the approval that queues the capture sends its tasks. The hub finishes
+  dispatch after that decision commits even if the approver disconnects. A
   cluster whose agents do not answer lets nobody but administrators
   approve.
 - A request that waits says whom to ask. The hub tells nobody outside

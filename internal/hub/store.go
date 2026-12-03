@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"asservat.local/asservat/internal/api"
@@ -358,33 +357,34 @@ func names(list []string) []string {
 const approved = `approvals = approvals || ARRAY[$2::text],
  approver = CASE WHEN cardinality(approvals) + 1 >= $3 THEN array_to_string(approvals || ARRAY[$2::text], ', ') ELSE '' END`
 
-// Decide records one person's word on a capture that awaits approval: a
-// refusal denies it, an approval starts it once it has as many as needed.
-// It reports false when the capture was already decided, or approved by
-// this person.
-func (s *Store) Decide(ctx context.Context, id, approver, state string, needed int, why string) (bool, error) {
+// Decide returns the state written by this decision. An empty state means
+// the capture was already decided or this person already approved it.
+func (s *Store) Decide(ctx context.Context, id, approver, state string, needed int, why string) (string, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	defer tx.Rollback(ctx)
-	var tag pgconn.CommandTag
+	var result string
 	if state == api.StateDenied {
-		tag, err = tx.Exec(ctx, `UPDATE captures SET state = 'Denied', approver = $2, message = $3, finished_at = now() WHERE id = $1::uuid AND state = 'PendingApproval'`, id, approver, why)
+		err = tx.QueryRow(ctx, `UPDATE captures SET state = 'Denied', approver = $2, message = $3, finished_at = now() WHERE id = $1::uuid AND state = 'PendingApproval' RETURNING state`, id, approver, why).Scan(&result)
 	} else {
-		tag, err = tx.Exec(ctx, `UPDATE captures SET `+approved+`,
+		err = tx.QueryRow(ctx, `UPDATE captures SET `+approved+`,
  state = CASE WHEN cardinality(approvals) + 1 >= $3 THEN $4 ELSE state END
- WHERE id = $1::uuid AND state = 'PendingApproval' AND NOT ($2 = ANY(approvals))`, id, approver, needed, state)
+ WHERE id = $1::uuid AND state = 'PendingApproval' AND NOT ($2 = ANY(approvals)) RETURNING state`, id, approver, needed, state).Scan(&result)
 	}
-	if err != nil || tag.RowsAffected() == 0 {
-		return false, err
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
 	}
-	if state == api.StateDenied {
+	if err != nil {
+		return "", err
+	}
+	if result == api.StateDenied {
 		if _, err := tx.Exec(ctx, `UPDATE tasks SET state = 'Cancelled' WHERE capture_id = $1::uuid`, id); err != nil {
-			return false, err
+			return "", err
 		}
 	}
-	return true, tx.Commit(ctx)
+	return result, tx.Commit(context.WithoutCancel(ctx))
 }
 
 // Cancel ends a capture that has not finished and returns whether it did.
