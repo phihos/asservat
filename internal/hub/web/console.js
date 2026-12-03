@@ -952,43 +952,52 @@ function loadCaptures(live = false) {
   return loadCapturePage();
 }
 
-async function loadCapturePage() {
+let capturePageEnd = null;
+async function loadCapturePage(older = false) {
   // The hub looks for the words, among all captures: the pages that are loaded here are the newest of what it found.
   // So it does with those in progress and those that have ended.
   const words = $('captureFind').value.split(/\s+/).filter(Boolean), asked = new URLSearchParams(words.length ? {q: words.join(' ')} : {});
   if (captureFilter !== 'all') asked.set('state', captureFilter);
   // Every letter of a search asks anew, and an answer may come after that to a later question: only the last one asked is shown.
+  // Append only to the current snapshot. A search or live refresh already in flight
+  // needs to finish with all the requested pages, including the newly requested one.
+  const append = older && !sought && capturePageEnd?.read === capturesAsked;
+  const previousPages = pages;
+  if (older) pages++;
   const mine = ++capturesAsked;
-  const all = [];
-  let lookingFor = sought;
-  for (let i = 0; i < pages; i++) {
-    if (all.length) {
-      const last = all.at(-1);
+  const list = [];
+  let last = append ? capturePageEnd : null, lookingFor = sought, more = false;
+  for (let i = append ? previousPages : 0; i < pages; i++) {
+    if (last) {
       asked.set('before', last.createdAt);
       asked.set('beforeNumber', last.number);
     }
     const page = await call('GET', '/api/captures' + (asked.size ? '?' + asked : '')).catch(err => {
-      if (mine === capturesAsked) throw err;
+      if (mine === capturesAsked) {
+        if (older) pages = previousPages;
+        throw err;
+      }
     });
-    // Asked anew meanwhile: this answer changes nothing, also not how many pages are loaded.
     if (mine !== capturesAsked) return;
-    all.push(...page);
-    if (page.length < pageSize) { pages = i + 1; break; }
+    list.push(...page);
+    last = page.at(-1);
+    more = page.length === pageSize;
+    if (!more) { pages = i + 1; break; }
     if (lookingFor && page.some(c => c.id === lookingFor)) lookingFor = '';
     if (lookingFor && i + 1 === pages) pages++;
   }
-  $('olderLine').hidden = all.length < pages * pageSize;
-  const list = all;
-  $('noCaptures').hidden = !!list.length;
+  capturePageEnd = more ? {read: mine, createdAt: last.createdAt, number: last.number} : null;
+  $('olderLine').hidden = !more;
+  $('noCaptures').hidden = append || !!list.length;
   $('noCaptures').innerHTML = words.length ? 'No captures match.' : captureFilter === 'active' ? 'No captures in progress.' : captureFilter === 'done' ? 'No finished captures yet.'
     : 'No captures yet. <a href="#new">Start one</a>: pick a workload, choose what to record, and the files show up here.';
   // The list is written anew with every change: who works it with the keyboard stays where they were.
   // They stay on the same control of the same capture (a button by what it does, a link by where it leads), or,
   // when that capture has gone, at its place in the list.
   // A control is told by what it does, the pod it opens or where it leads.
-  const controls = 'a[href], button', control = c => c.dataset.act || c.dataset.pod || c.getAttribute('href'), held = document.activeElement?.closest?.('#captures .capture');
+  const controls = 'a[href], button', control = c => c.dataset.act || c.dataset.pod || c.getAttribute('href'), held = !append && document.activeElement?.closest?.('#captures .capture');
   const focused = held && {id: held.dataset.capture, control: control(document.activeElement), place: [...$('captures').children].indexOf(held)};
-  $('captures').innerHTML = list.map(c => {
+  const cards = list.map(c => {
     const open = toggled.has(c.id) ? toggled.get(c.id) : inProgress(c);
     // Each pod's recordings, in the order they were asked for, and under
     // each the files it made. A file of no recording that names its files
@@ -1081,6 +1090,8 @@ async function loadCapturePage() {
         ${pods}
       </div></div>`;
   }).join('');
+  if (append) $('captures').insertAdjacentHTML('beforeend', cards);
+  else $('captures').innerHTML = cards;
   if (sought) {
     const card = document.querySelector(`.capture[data-capture="${CSS.escape(sought)}"]`);
     if (card) {
@@ -1349,7 +1360,7 @@ $('auditLive').onclick = guard(async () => {
   // What happened meanwhile is asked for anew: also what no hint told of.
   if (auditLive) await followAudit();
 }, 'auditProblem');
-$('older').onclick = guard(async () => { pages++; await loadCapturePage(); }, 'capturesProblem');
+$('older').onclick = guard(() => loadCapturePage(true), 'capturesProblem');
 $('states').onclick = guard(async e => {
   if (!e.target.dataset.filter) return;
   setCaptureFilter(e.target.dataset.filter);

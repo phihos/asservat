@@ -1148,7 +1148,8 @@ the headers without decrypting the evidence or building a tar. If a capture or a
 percent escape, the console opens the captures list. A capture
 has an address of its own, `/#capture=<id>`, under which the list opens it
 and brings it into sight. To reach an older capture, the console reads
-each page once until it finds the capture or reaches the end. On a reload
+each page once until it finds the capture or reaches the end. Loading older
+captures appends the next page. A live refresh still updates all visible pages. On a reload
 or a return from a viewer, the capture list restores the tab’s search,
 state filter and number of loaded pages before restoring its scroll position. The number
 of a file's capture in its viewer leads there. The audit log's page names what an

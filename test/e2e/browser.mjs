@@ -1645,7 +1645,7 @@ await check('desk: a delayed approval list cannot bring back a withdrawn request
     } finally { window.fetch = real; me = user; }`);
   if (result !== 'current') throw new Error(result);
 });
-await check('desk: a link to an older capture reads each page once', async () => {
+await check('desk: links and the older button read each capture page once', async () => {
   await open(hub + '/#captures');
   await until('the list', `return document.querySelector('.capture')`);
   const result = await run(`const real = window.fetch, cursors = [];
@@ -1665,9 +1665,26 @@ await check('desk: a link to an older capture reads each page once', async () =>
     try {
       pages = 1; sought = target; toggled.set(target, true);
       await loadCaptures();
-      return JSON.stringify({pages: cursors.length, found: !!document.querySelector('.capture.open[data-capture="' + target + '"]')});
+      const linked = cursors.length === 3 && !!document.querySelector('.capture.open[data-capture="' + target + '"]');
+      cursors.length = 0; pages = 1;
+      await loadCapturePage();
+      const first = $('captures').firstElementChild;
+      await $('older').onclick();
+      await $('older').onclick();
+      const manual = {reads: cursors.length, sameRow: first === $('captures').firstElementChild,
+        count: $('captures').children.length, last: $('captures').lastElementChild.dataset.capture, end: $('olderLine').hidden};
+      rows.pop(); pages = 1;
+      await loadCapturePage();
+      rows[0].reason = 'changed while browsing';
+      // A live refresh starts just before the user asks for older rows.
+      await Promise.all([loadCapturePage(), $('older').onclick()]);
+      const refreshed = $('captures').firstElementChild.textContent.includes(rows[0].reason);
+      await $('older').onclick(); // An exactly full last page leads to an empty one.
+      return {linked, manual, refreshed, emptyEnd: $('captures').children.length === 100 && $('noCaptures').hidden && $('olderLine').hidden};
     } finally { window.fetch = real; pages = 1; sought = ''; toggled.delete(target); }`);
-  if (result !== '{"pages":3,"found":true}') throw new Error('opening the third page: ' + result);
+  const {linked, manual, refreshed, emptyEnd} = result;
+  if (!linked || manual.reads !== 3 || !manual.sameRow || manual.count !== 101 || manual.last !== 'linked-100' || !manual.end || !refreshed || !emptyEnd)
+    throw new Error('reading three capture pages: ' + JSON.stringify(result));
 });
 await check('desk: reloading a filtered capture list restores its older results', async () => {
   const rows = Array.from({length: 51}, (_, i) => ({
