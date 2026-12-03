@@ -13,6 +13,7 @@ import (
 	k8swatch "k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+	"k8s.io/client-go/tools/cache"
 
 	"asservat.local/asservat/internal/api"
 )
@@ -80,6 +81,20 @@ func TestCrashTraceWindowSurvivesDelayedPodUpdate(t *testing.T) {
 	}
 }
 
+// A shared pod watch can be open before the watch under test subscribes.
+type testPodInformer struct {
+	cache.SharedInformer
+	registered chan struct{}
+}
+
+func (i testPodInformer) AddEventHandler(handler cache.ResourceEventHandler) (cache.ResourceEventHandlerRegistration, error) {
+	reg, err := i.SharedInformer.AddEventHandler(handler)
+	if err == nil {
+		close(i.registered)
+	}
+	return reg, err
+}
+
 func observeTestPods(t *testing.T, parent context.Context, a *Agent, w api.Watch) *k8swatch.RaceFreeFakeWatcher {
 	t.Helper()
 	ctx, stop := context.WithCancel(parent)
@@ -91,6 +106,10 @@ func observeTestPods(t *testing.T, parent context.Context, a *Agent, w api.Watch
 		return true, stream, nil
 	})
 	a.Kube = kube
+	informer, release := a.podWatch(ctx)
+	t.Cleanup(release)
+	registered := make(chan struct{})
+	a.pods.informer = testPodInformer{informer, registered}
 	done := make(chan struct{})
 	go func() { defer close(done); a.observe(ctx, ctx, w) }()
 	t.Cleanup(func() { stop(); <-done })
@@ -98,6 +117,11 @@ func observeTestPods(t *testing.T, parent context.Context, a *Agent, w api.Watch
 	case <-listening:
 	case <-ctx.Done():
 		t.Fatal("pod watch did not start")
+	}
+	select {
+	case <-registered:
+	case <-ctx.Done():
+		t.Fatal("pod event handler did not register")
 	}
 	return stream
 }
