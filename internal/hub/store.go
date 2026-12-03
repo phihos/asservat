@@ -59,6 +59,12 @@ func (s *Store) AuditTo(w io.Writer) { s.audit = w }
 // infers the PostgreSQL type from the Go type and sends []byte as bytea.
 func postgresJSON(v any) (json.RawMessage, error) { return json.Marshal(v) }
 
+// auditCommitted finishes the audit write for a change that PostgreSQL has
+// already committed, even if the request ends before the entry is written.
+func (s *Store) auditCommitted(ctx context.Context, actor, action, capture string, detail any) error {
+	return s.Audit(context.WithoutCancel(ctx), actor, action, capture, detail)
+}
+
 func (s *Store) Audit(ctx context.Context, actor, action, capture string, detail any) error {
 	b, err := postgresJSON(detail)
 	if err != nil {
