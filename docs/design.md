@@ -93,7 +93,8 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
    refused the same way and told which: the hub is upgraded first.
 2. The hub checks the permission and asks an agent of the cluster for the
    workload's pods. Any connected agent in that cluster can answer these
-   cluster-wide queries. A query about a process on a specific node goes to
+   cluster-wide queries. If its stream closes before it replies, the hub asks
+   another connected agent in that cluster. A query about a process on a specific node goes to
    that node's agent. If the request names pods, the hub selects those names
    from the agent's reply. Each selected pod becomes a **task** for the agent on the
    pod's node. A pod that does not run, because it waits for its image or

@@ -36,3 +36,50 @@ func TestQueryRoutesWithinItsClusterAndNode(t *testing.T) {
 		t.Fatal("query reached another cluster")
 	}
 }
+
+func TestQueryFinishesWhenItsAgentStreamCloses(t *testing.T) {
+	for _, destination := range []string{"", "old"} {
+		t.Run("node="+destination, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			a := newAgents()
+			old := a.connect("edge", "old", "")
+			result := make(chan error, 1)
+			go func() {
+				reply, err := a.query(ctx, "edge", destination, api.Query{Op: "review"})
+				if destination == "" && err == nil && !reply.Allowed {
+					t.Error("cluster query lost its reply")
+				}
+				result <- err
+			}()
+			var original api.Command
+			select {
+			case original = <-old:
+			case <-ctx.Done():
+				t.Fatal("query did not reach its selected stream")
+			}
+			next := a.connect("edge", "next", "")
+			a.disconnect("edge", "old", old)
+			if destination == "" {
+				select {
+				case retry := <-next:
+					if retry.ID == original.ID || retry.Query == nil || retry.Query.Op != "review" {
+						t.Fatal("retried query", retry)
+					}
+					a.answer("edge", original.ID, api.Reply{Error: "stale"})
+					a.answer("edge", retry.ID, api.Reply{Allowed: true})
+				case <-ctx.Done():
+					t.Fatal("cluster query waited for the disconnected agent")
+				}
+			}
+			select {
+			case err := <-result:
+				if destination == "" && err != nil || destination != "" && err != errNoAgent {
+					t.Fatalf("destination %q returned %v", destination, err)
+				}
+			case <-ctx.Done():
+				t.Fatal("query waited for the disconnected agent")
+			}
+		})
+	}
+}

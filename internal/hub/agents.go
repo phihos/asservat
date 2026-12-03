@@ -27,6 +27,7 @@ var errNoAgent = errors.New("no agent of this cluster is connected")
 
 type agentStream struct {
 	commands chan api.Command
+	done     chan struct{}
 	version  string
 }
 
@@ -52,10 +53,10 @@ func (a *agents) connect(cluster, node, version string) chan api.Command {
 		a.streams[cluster] = map[string]agentStream{}
 	}
 	if old := a.streams[cluster][node].commands; old != nil {
-		close(old) // a reconnect replaces the node's previous stream
+		removeStream(a.streams[cluster], node)
 	}
 	ch := make(chan api.Command, 64)
-	a.streams[cluster][node] = agentStream{commands: ch, version: version}
+	a.streams[cluster][node] = agentStream{commands: ch, done: make(chan struct{}), version: version}
 	return ch
 }
 
@@ -63,8 +64,16 @@ func (a *agents) disconnect(cluster, node string, ch chan api.Command) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.streams[cluster][node].commands == ch {
-		delete(a.streams[cluster], node)
+		removeStream(a.streams[cluster], node)
 	}
+}
+
+// removeStream wakes both the stream writer and queries waiting for a reply.
+func removeStream(streams map[string]agentStream, node string) {
+	stream := streams[node]
+	close(stream.done)
+	close(stream.commands)
+	delete(streams, node)
 }
 
 // nodesAndVersions reports both parts of the cluster listing from the same connections.
@@ -120,22 +129,21 @@ func (a *agents) connectedNodes() (clusters, nodes []string) {
 func (a *agents) send(cluster, node string, c api.Command) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return sendToNode(a.streams[cluster], node, c)
+	return sendToNode(a.streams[cluster], node, c) != nil
 }
 
 // sendToNode enqueues a command while the caller holds the agents lock.
-func sendToNode(streams map[string]agentStream, node string, c api.Command) bool {
+func sendToNode(streams map[string]agentStream, node string, c api.Command) <-chan struct{} {
 	ch := streams[node].commands
 	if ch == nil {
-		return false
+		return nil
 	}
 	select {
 	case ch <- c:
-		return true
+		return streams[node].done
 	default:
-		close(ch)
-		delete(streams, node)
-		return false
+		removeStream(streams, node)
+		return nil
 	}
 }
 
@@ -146,27 +154,43 @@ func (a *agents) query(ctx context.Context, cluster, node string, q api.Query) (
 	if len(a.clusters) > 0 && !slices.Contains(a.clusters, cluster) {
 		return api.Reply{}, errStatus{http.StatusNotFound, fmt.Sprintf("there is no cluster %q: the clusters are %s", cluster, strings.Join(a.clusters, ", "))}
 	}
+	for ctx.Err() == nil {
+		r, err := a.queryOnce(ctx, cluster, node, q)
+		if err != errStreamClosed {
+			return r, err
+		}
+		if node != "" {
+			return api.Reply{}, errNoAgent
+		}
+	}
+	return api.Reply{}, errQueryTimeout
+}
+
+var errStreamClosed = errors.New("agent query stream closed")
+var errQueryTimeout = errStatus{http.StatusGatewayTimeout, "the cluster's agent did not answer"}
+
+func (a *agents) queryOnce(ctx context.Context, cluster, node string, q api.Query) (api.Reply, error) {
 	id := uuid.NewString()
 	wait := make(chan api.Reply, 1)
 	key := cluster + "/" + id
 	command := api.Command{Type: "query", ID: id, Query: &q}
 	a.mu.Lock()
 	streams := a.streams[cluster]
-	var sent bool
+	var done <-chan struct{}
 	if node != "" {
-		sent = sendToNode(streams, node, command)
+		done = sendToNode(streams, node, command)
 	} else {
 		for candidate := range streams {
-			if sent = sendToNode(streams, candidate, command); sent {
+			if done = sendToNode(streams, candidate, command); done != nil {
 				break
 			}
 		}
 	}
-	if sent {
+	if done != nil {
 		a.replies[key] = wait
 	}
 	a.mu.Unlock()
-	if !sent {
+	if done == nil {
 		return api.Reply{}, errNoAgent
 	}
 	defer func() {
@@ -174,15 +198,23 @@ func (a *agents) query(ctx context.Context, cluster, node string, q api.Query) (
 		delete(a.replies, key)
 		a.mu.Unlock()
 	}()
+	var r api.Reply
 	select {
-	case r := <-wait:
-		if r.Error != "" {
-			return r, errStatus{http.StatusBadGateway, r.Error}
+	case r = <-wait:
+	case <-done:
+		// Prefer a reply delivered before the stream closed.
+		select {
+		case r = <-wait:
+		default:
+			return api.Reply{}, errStreamClosed
 		}
-		return r, nil
 	case <-ctx.Done():
-		return api.Reply{}, errStatus{http.StatusGatewayTimeout, "the cluster's agent did not answer"}
+		return api.Reply{}, errQueryTimeout
 	}
+	if r.Error != "" {
+		return r, errStatus{http.StatusBadGateway, r.Error}
+	}
+	return r, nil
 }
 
 // answer delivers a reply from an agent of the cluster that was asked.
