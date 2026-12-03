@@ -32,6 +32,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"asservat.local/asservat/internal/api"
+	"asservat.local/asservat/internal/coredesc"
 )
 
 //go:embed web
@@ -1523,6 +1524,14 @@ func (h *Hub) downloadAll(w http.ResponseWriter, r *http.Request, u User) error 
 	}
 	var sums strings.Builder
 	for _, a := range artifacts {
+		// Opening a core can replace its description while the core streams.
+		// Read that file's current blob, size and checksum together.
+		if strings.HasSuffix(a.Name, coredesc.Suffix) {
+			a, err = h.Store.Artifact(r.Context(), c.ID, a.Name)
+			if err != nil {
+				return abort(err)
+			}
+		}
 		err := out.WriteHeader(&tar.Header{Name: dir + "/" + a.Name, Size: a.Size, Mode: 0o600, ModTime: c.CreatedAt, Typeflag: tar.TypeReg})
 		if err == nil {
 			err = h.plain(r.Context(), a, out)

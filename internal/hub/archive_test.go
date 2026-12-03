@@ -3,9 +3,10 @@ package hub_test
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
+
 	"fmt"
 	"io"
 	"net/http"
@@ -13,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"asservat.local/asservat/internal/api"
+	"asservat.local/asservat/internal/coredesc"
 
 	"asservat.local/asservat/internal/hub"
 )
@@ -37,11 +38,7 @@ func TestACaptureDownloadsAsOneArchive(t *testing.T) {
 		body, _ := io.ReadAll(res.Body)
 		return res, body
 	}
-	var recorded api.Capture
-	code, metadata := f.call("alice-token", "GET", "/api/captures/"+capture, nil)
-	if err := json.Unmarshal(metadata, &recorded); err != nil || code != 200 {
-		t.Fatalf("capture metadata: HTTP %d, %v", code, err)
-	}
+	recorded := f.capture("alice-token", capture)
 	res, body := get("alice-token")
 	if res.StatusCode != 200 || !strings.Contains(res.Header.Get("Content-Disposition"), ".tar") {
 		t.Fatalf("the archive: %d %s %s", res.StatusCode, res.Header.Get("Content-Disposition"), body)
@@ -128,5 +125,71 @@ func TestDownloadHeaders(t *testing.T) {
 		if res := head(path, "mallory-token"); res.StatusCode != 404 {
 			t.Errorf("another user received headers for %s: %d", path, res.StatusCode)
 		}
+	}
+}
+
+type beforeArchiveRead struct {
+	hub.Blobs
+	before func(context.Context) error
+}
+
+func (b *beforeArchiveRead) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	if b.before != nil {
+		before := b.before
+		b.before = nil
+		if err := before(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return b.Blobs.Get(ctx, key)
+}
+
+func TestArchiveIncludesDescriptionReplacedWhileReadingCore(t *testing.T) {
+	const core = "api-1/core.app"
+	const report = core + coredesc.Suffix
+	content := []byte("a new, longer synthetic description")
+	var blobs beforeArchiveRead
+	var store *hub.Store
+	f, add, _ := viewFixture(t, func(c *hub.Config) {
+		store, blobs.Blobs = c.Store, c.Blobs
+		c.Blobs = &blobs
+	})
+	capture := add(map[string][]byte{core: bytes.Repeat([]byte("synthetic core"), 8192), report: []byte("old")})
+	source := add(map[string][]byte{report: content})
+	replacement, err := store.Artifact(t.Context(), source, report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A viewer finishes describing the core after the archive listed the files.
+	blobs.before = func(ctx context.Context) error {
+		old, replaced, err := store.ReplaceArtifact(ctx, capture, replacement)
+		if err != nil || !replaced {
+			return fmt.Errorf("replace description: replaced=%v, error=%v", replaced, err)
+		}
+		return blobs.Delete(ctx, old)
+	}
+	code, body := f.call("alice-token", "GET", "/api/captures/"+capture+"/archive", nil)
+	if code != 200 {
+		t.Fatal(code)
+	}
+	files := map[string][]byte{}
+	r := tar.NewReader(bytes.NewReader(body))
+	for {
+		h, err := r.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, name, _ := strings.Cut(h.Name, "/")
+		files[name], err = io.ReadAll(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	sum := fmt.Sprintf("%x  %s\n", sha256.Sum256(content), report)
+	if !bytes.Equal(files[report], content) || !bytes.Contains(files["SHA256SUMS"], []byte(sum)) {
+		t.Fatal("the tar must contain the updated description and its checksum")
 	}
 }
