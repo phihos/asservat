@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -602,6 +603,19 @@ func (s *Store) ReplaceArtifact(ctx context.Context, capture string, a storedArt
 	return old, true, tx.Commit(ctx)
 }
 
+// captureForFile reads the access rules' inputs and the recording options
+// without aggregating the other files or pod tasks.
+func (s *Store) captureForFile(ctx context.Context, id string) (api.Capture, error) {
+	var c api.Capture
+	err := s.db.QueryRow(ctx, `SELECT id::text, requester, state, shared, request FROM captures WHERE id = $1::uuid`, id).
+		Scan(&c.ID, &c.Requester, &c.State, &c.Shared, &c.CaptureRequest)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c, ErrNotFound
+	}
+	c.Normalize()
+	return c, err
+}
+
 func (s *Store) Artifact(ctx context.Context, capture, name string) (storedArtifact, error) {
 	a := storedArtifact{}
 	err := s.db.QueryRow(ctx, `SELECT name, size, sha256, blob, wrapped_key, packed FROM artifacts WHERE capture_id = $1::uuid AND name = $2`, capture, name).Scan(&a.Name, &a.Size, &a.SHA256, &a.Blob, &a.Key, &a.Packed)
@@ -758,10 +772,18 @@ func (s *Store) CapturesOf(ctx context.Context, watches []string) (map[string][]
 	return made, rows.Err()
 }
 
-// ActiveWatches lists the watches that a cluster's agents observe: those
-// that need no approval or have it.
+// ActiveWatches lists watches that have work for the cluster's agents.
 func (s *Store) ActiveWatches(ctx context.Context, cluster string) ([]api.Watch, error) {
-	return s.watches(ctx, `cluster = $1 AND `+armedWatch, cluster)
+	list, err := s.watches(ctx, `cluster = $1 AND `+armedWatch, cluster)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(list, func(w api.Watch) bool {
+		// The hub detects times and alerts. Nodes only observe their pods
+		// in advance when a recording needs a pre-trigger buffer.
+		return (w.When.Kind == api.OnTime || w.When.Kind == api.OnAlert) &&
+			!slices.ContainsFunc(w.Recordings, api.Recording.Buffers)
+	}), nil
 }
 
 func (s *Store) watches(ctx context.Context, where, arg string) ([]api.Watch, error) {
