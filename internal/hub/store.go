@@ -634,7 +634,9 @@ func (s *Store) DeleteCapture(ctx context.Context, id string) ([]string, error) 
 	if _, err := tx.Exec(ctx, `DELETE FROM captures WHERE id = $1::uuid`, id); err != nil {
 		return nil, err
 	}
-	return blobs, tx.Commit(ctx)
+	// Once the delete is ready, learn whether it committed so the caller
+	// can remove its blobs even if the client disconnects during commit.
+	return blobs, tx.Commit(context.WithoutCancel(ctx))
 }
 
 // Expired returns the captures whose retention has ended and the next expiry
