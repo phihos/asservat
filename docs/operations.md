@@ -73,7 +73,7 @@ If taking a **live** volume backup, run the dump first, then copy the files
 from the running hub. This method needs the completeness check below:
 
 ```sh
-kubectl -n <namespace> exec deploy/<release>-hub -- sh -c 'cd /data && tar -cf - -- *' > evidence.tar
+kubectl -n <namespace> exec deploy/<release>-hub -- bash -o pipefail -c 'cd /data && find . -maxdepth 1 -type f -printf "%f\0" | tar -cf - --null -T -' > evidence.tar
 ```
 
 Restore the SQL dump into a disposable database. For the tar produced above,
