@@ -12,7 +12,7 @@ import (
 
 // visibleArtifact looks up a file after checking access to its capture.
 func (h *Hub) visibleArtifact(ctx context.Context, u User, id, name string) (api.Capture, storedArtifact, error) {
-	c, err := h.visible(ctx, u, id)
+	c, err := h.loadVisible(ctx, u, id, h.Store.captureForFile)
 	if err != nil {
 		return c, storedArtifact{}, err
 	}
