@@ -108,7 +108,8 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
    pod. Where pods are named and none of them runs, it names those that do.
 3. A capture with a sensitive recording waits in `PendingApproval` until an
    administrator approves or denies it, as a whole. Any other capture is
-   `Queued` at once.
+   `Queued` at once. Once the hub starts saving the capture, it finishes
+   auditing the request and dispatching any queued tasks even if the requester disconnects.
 4. The hub pushes each task over the node agent's stream. Every stream starts
    with the node's open tasks: the agent starts those it missed, stops those
    that were cancelled or deleted meanwhile, and reports a task as failed

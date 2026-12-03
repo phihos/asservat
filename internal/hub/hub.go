@@ -726,6 +726,12 @@ func (h *Hub) record(ctx context.Context, u User, in api.CaptureRequest, pods []
 	for _, p := range pods {
 		c.Tasks = append(c.Tasks, api.Task{Pod: p.Name, Node: p.Node, State: api.StateQueued})
 	}
+	if err := ctx.Err(); err != nil {
+		return api.Capture{}, err
+	}
+	// Once insertion starts, a disconnect must let the hub learn the outcome,
+	// audit the capture and send its tasks to already connected agents.
+	ctx = context.WithoutCancel(ctx)
 	if err := h.Store.CreateCapture(ctx, c); err != nil {
 		return api.Capture{}, err
 	}
