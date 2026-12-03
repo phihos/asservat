@@ -145,7 +145,7 @@ func (h *Hub) openView(w http.ResponseWriter, r *http.Request, u User) error {
 	h.views.add(id, opened)
 	defer h.views.remove(id)
 
-	h.stream(ctx, w, "data: "+id, nil)
+	h.stream(ctx, w, "data: "+id, eventHints{})
 	return nil
 }
 

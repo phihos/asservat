@@ -146,7 +146,7 @@ type Hub struct {
 	completing sync.Mutex
 	// pystack is the Python that has pystack, for tests; coredesc's if empty.
 	pystack  string
-	watchers map[chan string]struct{}
+	watchers map[eventHints]struct{}
 	// uploads is the number of files that agents are sending; quiet is
 	// closed when there is none any more.
 	uploads int
@@ -194,14 +194,14 @@ func New(c Config) (*Hub, error) {
 			}
 		}
 	}
-	h := &Hub{Config: c, agents: newAgents(), changed: make(chan struct{}, 1), scheduled: make(map[string]chan struct{}, len(c.Clusters)), undescribed: map[string]bool{}, awaited: map[string]time.Time{}, watchers: map[chan string]struct{}{}, quiet: make(chan struct{}), views: views{open: map[string]*view{}}}
+	h := &Hub{Config: c, agents: newAgents(), changed: make(chan struct{}, 1), scheduled: make(map[string]chan struct{}, len(c.Clusters)), undescribed: map[string]bool{}, awaited: map[string]time.Time{}, watchers: map[eventHints]struct{}{}, quiet: make(chan struct{}), views: views{open: map[string]*view{}}}
 	h.agents.clusters = h.clusterNames()
 	for _, name := range h.agents.clusters {
 		h.scheduled[name] = make(chan struct{}, 1)
 	}
 	// The console's audit log follows what happens: it is told of every entry.
 	if c.Store != nil {
-		c.Store.audited = func() { h.hint("audit") }
+		c.Store.audited = func() { h.hint(auditHint) }
 	}
 	return h, nil
 }
@@ -1323,15 +1323,8 @@ func (h *Hub) Drain(ctx context.Context) error {
 		return err
 	}
 	// Told of every change from here on: an agent's report that its task has ended is one.
-	changes := make(chan string, 64)
-	h.mu.Lock()
-	h.watchers[changes] = struct{}{}
-	h.mu.Unlock()
-	defer func() {
-		h.mu.Lock()
-		delete(h.watchers, changes)
-		h.mu.Unlock()
-	}()
+	changes, unsubscribe := h.subscribe()
+	defer unsubscribe()
 	var awaited []string
 	for _, id := range running {
 		c, err := h.Store.Capture(ctx, id)
@@ -1369,7 +1362,9 @@ func (h *Hub) Drain(ctx context.Context) error {
 			return nil
 		}
 		select {
-		case <-changes:
+		case <-changes[captureHint]:
+		case <-changes[auditHint]:
+		case <-changes[agentHint]:
 		case <-quiet:
 		case <-ctx.Done():
 			return fmt.Errorf("%d captures had not ended when the hub stopped: %w", still, ctx.Err())
@@ -1607,21 +1602,49 @@ func (h *Hub) auditLog(w http.ResponseWriter, r *http.Request, _ User) error {
 	return reply(w, list)
 }
 
+type hintKind int
+
+const (
+	captureHint hintKind = iota
+	auditHint
+	agentHint
+	hintKinds
+)
+
+// Each signal means the corresponding list needs a refresh. One pending
+// signal per kind is enough, however many times that list has changed.
+type eventHints [hintKinds]chan struct{}
+
+func (h *Hub) subscribe() (eventHints, func()) {
+	var hints eventHints
+	for i := range hints {
+		hints[i] = make(chan struct{}, 1)
+	}
+	h.mu.Lock()
+	h.watchers[hints] = struct{}{}
+	h.mu.Unlock()
+	return hints, func() {
+		h.mu.Lock()
+		delete(h.watchers, hints)
+		h.mu.Unlock()
+	}
+}
+
 // notify tells the event streams that a capture or the watches changed.
-func (h *Hub) notify(id string) { h.hint("changed") }
+func (h *Hub) notify(id string) { h.hint(captureHint) }
 
 // hint tells every open console that something changed: "changed" for
 // captures and watches, "audit" for an entry of the audit log, "agents"
 // for an agent that came or went, which only the watches show.
-func (h *Hub) hint(what string) {
+func (h *Hub) hint(what hintKind) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for ch := range h.watchers {
+	for hints := range h.watchers {
 		// The hint names nothing: every signed-in user has this stream, and
 		// that a capture exists is its requester's to know.
 		select {
-		case ch <- what:
-		default: // a slow reader misses the hint and loads on its next one what it has not got
+		case hints[what] <- struct{}{}:
+		default: // a refresh of this kind is already pending
 		}
 	}
 }
@@ -1629,16 +1652,9 @@ func (h *Hub) hint(what string) {
 // events streams a hint whenever a capture or a watch changes (Server-Sent
 // Events). A client reloads what it shows; the hint itself carries no data.
 func (h *Hub) events(w http.ResponseWriter, r *http.Request, _ User) error {
-	ch := make(chan string, 64)
-	h.mu.Lock()
-	h.watchers[ch] = struct{}{}
-	h.mu.Unlock()
-	defer func() {
-		h.mu.Lock()
-		delete(h.watchers, ch)
-		h.mu.Unlock()
-	}()
-	h.stream(r.Context(), w, ": connected", ch)
+	hints, unsubscribe := h.subscribe()
+	defer unsubscribe()
+	h.stream(r.Context(), w, ": connected", hints)
 	return nil
 }
 
@@ -1647,7 +1663,7 @@ func (h *Hub) events(w http.ResponseWriter, r *http.Request, _ User) error {
 // While there is nothing to say it writes an empty comment at every beat,
 // which a browser ignores. No event tells that a proxy on the way is about
 // to give up a silent connection, so this goes by the clock.
-func (h *Hub) stream(ctx context.Context, w http.ResponseWriter, first string, events <-chan string) {
+func (h *Hub) stream(ctx context.Context, w http.ResponseWriter, first string, events eventHints) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	rc := http.NewResponseController(w)
 	fmt.Fprintf(w, "%s\n\n", first)
@@ -1658,8 +1674,12 @@ func (h *Hub) stream(ctx context.Context, w http.ResponseWriter, first string, e
 		select {
 		case <-ctx.Done():
 			return
-		case event := <-events:
-			fmt.Fprintf(w, "data: %s\n\n", event)
+		case <-events[captureHint]:
+			fmt.Fprint(w, "data: changed\n\n")
+		case <-events[auditHint]:
+			fmt.Fprint(w, "data: audit\n\n")
+		case <-events[agentHint]:
+			fmt.Fprint(w, "data: agents\n\n")
 		case <-beat.C:
 			fmt.Fprint(w, ":\n\n")
 		}

@@ -54,12 +54,13 @@ func TestCommittedWatchReachesAgentsAfterRequesterDisconnects(t *testing.T) {
 func TestWatchRefreshFailureStillNotifiesLocalListeners(t *testing.T) {
 	store := OpenTestStore(t)
 	store.Close()
-	updates := make(chan string, 1)
-	h := Hub{Config: Config{Store: store}, agents: newAgents(), scheduled: map[string]chan struct{}{"edge": make(chan struct{}, 1)}, watchers: map[chan string]struct{}{updates: {}}}
+	h := Hub{Config: Config{Store: store}, agents: newAgents(), scheduled: map[string]chan struct{}{"edge": make(chan struct{}, 1)}, watchers: map[eventHints]struct{}{}}
+	updates, unsubscribe := h.subscribe()
+	defer unsubscribe()
 	h.agents.connect("edge", "node", "")
 	h.pushWatches(t.Context(), "edge")
 	select {
-	case <-updates:
+	case <-updates[captureHint]:
 	default:
 		t.Error("console missed the change after agent refresh failed")
 	}

@@ -153,24 +153,21 @@ func TestAnAuditEntryIsHintedAt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hints := make(chan string, 8)
-	h.mu.Lock()
-	h.watchers[hints] = struct{}{}
-	h.mu.Unlock()
+	hints, unsubscribe := h.subscribe()
+	defer unsubscribe()
 	if err := store.Audit(ctx, "auditor", "artifact.view", "", map[string]string{"name": "api-1/app.log"}); err != nil {
 		t.Fatal(err)
 	}
 	select {
-	case hint := <-hints:
-		if hint != "audit" {
-			t.Fatalf("an audit entry is hinted at as %q", hint)
-		}
+	case <-hints[auditHint]:
 	case <-time.After(2 * time.Second):
 		t.Fatal("an audit entry is not hinted at")
 	}
 	h.notify("")
-	if hint := <-hints; hint != "changed" {
-		t.Fatalf("a change is hinted at as %q", hint)
+	select {
+	case <-hints[captureHint]:
+	default:
+		t.Fatal("a capture change is not hinted at")
 	}
 }
 

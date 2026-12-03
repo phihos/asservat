@@ -20,7 +20,7 @@ func TestDrainFinishesWhenOnlyDisconnectedTasksRemain(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 			defer cancel()
-			h := Hub{Config: Config{Store: store}, agents: newAgents(), watchers: make(map[chan string]struct{}), quiet: make(chan struct{})}
+			h := Hub{Config: Config{Store: store}, agents: newAgents(), watchers: make(map[eventHints]struct{}), quiet: make(chan struct{})}
 			ch := h.agents.connect("edge", "a", "")
 			h.agents.connect("other", "b", "")
 			c := api.Capture{ID: uuid.NewString(), Requester: "fixture", CaptureRequest: api.CaptureRequest{Cluster: "edge"},
@@ -46,7 +46,7 @@ func TestDrainFinishesWhenOnlyDisconnectedTasksRemain(t *testing.T) {
 			}
 			if disconnect {
 				h.agents.disconnect("edge", "a", ch)
-				h.hint("agents")
+				h.hint(agentHint)
 				select {
 				case err := <-done:
 					t.Fatalf("drain returned during an upload: %v", err)
