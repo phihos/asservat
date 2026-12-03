@@ -128,7 +128,8 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
 6. The requester or an administrator downloads the files. When the retention
    ends the hub deletes the capture and its files. When a user deletes a
    running capture, the hub cancels its tasks after the database commits the
-   deletion. The hub finishes removing the files and records the deletion in
+   deletion. When retention expires during a recording, the hub also cancels
+   the open tasks on their nodes after committing the expiry. The hub finishes removing the files and records the deletion in
    the audit log even if the requester disconnects. This also applies after the
    database commits a stop, cancellation, sharing change, hold or release.
    An investigation can

@@ -99,7 +99,7 @@ func TestCoreIsDescribedAgain(t *testing.T) {
 	if err := store.CreateCapture(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	defer h.remove(ctx, c, c.Requester, "capture.delete")
+	defer h.remove(ctx, c.ID, c.Requester, "capture.delete")
 	add := func(name string, content []byte) {
 		a, err := h.keep(ctx, name, bytes.NewReader(content))
 		if err != nil {
@@ -276,7 +276,7 @@ func TestHubAddsTheRuntimeStacksThatTheAgentLeft(t *testing.T) {
 	if err := store.CreateCapture(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	defer h.remove(ctx, c, c.Requester, "capture.delete")
+	defer h.remove(ctx, c.ID, c.Requester, "capture.delete")
 	server := httptest.NewServer(h.Handler())
 	defer server.Close()
 
@@ -423,7 +423,7 @@ func TestMetrics(t *testing.T) {
 	if err := store.CreateCapture(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	defer h.remove(ctx, c, c.Requester, "capture.delete")
+	defer h.remove(ctx, c.ID, c.Requester, "capture.delete")
 	stream := h.agents.connect(c.Cluster, "node-a", "")
 	defer h.agents.disconnect(c.Cluster, "node-a", stream)
 	said := httptest.NewRecorder()
@@ -465,7 +465,7 @@ func TestMetricsCountRequestsThatAwaitApproval(t *testing.T) {
 	if err := store.CreateCapture(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	defer h.remove(ctx, c, c.Requester, "capture.delete")
+	defer h.remove(ctx, c.ID, c.Requester, "capture.delete")
 	asked := api.Watch{ID: uuid.NewString(), Requester: "alice", Sensitive: true, Remaining: 1, When: api.Condition{Kind: "crash"}}
 	asked.Cluster, asked.Namespace, asked.Workload = c.Cluster, "payments", "Deployment/api"
 	approved := asked

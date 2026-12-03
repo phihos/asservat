@@ -657,43 +657,52 @@ func (s *Store) archiveArtifacts(ctx context.Context, capture string) ([]storedA
 
 // DeleteCapture removes a capture and returns the blobs to delete.
 func (s *Store) DeleteCapture(ctx context.Context, id string) ([]string, error) {
-	blobs, err := s.deleteCapture(ctx, id, false)
+	deleted, err := s.deleteCapture(ctx, id, false)
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
 	}
-	return blobs, err
+	return deleted.blobs, err
 }
 
-func (s *Store) deleteCapture(ctx context.Context, id string, onlyExpired bool) ([]string, error) {
+type deletedCapture struct {
+	cluster      string
+	nodes, blobs []string
+}
+
+func (s *Store) deleteCapture(ctx context.Context, id string, onlyExpired bool) (deletedCapture, error) {
+	var deleted deletedCapture
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return deletedCapture{}, err
 	}
 	defer tx.Rollback(ctx)
 	// The row lock waits for uploads that are recording an artifact, so the
 	// list below is complete; later ones find no capture and delete their blob.
-	tag, err := tx.Exec(ctx, `SELECT 1 FROM captures WHERE id = $1::uuid
- AND (NOT $2::boolean OR expires_at <= now()) FOR UPDATE`, id, onlyExpired)
-	if err != nil {
-		return nil, err
+	// Expiry normally removes finished captures. Only an expiry with open work
+	// needs node names; a user deletion cancels on all of the capture's nodes.
+	err = tx.QueryRow(ctx, `SELECT cluster, CASE WHEN NOT $2 OR state IN ('Queued','Running') THEN
+ ARRAY(SELECT DISTINCT node FROM tasks WHERE capture_id = c.id AND (NOT $2 OR state IN ('Queued','Running'))) END
+ FROM captures c WHERE id = $1::uuid AND (NOT $2::boolean OR expires_at <= now()) FOR UPDATE`, id, onlyExpired).Scan(&deleted.cluster, &deleted.nodes)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return deletedCapture{}, ErrNotFound
 	}
-	if tag.RowsAffected() == 0 {
-		return nil, ErrNotFound
+	if err != nil {
+		return deletedCapture{}, err
 	}
 	rows, err := tx.Query(ctx, `SELECT blob FROM artifacts WHERE capture_id = $1::uuid`, id)
 	if err != nil {
-		return nil, err
+		return deletedCapture{}, err
 	}
-	blobs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	deleted.blobs, err = pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return nil, err
+		return deletedCapture{}, err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM captures WHERE id = $1::uuid`, id); err != nil {
-		return nil, err
+		return deletedCapture{}, err
 	}
 	// Once the delete is ready, learn whether it committed so the caller
 	// can remove its blobs even if the client disconnects during commit.
-	return blobs, tx.Commit(context.WithoutCancel(ctx))
+	return deleted, tx.Commit(context.WithoutCancel(ctx))
 }
 
 // Expired returns the captures whose retention has ended and the next expiry
