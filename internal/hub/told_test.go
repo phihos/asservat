@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -140,5 +141,38 @@ func TestAClientThatGoesAwayIsNoFailure(t *testing.T) {
 	}
 	if said := told(fmt.Errorf("read: %w", context.Canceled)); said.code != 499 {
 		t.Errorf("a request that was called off is reported as %d", said.code)
+	}
+}
+
+func TestRefusedStorageDoesNotWaitForQuietSource(t *testing.T) {
+	h := &Hub{Config: Config{Blobs: refusingBlobs{}, MasterKey: make([]byte, 32)}}
+	for _, packed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("packed=%v", packed), func(t *testing.T) {
+			source, writer := io.Pipe()
+			defer writer.Close()
+			defer source.Close()
+			done := make(chan error, 1)
+			go func() { _, err := h.kept(t.Context(), "pod/file", source, packed); done <- err }()
+			select {
+			case err := <-done:
+				if !errors.Is(err, errStoreFailed) {
+					t.Fatalf("got %v, want the storage refusal", err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("storage refused the upload, but the hub is waiting for its source")
+			}
+		})
+	}
+}
+
+func TestInterruptedUploadDoesNotLeavePartialEvidence(t *testing.T) {
+	dir := t.TempDir()
+	h := &Hub{Config: Config{Blobs: DirBlobs(dir), MasterKey: make([]byte, 32)}}
+	src := io.MultiReader(strings.NewReader("incomplete synthetic recording"), iotest.ErrReader(io.ErrUnexpectedEOF))
+	if _, err := h.keep(t.Context(), "pod/app.log", src); err == nil || told(err).code != http.StatusBadRequest {
+		t.Errorf("truncated transfer: got %v, want a bad request", err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatalf("partial blobs left behind: %v, %v", files, err)
 	}
 }

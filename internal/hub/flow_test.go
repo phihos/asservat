@@ -1287,3 +1287,44 @@ func corrupt(dir string) error {
 	}
 	return nil
 }
+
+type shortWriteStore struct{ hub.Blobs }
+
+func (shortWriteStore) Put(_ context.Context, _ string, sealed io.Reader) error {
+	if _, err := io.CopyN(io.Discard, sealed, 128); err != nil {
+		return err
+	}
+	return errors.New("synthetic storage write failure")
+}
+
+func TestQuietUploadReceivesStorageRefusal(t *testing.T) {
+	var token string
+	f, id, _ := viewed(t, nil, func(c *hub.Config) {
+		c.Blobs = shortWriteStore{c.Blobs}
+		token = c.Clusters[0].Token
+	})
+	quiet, writer := io.Pipe()
+	defer quiet.Close()
+	defer writer.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { writer.CloseWithError(ctx.Err()) })
+	defer stop()
+
+	// The tool writes an initial burst and stays open. HTTP/1 must send
+	// the refusal while its client is still waiting for the next bytes.
+	body := io.MultiReader(bytes.NewReader(make([]byte, 128<<10)), quiet)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, f.url+"/agent/captures/"+id+"/artifacts/api-1/app.log", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusInsufficientStorage {
+		t.Fatalf("got %s, want the storage refusal", res.Status)
+	}
+}

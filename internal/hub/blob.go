@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bufio"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -143,41 +144,57 @@ func unwrapKey(master, wrapped []byte) ([]byte, error) {
 	return aead.Open(nil, wrapped[:aead.NonceSize()], wrapped[aead.NonceSize():], nil)
 }
 
-// encrypt copies src to dst as sealed chunks.
-func encrypt(dst io.Writer, src io.Reader, key []byte) error {
+// encrypted seals chunks as the store reads them. If a store stops reading,
+// nothing waits for more input from the recording.
+func encrypted(src io.Reader, key []byte) (*sealedReader, error) {
 	aead, err := newGCM(key)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	// Three buffers serve every chunk: this one, the next one, and the sealed one.
-	buf, next, out := make([]byte, chunkSize), make([]byte, chunkSize), make([]byte, 0, chunkSize+aead.Overhead())
-	var auth chunkAuth
-	var size [4]byte
-	n, err := io.ReadFull(src, buf)
-	for i := uint64(0); ; i++ {
-		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-			return err
-		}
-		// Read ahead to learn whether this chunk is the last one.
-		m, nextErr := 0, io.EOF
-		if err == nil {
-			m, nextErr = io.ReadFull(src, next)
-		}
-		last := nextErr == io.EOF
-		auth.set(i, last)
-		sealed := aead.Seal(out[:0], auth.nonce[:], buf[:n], auth.final[:])
-		binary.BigEndian.PutUint32(size[:], uint32(len(sealed)))
-		if _, err := dst.Write(size[:]); err != nil {
-			return err
-		}
-		if _, err := dst.Write(sealed); err != nil {
-			return err
-		}
-		if last {
-			return nil
-		}
-		buf, next, n, err = next, buf, m, nextErr
+	return &sealedReader{
+		source: bufio.NewReaderSize(src, chunkSize+1),
+		aead:   aead,
+		frame:  make([]byte, 4, 4+chunkSize+aead.Overhead()),
+	}, nil
+}
+
+type sealedReader struct {
+	source         *bufio.Reader
+	aead           cipher.AEAD
+	auth           chunkAuth
+	index          uint64
+	frame, pending []byte
+	err            error
+}
+
+func (r *sealedReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
 	}
+	if len(r.pending) == 0 {
+		if r.err != nil {
+			return 0, r.err
+		}
+		// One byte of lookahead distinguishes a full final chunk from a
+		// full chunk followed by more data. Only a clean EOF ends a file.
+		plain, err := r.source.Peek(chunkSize + 1)
+		r.err = err
+		switch err {
+		case nil:
+			plain = plain[:chunkSize]
+		case io.EOF:
+		default:
+			return 0, err
+		}
+		r.auth.set(r.index, err == io.EOF)
+		r.index++
+		r.pending = r.aead.Seal(r.frame, r.auth.nonce[:], plain, r.auth.final[:])
+		binary.BigEndian.PutUint32(r.pending[:4], uint32(len(r.pending)-4))
+		r.source.Discard(len(plain))
+	}
+	n := copy(p, r.pending)
+	r.pending = r.pending[n:]
+	return n, nil
 }
 
 // decrypt copies the opened chunks of src to dst.
