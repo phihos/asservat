@@ -471,7 +471,7 @@ func TestMetricsCountRequestsThatAwaitApproval(t *testing.T) {
 	approved := asked
 	approved.ID, approved.Approver = uuid.NewString(), "root"
 	for _, w := range []api.Watch{asked, approved} {
-		if err := store.CreateWatch(ctx, w, nil); err != nil {
+		if err := store.CreateWatch(ctx, &w, nil); err != nil {
 			t.Fatal(err)
 		}
 		defer store.DeleteWatch(ctx, w.ID)

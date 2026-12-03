@@ -61,7 +61,7 @@ func (h *Hub) Watch(ctx context.Context, u User, in api.WatchRequest) (api.Watch
 			w.Approver = u.Name
 		}
 	}
-	if err := h.Store.CreateWatch(ctx, w, u.Groups); err != nil {
+	if err := h.Store.CreateWatch(ctx, &w, u.Groups); err != nil {
 		return w, err
 	}
 	if err := h.Store.Audit(ctx, u.Name, "watch.create", "", w); err != nil {
@@ -73,8 +73,7 @@ func (h *Hub) Watch(ctx context.Context, u User, in api.WatchRequest) (api.Watch
 		}
 	}
 	h.pushWatches(ctx, w.Cluster)
-	w, _, err = h.Store.Watch(ctx, w.ID)
-	return w, err
+	return w, nil
 }
 
 // watches lists the user's watches, or everyone's for an administrator.
