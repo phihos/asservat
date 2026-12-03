@@ -833,8 +833,9 @@ func (h *Hub) keepCapture(w http.ResponseWriter, r *http.Request, u User) error 
 		if !released {
 			return errStatus{http.StatusConflict, "nobody keeps this capture"}
 		}
-		defer h.Wake() // the restored expiry may already be due
-		if err := h.Store.Audit(r.Context(), u.Name, "capture.release", c.ID, nil); err != nil {
+		err = h.Store.Audit(r.Context(), u.Name, "capture.release", c.ID, nil)
+		h.Wake() // the restored expiry may already be due
+		if err != nil {
 			return err
 		}
 		h.notify(c.ID)
@@ -863,8 +864,9 @@ func (h *Hub) keepCapture(w http.ResponseWriter, r *http.Request, u User) error 
 	if !kept {
 		return errStatus{http.StatusConflict, "a capture is kept once it has ended"}
 	}
-	defer h.Wake() // an administrator may shorten an existing hold
-	if err := h.Store.Audit(r.Context(), u.Name, "capture.keep", c.ID, map[string]any{"reason": reason, "until": until.UTC().Format(time.RFC3339)}); err != nil {
+	err = h.Store.Audit(r.Context(), u.Name, "capture.keep", c.ID, map[string]any{"reason": reason, "until": until.UTC().Format(time.RFC3339)})
+	h.Wake() // an administrator may shorten an existing hold
+	if err != nil {
 		return err
 	}
 	h.notify(c.ID)
