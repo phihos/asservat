@@ -33,7 +33,9 @@ func TestPackedFileUnpacksToTheSameBytes(t *testing.T) {
 		t.Skip("this file system keeps no holes")
 	}
 	var packed bytes.Buffer
-	if _, err := io.Copy(&packed, Pack(f)); err != nil {
+	reader := Pack(f)
+	defer reader.Close()
+	if _, err := io.Copy(&packed, reader); err != nil {
 		t.Fatal(err)
 	}
 	if packed.Len() > 1<<20 {

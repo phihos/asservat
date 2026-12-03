@@ -43,11 +43,27 @@ func Sparse(f *os.File) bool {
 	return ok && stat.Blocks*512+1<<20 < info.Size()
 }
 
-// Pack returns the file packed, read from its start.
-func Pack(f *os.File) io.Reader {
+// Pack returns the file packed, read from its start. Close the reader to
+// stop packing and release the file before retrying or closing it.
+func Pack(f *os.File) io.ReadCloser {
 	r, w := io.Pipe()
-	go func() { w.CloseWithError(pack(w, f)) }()
-	return r
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w.CloseWithError(pack(w, f))
+	}()
+	return &packedReader{r, done}
+}
+
+type packedReader struct {
+	*io.PipeReader
+	done <-chan struct{}
+}
+
+func (r *packedReader) Close() error {
+	err := r.PipeReader.Close()
+	<-r.done
+	return err
 }
 
 func pack(w io.Writer, f *os.File) error {

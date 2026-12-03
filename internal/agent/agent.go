@@ -489,10 +489,15 @@ func (a *Agent) upload(ctx context.Context, id, pod, name string, r io.Reader) e
 		// package holes): read as it is, it would be zeros for all the
 		// memory its process mapped and never touched.
 		body, headers := r, []string(nil)
+		var packed io.ReadCloser
 		if core, is := r.(*os.File); is && holes.Sparse(core) {
-			body, headers = holes.Pack(core), []string{"Asservat-Holes", "1"}
+			packed = holes.Pack(core)
+			body, headers = packed, []string{"Asservat-Holes", "1"}
 		}
 		res, err := a.request(ctx, http.MethodPut, "/agent/captures/"+id+"/artifacts/"+url.PathEscape(pod)+"/"+url.PathEscape(name), &full{r: body}, headers...)
+		if packed != nil {
+			packed.Close()
+		}
 		if err == nil {
 			return res.Body.Close()
 		}
