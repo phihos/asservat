@@ -222,8 +222,12 @@ watch, so the hub says with every watch it lists how many agents of its
 cluster are connected (`agents`), and the console writes "Not watching: no
 agent of this cluster is connected" at a watch that has none. Consoles are
 told when an agent comes or goes. The cluster listing reports node names
-and versions from the same set of open agent connections. When the console first connects to live updates, it refreshes the lists so changes made while the page was loading appear. If watch list requests overlap, only the
-latest request updates the table, count and links to waiting watches.
+and versions from the same set of open agent connections. When the console first
+connects to live updates, it refreshes the lists so changes made while the
+page was loading appear. When several change hints arrive during a live
+list refresh, the console reads that list once more after the refresh
+finishes. If watch list requests overlap, only the latest request updates
+the table, count and links to waiting watches.
 
 A listed watch also names the captures it has made so far and that are
 still there (`captures`, each with its ID and number), and the console

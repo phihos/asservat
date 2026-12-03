@@ -183,10 +183,28 @@ async function reach() {
 }
 addEventListener('offline', lost);
 addEventListener('online', reach);
+// Hints carry no data. If several arrive during a read, one more read after it
+// sees all of them, including changes made after its snapshot was taken.
+function onHints(read) {
+  let reading = null, again = false;
+  return () => {
+    if (reading) { again = true; return reading; }
+    reading = (async () => {
+      try {
+        do {
+          again = false;
+          try { await read(); }
+          catch (err) { if (!again) throw err; }
+        } while (again && me);
+      } finally { reading = null; }
+    })();
+    return reading;
+  };
+}
 function follow(refresh) {
   events?.close();
   events = new EventSource('/api/events');
-  events.onmessage = guard(e => e.data === 'audit' ? followAudit() : e.data === 'agents' ? loadWatches() : loadLists());
+  events.onmessage = guard(e => e.data === 'audit' ? followAudit() : e.data === 'agents' ? followWatches() : followLists());
   events.onerror = lost;
   events.onopen = guard(async () => {
     if (!away && !refresh) return;
@@ -652,17 +670,10 @@ let auditEntries = [];
 // auditOf is what the log is narrowed to: one capture, or one person.
 let auditOf = {};
 const auditNarrow = () => (auditOf.capture ? `&capture=${encodeURIComponent(auditOf.capture)}` : '') + (auditOf.actor ? `&actor=${encodeURIComponent(auditOf.actor)}` : '');
-let auditLive = true, auditHeld = 0, auditNew = new Set(), auditAsking = null, auditAgain = false;
-// One request at a time: a hint that comes while the entries are asked for
-// has them asked for once more after that, so that two answers never put
-// the same entries on top.
+let auditLive = true, auditHeld = 0, auditNew = new Set();
+const readLiveAudit = onHints(takeAudit);
 function followAudit() {
-  if (!me?.admin || $('auditTable').closest('[data-view]').hidden) return;
-  if (auditAsking) { auditAgain = true; return auditAsking; }
-  auditAsking = (async () => {
-    try { do { auditAgain = false; await takeAudit(); } while (auditAgain); } finally { auditAsking = null; }
-  })();
-  return auditAsking;
+  if (me?.admin && !$('auditTable').closest('[data-view]').hidden) return readLiveAudit();
 }
 async function takeAudit() {
   // An answer belongs to the narrowing it was asked for: one that comes after that changed is dropped.
@@ -742,6 +753,7 @@ function drawAudit() {
 
 // The watches first: a capture says whether its watch still waits.
 const loadLists = async () => { await loadWatches(false); await loadCaptures(); };
+const followLists = onHints(loadLists), followWatches = onHints(loadWatches);
 // waiting holds the watches that still wait, by ID: a capture leads to its watch only while there is one.
 let waiting = new Set();
 let watchesAsked = 0;
