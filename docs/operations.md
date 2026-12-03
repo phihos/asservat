@@ -38,18 +38,62 @@ Save the master key:
 kubectl -n <namespace> get secret <release>-hub -o jsonpath='{.data.master-key}' > master-key.b64
 ```
 
-Back up the chart's PostgreSQL with `pg_dump`:
+### Take a consistent backup
+
+The database dump sets the recovery point. A capture recorded later is outside
+that backup. If retention, an operator, or a new core description removes a
+blob between the dump and the evidence copy, the restored database can list
+a file that the backup cannot supply.
+
+For a consistent recovery point, schedule a maintenance window, finish active
+recordings, then stop the hub and wait for its pod to exit:
+
+```sh
+kubectl -n <namespace> scale deploy/<release>-hub --replicas=0
+kubectl -n <namespace> wait --for=delete pod -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=hub --timeout=60s
+```
+
+With the hub stopped, dump PostgreSQL. For the chart's database:
 
 ```sh
 kubectl -n <namespace> exec <release>-postgres-0 -- pg_dump -U asservat asservat > asservat.sql
 ```
 
-Back up the evidence on the hub's volume (with an S3 bucket, use your
-bucket's own backup instead):
+Take a backup of PVC `<release>-evidence` with your volume backup tool, or
+back up the evidence bucket if using S3. Keep the hub stopped until the dump
+has finished and the evidence snapshot's recovery point is fixed. With a
+file-by-file copy, wait for the copy to finish. Then resume service:
+
+```sh
+kubectl -n <namespace> scale deploy/<release>-hub --replicas=1
+kubectl -n <namespace> rollout status deploy/<release>-hub
+```
+
+If taking a **live** volume backup, run the dump first, then copy the files
+from the running hub. This method needs the completeness check below:
 
 ```sh
 kubectl -n <namespace> exec deploy/<release>-hub -- sh -c 'cd /data && tar -cf - -- *' > evidence.tar
 ```
+
+Restore the SQL dump into a disposable database. For the tar produced above,
+run the following on the backup host with `PGDATABASE` pointing to that
+restored database. Each line in `missing-blobs` is an indexed file absent
+from the archive. If any are missing, take a fresh backup during a maintenance
+window. Extra files can belong to captures created after the dump.
+
+```sh
+export LC_ALL=C
+psql -XAt -v ON_ERROR_STOP=1 -c 'SELECT DISTINCT blob FROM artifacts' > indexed-blobs &&
+  sort -u -o indexed-blobs indexed-blobs &&
+  tar -tf evidence.tar > archived-blobs &&
+  sort -u -o archived-blobs archived-blobs &&
+  comm -23 indexed-blobs archived-blobs > missing-blobs &&
+  test ! -s missing-blobs
+```
+
+This checks file presence. A restore drill that downloads evidence and checks
+its SHA-256 also exercises the master key and file contents.
 
 ### Restore
 
@@ -85,13 +129,15 @@ kubectl -n <namespace> exec <release>-postgres-0 -- psql -U asservat postgres -c
 kubectl -n <namespace> exec -i <release>-postgres-0 -- psql -U asservat asservat < asservat.sql
 ```
 
-4. Start the hub and put the evidence back. The hub finds the files by the
-   names in the database:
+4. For a volume snapshot or bucket backup, restore the evidence to the
+   configured storage before starting the hub. For a tar backup, start the hub
+   and extract it through the mounted volume as shown below. Wait for extraction
+   to finish before allowing users to download evidence:
 
 ```sh
 kubectl -n <namespace> scale deploy/<release>-hub --replicas=1
 kubectl -n <namespace> rollout status deploy/<release>-hub
-kubectl -n <namespace> exec -i deploy/<release>-hub -- tar -C /data -xf - < evidence.tar
+kubectl -n <namespace> exec -i deploy/<release>-hub -- tar -C /data -xf - < evidence.tar  # tar backups only
 ```
 
 !!! note
