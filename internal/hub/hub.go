@@ -1029,13 +1029,34 @@ func (h *Hub) sees(ctx context.Context, u User) (requester string, shared []Plac
 	// Of the namespaces that hold what others shared, those in which
 	// this user may capture. A cluster that does not answer shares nothing.
 	places, err := h.Store.SharedPlaces(ctx, u.Name)
-	if err != nil {
-		return "", nil, err
+	if err != nil || len(places) == 0 {
+		return u.Name, nil, err
 	}
-	for _, p := range places {
-		if h.allowed(ctx, u, p.Cluster, p.Namespace) == nil {
-			shared = append(shared, p)
-		}
+	// A stalled cluster must not hold up grants from other clusters.
+	// Ask one namespace at a time per cluster to avoid flooding its agent.
+	byCluster := make(map[string][]Place)
+	for _, place := range places {
+		byCluster[place.Cluster] = append(byCluster[place.Cluster], place)
+	}
+	ctx, cancel := context.WithTimeout(ctx, listPermissionWait)
+	defer cancel()
+	answers := make(chan []Place, len(byCluster))
+	for _, group := range byCluster {
+		go func() {
+			var allowed []Place
+			for _, place := range group {
+				if ctx.Err() != nil {
+					break
+				}
+				if h.allowed(ctx, u, place.Cluster, place.Namespace) == nil {
+					allowed = append(allowed, place)
+				}
+			}
+			answers <- allowed
+		}()
+	}
+	for range byCluster {
+		shared = append(shared, (<-answers)...)
 	}
 	return u.Name, shared, nil
 }
@@ -1137,11 +1158,10 @@ func (h *Hub) decides(ctx context.Context, u User, cluster, namespace, requester
 	return ErrNotFound
 }
 
-// approvalsWait is how long the clusters are given to say where a user may
-// approve, for the list of what waits for the user: a cluster's RBAC
-// answers within milliseconds, so one that takes seconds is not well, and
-// the console waits for this list.
-const approvalsWait = 5 * time.Second
+// A console list waits at most this long for cluster permissions. RBAC
+// normally answers within milliseconds. After the deadline the list
+// includes only places whose permission was confirmed.
+const listPermissionWait = 5 * time.Second
 
 // listApprovals lists the requests that wait for this user's word: those
 // of others, in namespaces where the user may approve. Where several
@@ -1163,7 +1183,7 @@ func (h *Hub) listApprovals(w http.ResponseWriter, r *http.Request, u User) erro
 	for _, watch := range watches {
 		asked[Place{watch.Cluster, watch.Namespace}] = false
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), approvalsWait)
+	ctx, cancel := context.WithTimeout(r.Context(), listPermissionWait)
 	defer cancel()
 	var answers sync.WaitGroup
 	var mu sync.Mutex

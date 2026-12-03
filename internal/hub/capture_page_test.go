@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"net/url"
@@ -115,5 +116,57 @@ func TestASearchFindsACaptureInTheShortForm(t *testing.T) {
 	}
 	if found, _ := store.Captures(ctx, who, nil, time.Now().Add(time.Hour), 0, 10, []string{"strace"}, nil); len(found) != 0 {
 		t.Errorf("it is found by a kind that it is not: %d", len(found))
+	}
+}
+
+func TestCaptureListSurvivesUnresponsiveSharedCluster(t *testing.T) {
+	ctx := t.Context()
+	store := OpenTestStore(t)
+	reader, owner := uuid.NewString(), uuid.NewString()
+	defer store.db.Exec(ctx, "DELETE FROM captures WHERE requester IN ($1,$2)", reader, owner)
+	h := Hub{Config: Config{Store: store}, agents: newAgents()}
+	silent, healthy := uuid.NewString(), uuid.NewString()
+	h.agents.connect(silent, "node", "test")
+	commands := h.agents.connect(healthy, "node", "test")
+	go func() {
+		select {
+		case cmd := <-commands:
+			h.agents.answer(healthy, cmd.ID, api.Reply{Allowed: true})
+		case <-ctx.Done():
+		}
+	}()
+	for _, row := range []struct {
+		cluster, requester string
+		shared             bool
+	}{
+		{silent, reader, false}, {silent, owner, true}, {healthy, owner, true},
+	} {
+		_, err := store.db.Exec(ctx, `INSERT INTO captures (id, requester, cluster, request, sensitive, shared, state, expires_at)
+VALUES ($1, $2, $3, jsonb_build_object('kind','logs','namespace','payments','cluster',$3::text), false, $4, 'Running', now()+interval '1 hour')`,
+			uuid.NewString(), row.requester, row.cluster, row.shared)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A browser can leave the connection open. Bound the test itself so it
+	// fails if a permission query consumes the entire request lifetime.
+	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	r := httptest.NewRequestWithContext(reqCtx, "GET", "/api/captures", nil)
+	res := httptest.NewRecorder()
+	if err := h.listCaptures(res, r, User{Name: reader}); err != nil {
+		t.Fatal(err)
+	}
+	var captures []api.Capture
+	if err := json.Unmarshal(res.Body.Bytes(), &captures); err != nil {
+		t.Fatal(err)
+	}
+	if len(captures) != 2 {
+		t.Fatalf("got %d captures, want own and authorized shared capture", len(captures))
+	}
+	for _, c := range captures {
+		if c.Requester != reader && c.Cluster != healthy {
+			t.Fatal("included shared capture without permission")
+		}
 	}
 }
