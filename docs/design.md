@@ -328,6 +328,10 @@ from before the watch are passed over. A pod is watched from when it is
 bound to the node, so warnings about its start are told; those about its
 scheduling come before that and are not.
 
+Time and alert watches are sent to nodes only when a recording needs
+a pre-trigger buffer. Otherwise the agents receive the capture tasks when
+the hub fires the watch.
+
 The hub keeps the times: it sleeps until the next time of any watch and
 records all pods of the workload then, as the watch's creator. A time that
 came while the hub was down is recorded when it starts, however late; of a
@@ -1006,6 +1010,10 @@ The profile viewer lists comparison bases from recent captures while the profile
 opens. The reader can load older captures a page at a time. An open
 comparison closes when either input capture is deleted or the viewer loses
 access to it because sharing ends.
+
+When opening one file, the hub reads the capture metadata needed to check
+access and interpret the recording, and the record for that file. Looking up
+one file does not enumerate the capture's other files or pod tasks.
 
 A packet capture or a profile is not sent to the browser. It is opened as a
 **view**.
