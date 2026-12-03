@@ -764,10 +764,19 @@ func (h *Hub) dispatch(c api.Capture) {
 // visible returns the capture if the user may see it: their own, or any for
 // an administrator.
 func (h *Hub) visible(ctx context.Context, u User, id string) (api.Capture, error) {
+	c, err := h.loadVisible(ctx, u, id, h.Store.Capture)
+	if err == nil {
+		c.RemainingSeconds = remaining(c, time.Now())
+	}
+	return c, err
+}
+
+// loadVisible applies the same access rules to full captures and file lookups.
+func (h *Hub) loadVisible(ctx context.Context, u User, id string, load func(context.Context, string) (api.Capture, error)) (api.Capture, error) {
 	if uuid.Validate(id) != nil {
 		return api.Capture{}, ErrNotFound
 	}
-	c, err := h.Store.Capture(ctx, id)
+	c, err := load(ctx, id)
 	if err != nil {
 		return c, err
 	}
@@ -781,7 +790,6 @@ func (h *Hub) visible(ctx context.Context, u User, id string) (api.Capture, erro
 		(c.State != api.StatePendingApproval || !h.approves(ctx, u, c.Cluster, c.Namespace)) {
 		return c, ErrNotFound
 	}
-	c.RemainingSeconds = remaining(c, time.Now())
 	return c, nil
 }
 
