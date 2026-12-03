@@ -32,10 +32,17 @@ evidence.
     evidence can no longer be read. Install and upgrade with `helm`
     itself, or keep the Secret out of what such a tool applies.
 
-Save the master key:
+Save the master key in a private backup directory. Replace the previous copy only
+after Kubernetes returns a nonempty key and the new file has been written:
 
 ```sh
-kubectl -n <namespace> get secret <release>-hub -o jsonpath='{.data.master-key}' > master-key.b64
+(
+  backup=$(mktemp ./master-key.b64.XXXXXX) || exit 1
+  trap 'rm -f "$backup"' 0
+  kubectl -n <namespace> get secret <release>-hub -o jsonpath='{.data.master-key}' > "$backup" &&
+    test -s "$backup" &&
+    mv "$backup" master-key.b64
+)
 ```
 
 ### Take a consistent backup
