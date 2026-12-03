@@ -83,3 +83,28 @@ func TestQueryFinishesWhenItsAgentStreamCloses(t *testing.T) {
 		})
 	}
 }
+
+func TestBroadcastReachesOnlyConnectedNodesInCluster(t *testing.T) {
+	a := newAgents()
+	first := a.connect("east", "a", "")
+	second := a.connect("east", "b", "")
+	other := a.connect("west", "a", "")
+	busy := a.connect("east", "busy", "")
+	for range cap(busy) {
+		busy <- api.Command{Type: "beat"}
+	}
+	a.broadcast("east", api.Command{Type: "watches", Watches: []api.Watch{{ID: "scheduled"}}})
+	for _, ch := range []chan api.Command{first, second} {
+		select {
+		case received := <-ch:
+			if received.Type != "watches" || len(received.Watches) != 1 || received.Watches[0].ID != "scheduled" {
+				t.Fatal("received", received)
+			}
+		default:
+			t.Fatal("connected node missed its update")
+		}
+	}
+	if len(other) != 0 || a.connectedCount("east") != 2 {
+		t.Fatal("broadcast reached another cluster or kept the full stream")
+	}
+}

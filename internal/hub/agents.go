@@ -132,6 +132,16 @@ func (a *agents) send(cluster, node string, c api.Command) bool {
 	return sendToNode(a.streams[cluster], node, c) != nil
 }
 
+// broadcast enqueues the same command on each connected stream of a cluster.
+func (a *agents) broadcast(cluster string, c api.Command) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	streams := a.streams[cluster]
+	for node := range streams {
+		sendToNode(streams, node, c)
+	}
+}
+
 // sendToNode enqueues a command while the caller holds the agents lock.
 func sendToNode(streams map[string]agentStream, node string, c api.Command) <-chan struct{} {
 	ch := streams[node].commands
