@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
+	"testing/synctest"
 )
 
 // Without payload tcpdump hands over the start of each packet only. That
@@ -38,7 +40,7 @@ func TestSnappedPacketsKeepTheirHeaders(t *testing.T) {
 	if err != nil || len(whole) != 24+16+headerSnap {
 		t.Fatal("whole packets", len(whole), err)
 	}
-	snapped, err := io.ReadAll(headersOnly(bytes.NewReader(stream(headerSnap))))
+	snapped, err := io.ReadAll(iotest.OneByteReader(headersOnly(bytes.NewReader(stream(headerSnap)))))
 	if err != nil || !bytes.Equal(snapped, whole) {
 		t.Fatal("snapped packets differ", len(snapped), err)
 	}
@@ -99,4 +101,17 @@ func TestHeadersOnlyDropsPayload(t *testing.T) {
 	if _, err := io.ReadAll(headersOnly(bytes.NewReader([]byte("this is not a pcap file.")))); err == nil {
 		t.Fatal("accepted a non-pcap stream")
 	}
+}
+
+func TestStoppingAHeadersOnlyUpload(t *testing.T) {
+	// The uploader reads just one byte before its connection ends.
+	synctest.Test(t, func(t *testing.T) {
+		header := make([]byte, pcapHeader)
+		binary.LittleEndian.PutUint32(header, 0xa1b2c3d4)
+		src := headersOnly(bytes.NewReader(header))
+		var first [1]byte
+		if _, err := io.ReadFull(src, first[:]); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

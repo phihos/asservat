@@ -40,31 +40,37 @@ func tcpdumpArgs(pid int, filter string, payload, asTheyCome bool) []string {
 // transport header. A snap length alone cannot do that: header sizes vary, so
 // it either cuts headers or keeps the first payload bytes.
 func headersOnly(src io.Reader) io.Reader {
-	pr, pw := io.Pipe()
-	go func() { pw.CloseWithError(stripPayload(pw, src)) }()
-	return pr
+	return &headerStream{src: src}
 }
 
-func stripPayload(dst io.Writer, src io.Reader) error {
-	packets, err := newPacketReader(src)
-	if err != nil || packets == nil {
-		return err
-	}
-	if _, err := dst.Write(packets.header); err != nil {
-		return err
-	}
-	for {
-		record, packet, err := packets.next()
-		if err != nil || record == nil {
-			return err
+// Read the next packet only when the uploader needs it. A stopped upload
+// can discard the reader even in the middle of a record.
+type headerStream struct {
+	src            io.Reader
+	packets        *packetReader
+	header, packet []byte
+	err            error
+}
+
+func (s *headerStream) Read(dst []byte) (int, error) {
+	if len(dst) > 0 && len(s.header)+len(s.packet) == 0 && s.err == nil {
+		if s.packets == nil {
+			s.packets, s.err = newPacketReader(s.src)
+			if s.packets != nil {
+				s.header = s.packets.header
+			}
+		} else {
+			s.header, s.packet, s.err = s.packets.next()
 		}
-		if _, err := dst.Write(record); err != nil {
-			return err
-		}
-		if _, err := dst.Write(packet); err != nil {
-			return err
+		if s.header == nil && s.err == nil {
+			s.err = io.EOF
 		}
 	}
+	n := copy(dst, s.header)
+	s.header = s.header[n:]
+	m := copy(dst[n:], s.packet)
+	s.packet = s.packet[m:]
+	return n + m, s.err
 }
 
 // packetReader reads a pcap stream packet by packet, each cut after its
