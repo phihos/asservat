@@ -51,6 +51,12 @@ done
 // and returns the capture's ID and the hub's work directory.
 func viewed(t *testing.T, files map[string][]byte, tools ...func(*hub.Config)) (fixture, string, string) {
 	t.Helper()
+	f, add, work := viewFixture(t, tools...)
+	return f, add(files), work
+}
+
+func viewFixture(t *testing.T, tools ...func(*hub.Config)) (fixture, func(map[string][]byte) string, string) {
+	t.Helper()
 	store := hub.OpenTestStore(t)
 	sharkd, work := filepath.Join(t.TempDir(), "sharkd"), t.TempDir()
 	if err := os.WriteFile(sharkd, []byte(sharkdStandIn), 0o700); err != nil {
@@ -74,28 +80,32 @@ func viewed(t *testing.T, files map[string][]byte, tools ...func(*hub.Config)) (
 		return api.Reply{Allowed: true, Pods: []api.Pod{{Name: "api-1", Node: "node-a"}}, Selector: "app=api"}
 	})
 
-	var c api.Capture
-	code, b := f.call("alice-token", "POST", "/api/captures", api.CaptureRequest{Cluster: cluster, Namespace: "payments", Workload: "Deployment/api", DurationSeconds: 10,
-		Recordings: []api.Recording{{Kind: api.KindPcap}, {Kind: api.KindPodState}}})
-	json.Unmarshal(b, &c)
-	if code != 201 {
-		t.Fatal("request", code, string(b))
-	}
-	select {
-	case <-commands:
-	case <-time.After(10 * time.Second):
-		t.Fatal("no task")
-	}
-	for name, content := range files {
-		req, _ := http.NewRequest("PUT", server.URL+"/agent/captures/"+c.ID+"/artifacts/"+name, bytes.NewReader(content))
-		req.Header.Set("Authorization", "Bearer "+joined.Token)
-		res, err := http.DefaultClient.Do(req)
-		if err != nil || res.StatusCode != 204 && res.StatusCode != 200 {
-			t.Fatal("upload", name, err, res)
+	add := func(files map[string][]byte) string {
+		t.Helper()
+		var c api.Capture
+		code, b := f.call("alice-token", "POST", "/api/captures", api.CaptureRequest{Cluster: cluster, Namespace: "payments", Workload: "Deployment/api", DurationSeconds: 10,
+			Recordings: []api.Recording{{Kind: api.KindPcap}, {Kind: api.KindPodState}}})
+		json.Unmarshal(b, &c)
+		if code != 201 {
+			t.Fatal("request", code, string(b))
 		}
-		res.Body.Close()
+		select {
+		case <-commands:
+		case <-time.After(10 * time.Second):
+			t.Fatal("no task")
+		}
+		for name, content := range files {
+			req, _ := http.NewRequest("PUT", server.URL+"/agent/captures/"+c.ID+"/artifacts/"+name, bytes.NewReader(content))
+			req.Header.Set("Authorization", "Bearer "+joined.Token)
+			res, err := http.DefaultClient.Do(req)
+			if err != nil || res.StatusCode != 204 && res.StatusCode != 200 {
+				t.Fatal("upload", name, err, res)
+			}
+			res.Body.Close()
+		}
+		return c.ID
 	}
-	return f, c.ID, work
+	return f, add, work
 }
 
 // A packet capture opens in the browser: the hub loads it into sharkd for as
@@ -260,7 +270,9 @@ func TestProfileView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, capture, _ := viewed(t, map[string][]byte{"api-1/cpu.pprof": packed.Bytes(), "api-1/later.pprof": later.Bytes(), "api-1/heap.pprof": []byte("not a profile")})
+	f, add, _ := viewFixture(t)
+	capture := add(map[string][]byte{"api-1/cpu.pprof": packed.Bytes(), "api-1/later.pprof": later.Bytes(), "api-1/heap.pprof": []byte("not a profile")})
+	baseline := add(map[string][]byte{"api-1/cpu.pprof": packed.Bytes()})
 
 	view := openedView(t, f, capture, "api-1/cpu.pprof")
 	for _, page := range []string{"flamegraph", "top"} {
@@ -276,10 +288,20 @@ func TestProfileView(t *testing.T) {
 		t.Fatal("another user's view", code)
 	}
 	// Against a base, pprof shows the difference: 3000 - 1000 nanoseconds are 2 microseconds.
-	diff := openedView(t, f, capture, "api-1/later.pprof?base="+capture+"/api-1/cpu.pprof")
+	diff := openedView(t, f, capture, "api-1/later.pprof?base="+baseline+"/api-1/cpu.pprof")
 	if code, b := f.call("alice-token", "GET", "/api/views/"+diff+"/pages/top", nil); code != 200 || !strings.Contains(string(b), "accounting for 2us") {
 		t.Fatal("difference to the base", code, string(b))
 	}
+	if code, b := f.call("alice-token", "DELETE", "/api/captures/"+baseline, nil); code != http.StatusOK && code != http.StatusNoContent {
+		t.Fatal("remove baseline", code, string(b))
+	}
+	if code, _ := f.call("alice-token", "GET", "/api/views/"+diff+"/pages/top", nil); code != http.StatusNotFound {
+		t.Fatal("comparison outlived its baseline", code)
+	}
+	if code, _ := f.call("alice-token", "GET", "/api/views/"+view+"/pages/top", nil); code != http.StatusOK {
+		t.Fatal("independent view of the remaining capture was closed", code)
+	}
+
 	for base, want := range map[string]int{capture + "/api-1/missing.pprof": 404, "00000000-0000-0000-0000-000000000000/api-1/cpu.pprof": 404, capture + "/api-1/heap.pprof": 422} {
 		if code, _ := f.call("alice-token", "GET", "/api/captures/"+capture+"/views/api-1/later.pprof?base="+base, nil); code != want {
 			t.Fatal("base", base, code)

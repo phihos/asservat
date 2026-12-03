@@ -35,15 +35,17 @@ func TestUnsharingEndsColleaguesViews(t *testing.T) {
 	ended := map[string]bool{}
 	v := views{open: map[string]*view{}}
 	for who, shared := range map[string]bool{"alice": false, "root": false, "bob": true} {
-		v.open[who] = &view{user: who, capture: "c", shared: shared, end: func() { ended[who] = true }}
+		v.open[who] = &view{user: who, sources: []viewSource{{"c", shared}}, end: func() { ended[who] = true }}
 	}
-	v.open["other"] = &view{user: "bob", capture: "d", shared: true, end: func() { ended["other"] = true }}
+	v.open["other"] = &view{user: "bob", sources: []viewSource{{"d", true}}, end: func() { ended["other"] = true }}
+	v.open["comparison"] = &view{sources: []viewSource{{"d", false}, {"c", true}}, end: func() { ended["comparison"] = true }}
+	v.open["owned base"] = &view{sources: []viewSource{{"d", true}, {"c", false}}, end: func() { ended["owned base"] = true }}
 	v.endOf("c", true)
-	if ended["alice"] || ended["root"] || !ended["bob"] || ended["other"] {
+	if ended["alice"] || ended["root"] || !ended["bob"] || ended["other"] || !ended["comparison"] || ended["owned base"] {
 		t.Fatal(ended)
 	}
 	v.endOf("c", false)
-	if !ended["alice"] || !ended["root"] || ended["other"] {
+	if !ended["alice"] || !ended["root"] || ended["other"] || !ended["owned base"] {
 		t.Fatal("deleting the capture left views of it open", ended)
 	}
 }
