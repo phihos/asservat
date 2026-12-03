@@ -194,7 +194,7 @@ func TestRetentionPreservesCaptureKeptAfterExpiryScan(t *testing.T) {
 	if kept, err := store.Keep(ctx, c.ID, time.Now().Add(time.Hour), "admin", "investigating"); !kept || err != nil {
 		t.Fatalf("keep: %v, %v", kept, err)
 	}
-	if err := h.remove(ctx, api.Capture{ID: c.ID}, "retention", expireAction); err != nil {
+	if err := h.remove(ctx, c.ID, "retention", expireAction); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := store.Capture(ctx, c.ID); err != nil || got.KeptBy != "admin" {
@@ -208,7 +208,7 @@ func TestRetentionPreservesCaptureKeptAfterExpiryScan(t *testing.T) {
 		t.Fatalf("restored expiry: %v, %v", expires, err)
 	}
 	for range 2 {
-		if err := h.remove(ctx, api.Capture{ID: c.ID}, "retention", expireAction); err != nil {
+		if err := h.remove(ctx, c.ID, "retention", expireAction); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -267,7 +267,7 @@ func TestReleaseReturnsRestoredExpiryAfterRetentionDeletesCapture(t *testing.T) 
 	// The restored deadline is already due. Retention wins before the handler replies.
 	store.audited = func() {
 		store.audited = nil
-		if err := h.remove(ctx, api.Capture{ID: c.ID}, "retention", expireAction); err != nil {
+		if err := h.remove(ctx, c.ID, "retention", expireAction); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -342,5 +342,47 @@ func TestCommittedCaptureChangesAuditedAfterDisconnect(t *testing.T) {
 				t.Fatalf("committed %s audit: %+v, %v", change.action, entries, err)
 			}
 		})
+	}
+}
+
+func TestRetentionCancelsRecordingOnItsNodes(t *testing.T) {
+	store := OpenTestStore(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	h := Hub{Config: Config{Store: store}, agents: newAgents(), changed: make(chan struct{}, 1)}
+	cluster := uuid.NewString()
+	recording := h.agents.connect(cluster, "recording", "")
+	queued := h.agents.connect(cluster, "queued", "")
+	finished := h.agents.connect(cluster, "finished", "")
+	other := h.agents.connect(uuid.NewString(), "recording", "")
+	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateRunning, ExpiresAt: time.Now().Add(-time.Second),
+		CaptureRequest: api.CaptureRequest{Cluster: cluster}, Tasks: []api.Task{
+			{Pod: "a", Node: "recording", State: api.StateRunning},
+			{Pod: "b", Node: "recording", State: api.StateQueued},
+			{Pod: "d", Node: "queued", State: api.StateQueued},
+			{Pod: "c", Node: "finished", State: api.StateCompleted},
+		}}
+	if err := store.CreateCapture(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	defer store.DeleteCapture(t.Context(), c.ID)
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); h.RunRetention(ctx) }()
+	defer func() { cancel(); <-stopped }()
+	for _, stream := range []chan api.Command{recording, queued} {
+		select {
+		case cmd := <-stream:
+			if cmd.Type != "cancel" || cmd.ID != c.ID {
+				t.Fatalf("active node got %+v", cmd)
+			}
+		case <-ctx.Done():
+			t.Fatal("active node did not receive cancellation on expiry")
+		}
+	}
+	if _, err := store.Capture(ctx, c.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expired capture lookup: %v", err)
+	}
+	if len(recording) != 0 || len(queued) != 0 || len(finished) != 0 || len(other) != 0 {
+		t.Fatal("cancellation was duplicated or reached an unrelated node")
 	}
 }
