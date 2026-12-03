@@ -134,6 +134,12 @@ async function begin() {
   for (const badge of document.querySelectorAll('.badge')) badge.textContent = badgeText();
   $('nav').hidden = $('newButton').hidden = false;
   $('auditNav').hidden = !me.admin;
+  const place = returnPlace();
+  if (place?.list) {
+    $('captureFind').value = place.list.search;
+    setCaptureFilter(place.list.filter);
+    pages = place.list.pages;
+  }
   route();
   // The form can restore a saved draft while the independent lists load.
   // Wait for both before refreshing, so a retry cannot race draft restoration.
@@ -145,7 +151,7 @@ async function begin() {
   if (lists.status === 'rejected') $('error').textContent = lists.reason.message;
   // The word that the page loads goes first: the place where the page stood is measured without it.
   $('loading').hidden = true;
-  comeBack();
+  if (place) scrollTo(0, place.at);
   follow('startup');
 }
 // The page follows the hub over one stream of events. When the hub cannot be
@@ -226,15 +232,20 @@ history.scrollRestoration = 'manual';
 addEventListener('pagehide', () => {
   events?.close();
   clearTimeout(asking);
-  try { sessionStorage.setItem('stood', JSON.stringify({at: scrollY, view: location.hash})); } catch { /* then it starts at the top */ }
 });
+function rememberPlace() {
+  if (!me) return;
+  const list = $('captures').closest('[data-view]').hidden ? undefined : {search: $('captureFind').value, filter: captureFilter, pages};
+  try { sessionStorage.setItem('stood', JSON.stringify({at: scrollY, url: location.href, user: me.name, list})); } catch { /* then it starts at the top */ }
+}
+addEventListener('pagehide', rememberPlace);
 addEventListener('pageshow', e => { if (e.persisted && me) follow('restore'); });
-function comeBack() {
-  // Also after a reload, which the browser would have put back itself.
+function returnPlace() {
   if (!['back_forward', 'reload'].includes(performance.getEntriesByType('navigation')[0]?.type)) return;
   try {
-    const stood = JSON.parse(sessionStorage.getItem('stood') || 'null');
-    if (stood && stood.view === location.hash) scrollTo(0, stood.at);
+    const place = JSON.parse(sessionStorage.getItem('stood') || 'null');
+    if (place?.url === location.href && place.user === me.name) return place;
+    if (place?.view === location.hash) return {at: place.at}; // Scroll position saved by an earlier console.
   } catch { /* then it starts at the top */ }
 }
 
@@ -260,8 +271,7 @@ function route() {
     sought = named;
     toggled.set(named, true);
     // Whatever narrows the list could hide it.
-    captureFilter = 'all'; $('captureFind').value = '';
-    for (const b of $('states').children) b.classList.toggle('on', b.dataset.filter === 'all');
+    setCaptureFilter('all'); $('captureFind').value = '';
   }
   for (const v of document.querySelectorAll('[data-view]')) v.hidden = v.dataset.view !== view;
   for (const a of document.querySelectorAll('[data-nav]')) a.classList.toggle('on', a.dataset.nav === view);
@@ -853,6 +863,10 @@ const toggled = kept('openCaptures');
 // screen. podsToggled says which pods the user opened or closed.
 const podsOpen = 5, podsToggled = kept('openPods');
 let captureFilter = 'all';
+function setCaptureFilter(filter) {
+  captureFilter = filter;
+  for (const b of $('states').children) b.classList.toggle('on', b.dataset.filter === filter);
+}
 const inProgress = c => ['PendingApproval', 'Queued', 'Running'].includes(c.state);
 // Where a request needs several approvals: how far it is, and whether this user has given theirs.
 // keeping asks an administrator for how long to keep a capture and why:
@@ -1088,6 +1102,7 @@ const list2 = words => words.length > 3 ? `${words.slice(0, 3).join(', ')} +${wo
 $('loginForm').onsubmit = guard(async () => { sessionStorage.setItem('token', $('token').value.trim()); await start(); if (!me) throw new Error('This token was not accepted.'); }, 'loginProblem');
 $('signout').onclick = async () => {
   const sso = !token(); // signed in at the issuer, not with a token
+  removeEventListener('pagehide', rememberPlace);
   sessionStorage.clear(); document.cookie = 'asservat_token=; path=/; max-age=0';
   await fetch('/auth/logout', {method: 'POST'}).catch(() => {}); // ends the hub's session of a single sign-on, if any
   // Said on the sign-in page that follows: the issuer's own session goes on.
@@ -1162,8 +1177,7 @@ $('captureForm').onsubmit = guard(async () => {
   if (!watching) { toggled.set(created.id, true); keep('openCaptures', toggled); }
   fresh = {id: created.id, until: Date.now() + 4000};
   // Whatever narrows the list could hide it.
-  captureFilter = 'all'; $('captureFind').value = '';
-  for (const b of $('states').children) b.classList.toggle('on', b.dataset.filter === 'all');
+  setCaptureFilter('all'); $('captureFind').value = '';
   const list = watching ? 'watches' : 'captures';
   location.hash = '#' + list;
   // The list is shown now, not when the browser gets to say that the address changed: what is not shown
@@ -1338,8 +1352,7 @@ $('auditLive').onclick = guard(async () => {
 $('older').onclick = guard(async () => { pages++; await loadCapturePage(); }, 'capturesProblem');
 $('states').onclick = guard(async e => {
   if (!e.target.dataset.filter) return;
-  captureFilter = e.target.dataset.filter;
-  for (const b of $('states').children) b.classList.toggle('on', b === e.target);
+  setCaptureFilter(e.target.dataset.filter);
   // What is asked for anew begins with its newest page.
   pages = 1;
   await loadCapturePage();
