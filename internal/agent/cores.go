@@ -490,6 +490,7 @@ func (a *Agent) dumped(agent, ctx context.Context, w api.Watch, pod *atomic.Poin
 				of = append(of, fmt.Sprintf("process %s of container %s", parts[1], name))
 			}
 		}
+		a.saveCrashBuffers(w, now.Name, id, time.Time{})
 		if !a.tell(agent, w, now, id, strings.Join(of, ", ")+" left a core dump; its container goes on") {
 			// The hub does not record for this watch: it has ended, and the
 			// agent observes it a while longer. It looks at no more cores,

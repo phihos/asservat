@@ -361,8 +361,9 @@ and the lines of a trace with their times, and drops what is older than
 the window; packets and system calls are held in memory, at most 16 MiB of
 each per pod. A capture of the watch takes the seconds before it and then
 the time frame after it, in one file; after a crash only the seconds
-before, which the agent sets aside when it reports the crash, since the
-process is gone. A trace then ends with the lines of the process's death. A recording that is not
+before. The agent uses the container termination time Kubernetes reports
+when available, including its final second. It saves the buffered packets
+and system calls before tracing a restarted process. A trace then ends with the lines of the process's death. A recording that is not
 kept running starts with the capture, as in a capture made by hand. A watch
 ends with the report of its last time; the agent goes on observing it for
 its time frame and half a minute more, so that the capture which that
