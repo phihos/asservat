@@ -150,7 +150,7 @@ func (h *Hub) ApproveWatch(ctx context.Context, u User, id string) (api.Watch, e
 	if slices.Contains(w.Approvals, u.Name) && w.Approver == "" {
 		return w, errStatus{http.StatusConflict, "you have approved this watch; it needs another person's approval"}
 	}
-	ok, err := h.Store.ApproveWatch(ctx, id, u.Name, h.needed())
+	ok, err := h.Store.ApproveWatch(ctx, &w, u.Name, h.needed())
 	if err != nil {
 		return w, err
 	}
@@ -161,8 +161,7 @@ func (h *Hub) ApproveWatch(ctx context.Context, u User, id string) (api.Watch, e
 		return w, err
 	}
 	h.pushWatches(ctx, w.Cluster)
-	w, _, err = h.Store.Watch(ctx, id)
-	return w, err
+	return w, nil
 }
 
 // DenyWatch refuses a sensitive watch that awaits approval: it watches
@@ -444,7 +443,7 @@ func (h *Hub) RunSchedule(ctx context.Context) {
 				cancel()
 				var refused errStatus
 				switch {
-				case err == nil || err == ErrNotFound: // not found: recorded before, or the watch awaits approval
+				case err == nil || err == ErrNotFound: // not found: recorded before, or the watch has ended
 					done[w.ID] = last
 				case errors.As(err, &refused) && refused.code < 500: // not the cluster's failure to answer
 					slog.Warn("time not recorded", "watch", w.ID, "error", err)

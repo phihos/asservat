@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,5 +75,83 @@ func TestCountedWatchFinishesAfterTriggerIsCancelled(t *testing.T) {
 			}
 			t.Error("the agent never received the empty watch list")
 		})
+	}
+}
+
+func TestApprovalArmsAnOverdueOneShotWatch(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	store := OpenTestStore(t)
+	h := Hub{Config: Config{
+		Store: store, Users: []StaticUser{{Name: "alice", Groups: []string{"admins"}}},
+		AdminGroups: []string{"admins"}, Approvals: 2, Retention: time.Hour, ScheduleRetry: time.Second,
+	}, agents: newAgents(), scheduled: make(chan struct{})}
+	w := api.Watch{
+		ID: uuid.NewString(), Requester: "alice", Remaining: 1, Sensitive: true,
+		When:           api.Condition{Kind: api.OnTime, Params: map[string]string{"at": time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)}},
+		CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString(), Namespace: "test", Workload: "Deployment/example", Kind: api.KindCoredump},
+	}
+	if err := store.CreateWatch(ctx, &w, nil); err != nil {
+		t.Fatal(err)
+	}
+	defer store.DeleteWatch(t.Context(), w.ID)
+	stream := h.agents.connect(w.Cluster, "node", "")
+	go func() {
+		for {
+			select {
+			case cmd := <-stream:
+				if cmd.Type == "query" {
+					h.agents.answer(w.Cluster, cmd.ID, api.Reply{Pods: []api.Pod{{Name: "example", Node: "node"}}})
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); h.RunSchedule(ctx) }()
+	defer func() { cancel(); <-stopped }()
+	// An unbuffered wakeup is accepted only when the previous scan has finished.
+	wake := func() {
+		t.Helper()
+		select {
+		case h.scheduled <- struct{}{}:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	made := func() []api.WatchCapture {
+		t.Helper()
+		list, err := store.CapturesOf(ctx, []string{w.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list[w.ID]
+	}
+	wake()
+	if captures := made(); len(captures) != 0 {
+		t.Fatal("capture before approval", captures)
+	}
+	partial, err := h.ApproveWatch(ctx, User{Name: "first", Admin: true}, w.ID)
+	if err != nil || partial.Approver != "" || !slices.Equal(partial.Approvals, []string{"first"}) {
+		t.Fatalf("first approval response: %+v, %v", partial, err)
+	}
+	wake()
+	wake()
+	if captures := made(); len(captures) != 0 {
+		t.Fatal("capture before final approval", captures)
+	}
+	approved, err := h.ApproveWatch(ctx, User{Name: "root", Admin: true}, w.ID)
+	if err != nil || approved.Approver == "" || !slices.Equal(approved.Approvals, []string{"first", "root"}) {
+		t.Fatalf("approval response: %+v, %v", approved, err)
+	}
+	wake()
+	wake()
+	captures := made()
+	for _, capture := range captures {
+		defer store.DeleteCapture(t.Context(), capture.ID)
+	}
+	if len(captures) != 1 {
+		t.Fatalf("captures after approval: %d, want 1", len(captures))
 	}
 }
