@@ -8,6 +8,11 @@ import (
 	"asservat.local/asservat/internal/api"
 )
 
+// connect exposes the command stream to tests that stand in for the agent.
+func (a *agents) connect(cluster, node, version string) chan api.Command {
+	return a.openStream(cluster, node, version).commands
+}
+
 func TestQueryRoutesWithinItsClusterAndNode(t *testing.T) {
 	a := newAgents()
 	full := a.connect("edge", "busy", "")
@@ -106,5 +111,38 @@ func TestBroadcastReachesOnlyConnectedNodesInCluster(t *testing.T) {
 	}
 	if len(other) != 0 || a.connectedCount("east") != 2 {
 		t.Fatal("broadcast reached another cluster or kept the full stream")
+	}
+}
+
+func TestClusterQueryDoesNotDisconnectBusyAgent(t *testing.T) {
+	a := newAgents()
+	ch := a.connect("east", "node", "")
+	for range cap(ch) {
+		ch <- api.Command{Type: "beat"}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := a.query(ctx, "east", "", api.Query{Op: "approves"}); err != errQueryTimeout {
+		t.Fatalf("waiting for a full queue: %v", err)
+	}
+	if a.connectedCount("east") != 1 {
+		t.Fatal("an approval query disconnected the busy agent")
+	}
+	for range cap(ch) {
+		if cmd := <-ch; cmd.Type != "beat" {
+			t.Fatalf("expired query replaced a queued command: %+v", cmd)
+		}
+	}
+	ctx, cancel = context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	go func() {
+		select {
+		case cmd := <-ch:
+			a.answer("east", cmd.ID, api.Reply{Allowed: true})
+		case <-ctx.Done():
+		}
+	}()
+	if r, err := a.query(ctx, "east", "", api.Query{Op: "approves"}); err != nil || !r.Allowed {
+		t.Fatalf("query after the queue drained: %+v, %v", r, err)
 	}
 }
