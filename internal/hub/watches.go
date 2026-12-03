@@ -64,6 +64,10 @@ func (h *Hub) Watch(ctx context.Context, u User, in api.WatchRequest) (api.Watch
 	if err := h.Store.CreateWatch(ctx, &w, u.Groups); err != nil {
 		return w, err
 	}
+	// The watch is committed. Finish its audits and publish the change even
+	// if the caller disconnects during completion.
+	ctx = context.WithoutCancel(ctx)
+	defer h.pushWatches(ctx, w.Cluster)
 	if err := h.Store.Audit(ctx, u.Name, "watch.create", "", w); err != nil {
 		return w, err
 	}
@@ -72,7 +76,6 @@ func (h *Hub) Watch(ctx context.Context, u User, in api.WatchRequest) (api.Watch
 			return w, err
 		}
 	}
-	h.pushWatches(ctx, w.Cluster)
 	return w, nil
 }
 
@@ -127,7 +130,8 @@ func (h *Hub) Unwatch(ctx context.Context, u User, id string) error {
 	if err := h.Store.DeleteWatch(ctx, id); err != nil {
 		return err
 	}
-	h.pushWatches(ctx, w.Cluster)
+	ctx = context.WithoutCancel(ctx)
+	defer h.pushWatches(ctx, w.Cluster)
 	return h.Store.Audit(ctx, u.Name, "watch.delete", "", map[string]string{"id": id})
 }
 
@@ -157,10 +161,11 @@ func (h *Hub) ApproveWatch(ctx context.Context, u User, id string) (api.Watch, e
 	if !ok {
 		return w, errStatus{http.StatusConflict, "the watch is not awaiting approval"}
 	}
+	ctx = context.WithoutCancel(ctx)
+	defer h.pushWatches(ctx, w.Cluster)
 	if err := h.Store.Audit(ctx, u.Name, "watch.approve", "", map[string]string{"id": id}); err != nil {
 		return w, err
 	}
-	h.pushWatches(ctx, w.Cluster)
 	return w, nil
 }
 
@@ -191,7 +196,8 @@ func (h *Hub) DenyWatch(ctx context.Context, u User, id, why string) error {
 	if !gone {
 		return errStatus{http.StatusConflict, "the watch is not awaiting approval"}
 	}
-	h.pushWatches(ctx, w.Cluster)
+	ctx = context.WithoutCancel(ctx)
+	defer h.pushWatches(ctx, w.Cluster)
 	return h.Store.Audit(ctx, u.Name, "watch.deny", "", map[string]string{"id": id, "requester": w.Requester, "cluster": w.Cluster, "namespace": w.Namespace, "workload": w.Workload, "reason": w.Reason, "why": why})
 }
 
@@ -202,10 +208,10 @@ func (h *Hub) pushWatches(ctx context.Context, cluster string) {
 	if err != nil {
 		// The agents keep their previous list until the next change or reconnect.
 		slog.Error("watches not sent", "cluster", cluster, "error", err)
-		return
-	}
-	for _, node := range h.agents.nodes(cluster) {
-		h.agents.send(cluster, node, api.Command{Type: "watches", Watches: list})
+	} else {
+		for _, node := range h.agents.nodes(cluster) {
+			h.agents.send(cluster, node, api.Command{Type: "watches", Watches: list})
+		}
 	}
 	h.notify("watches")
 	select { // the schedule looks at the watches again
