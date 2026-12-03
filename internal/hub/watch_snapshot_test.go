@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"context"
 	"testing"
 
 	"github.com/google/uuid"
@@ -10,19 +9,6 @@ import (
 
 	"asservat.local/asservat/internal/api"
 )
-
-// Interleave a deletion after PostgreSQL returns the first watch list, before
-// that list is delivered. The deletion's refresh uses an independent pool.
-type afterWatchList func()
-
-func (afterWatchList) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
-	return ctx
-}
-func (f afterWatchList) TraceQueryEnd(_ context.Context, _ *pgx.Conn, result pgx.TraceQueryEndData) {
-	if result.Err == nil && result.CommandTag.Select() {
-		f()
-	}
-}
 
 func TestDelayedWatchListCannotRestoreADeletedWatch(t *testing.T) {
 	ctx := t.Context()
@@ -38,7 +24,10 @@ func TestDelayedWatchListCannotRestoreADeletedWatch(t *testing.T) {
 	stream := agents.connect(cluster, "node", "")
 	newer := Hub{Config: Config{Store: store}, agents: agents}
 	config := store.db.Config()
-	config.ConnConfig.Tracer = afterWatchList(func() {
+	config.ConnConfig.Tracer = afterTestQuery(func(result pgx.TraceQueryEndData) {
+		if !result.CommandTag.Select() {
+			return
+		}
 		if err := newer.Unwatch(ctx, owner, w.ID); err != nil {
 			t.Errorf("remove watch: %v", err)
 		}
