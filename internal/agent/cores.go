@@ -504,7 +504,7 @@ func (a *Agent) dumped(agent, ctx context.Context, w api.Watch, pod *atomic.Poin
 // their instances, the running and the last ended ones.
 func containerNames(pod *corev1.Pod) map[string]string {
 	names := map[string]string{}
-	for _, status := range append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...) {
+	for status := range containerStatuses(pod) {
 		for _, id := range []string{status.ContainerID, terminatedID(status.State), terminatedID(status.LastTerminationState)} {
 			_, id, _ = strings.Cut(id, "://")
 			names[id] = status.Name
