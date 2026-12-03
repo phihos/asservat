@@ -1442,6 +1442,35 @@ if (adminToken) {
     await open(hub + '/#audit');
   });
 }
+await check('a burst of capture updates while the first watch read is in flight', async () => {
+  await open(hub + '/?synthetic-notification-burst#captures');
+  await until('startup', "return events?.readyState === EventSource.OPEN && $('loading').hidden && capturesAsked >= 2");
+  const result = await run(`const real = window.fetch, user = me;
+    const calls = {}; let release;
+    const held = new Promise(resolve => release = resolve);
+    try {
+      events.close();
+      me = {...me, admin:false};
+      window.fetch = async path => {
+        calls[path] = (calls[path] || 0) + 1;
+        if (path === '/api/watches') {
+          const snapshot = calls[path] === 1 ? [] : [{id:'new-watch', remaining:1, recordings:[], when:{kind:'crash'}}];
+          await held;
+          return Response.json(snapshot);
+        }
+        return Response.json(path === '/api/approvals' ? {captures:[], watches:[]} : path === '/api/captures/progress' ? {active:0} : []);
+      };
+      const requests = Array.from({length:64}, () => events.onmessage({data:'changed'}));
+      release();
+      await Promise.all(requests);
+      if (!waiting.has('new-watch')) throw new Error('the watch created during the burst is missing');
+      return JSON.stringify(calls);
+    } finally { release(); window.fetch = real; me = user; }`);
+  const calls = JSON.parse(result);
+  for (const path of ['/api/watches', '/api/captures', '/api/approvals', '/api/captures/progress']) {
+    if (calls[path] !== 2) throw new Error('requests during the burst: ' + result);
+  }
+});
 await check('desk: a delayed watch list cannot bring back an ended watch', async () => {
   await open(hub + '/?synthetic-watch-list#watches');
   await until('the initial lists', `return events?.readyState === EventSource.OPEN`);
