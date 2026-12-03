@@ -209,9 +209,7 @@ func (h *Hub) pushWatches(ctx context.Context, cluster string) {
 		// The agents keep their previous list until the next change or reconnect.
 		slog.Error("watches not sent", "cluster", cluster, "error", err)
 	} else {
-		for _, node := range h.agents.nodes(cluster) {
-			h.agents.send(cluster, node, api.Command{Type: "watches", Watches: list})
-		}
+		h.agents.broadcast(cluster, api.Command{Type: "watches", Watches: list})
 	}
 	h.notify("watches")
 	select { // the schedule looks at the watches again
