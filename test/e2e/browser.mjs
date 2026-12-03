@@ -623,10 +623,10 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
         const capture = {createdAt: '2026-01-01T00:00:00Z', tasks: [{pod: 'other', recordings: []},
           {pod, recordings: [{kind: 'strace', startedAt: '2026-01-03T00:59:00Z'}]}]};
         history.replaceState(null, '', '#at=' + Date.parse('2026-01-03T01:02:03Z') / 1000);
-        window.fetch = async () => new Response(['01:02:03 read(1) = 0', '01:02:04 write(1) = 0'].join('\\n'));
+        window.fetch = async () => new Response(['01:02:03 <... read resumed>) = -1 EINTR (Interrupted system call) <0.003000>', '01:02:04 write(1) = 0'].join('\\n'));
         try { await render(document.getElementById('root'), {capture, artifact: {name}}); return document.getElementById('call').textContent; }
         finally { window.fetch = real; }`);
-      if (!shown.includes('read(1)')) throw new Error('call at the selected recording time: ' + shown);
+      if (!shown.includes('read(…)') || !shown.includes('EINTR')) throw new Error('call at the selected recording time: ' + shown);
       await run(`document.querySelector('[data-tab=summary]').click();
         const button = document.querySelector('#summary tr[data-name=write] button');
         if (!button) throw new Error('the write summary has no keyboard control');

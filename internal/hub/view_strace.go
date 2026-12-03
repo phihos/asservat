@@ -22,7 +22,7 @@ var straceLine = regexp.MustCompile(`^(?:\[pid\s+)?(\d+)?\]?\s*\d\d:\d\d:\d\d(?:
 // The end of a call: its result and how long it took.
 var (
 	straceName    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	straceResumed = regexp.MustCompile(`^<\.\.\. (\S+) resumed>`)
+	straceResumed = regexp.MustCompile(`^<\.\.\. ([A-Za-z_][A-Za-z0-9_]*) resumed>`)
 	straceTook    = regexp.MustCompile(` <(\d+\.\d+)>$`)
 	straceFailed  = regexp.MustCompile(`\)\s+= -1\b[^)]*(?:\([^)]*\))?$`)
 )
@@ -89,11 +89,14 @@ func straceCalls(trace io.Reader) (rows []straceCall, all straceCall, err error)
 			continue
 		}
 		pid, rest := m[1], line[len(m[0]):]
-		if straceResumed.MatchString(rest) {
-			if name, was := open[pid]; was {
-				delete(open, pid)
-				end(of(name), ending)
+		if resumed := straceResumed.FindStringSubmatch(rest); resumed != nil {
+			s := of(resumed[1])
+			if open[pid] != s.Name {
+				// The recording window can begin inside this call.
+				s.Calls++
 			}
+			delete(open, pid)
+			end(s, ending)
 			continue
 		}
 		paren := strings.IndexByte(rest, '(')
