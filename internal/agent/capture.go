@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -531,7 +532,7 @@ func (a *Agent) packets(ctx, frame context.Context, duration time.Duration, filt
 	counted := func(name string, body io.Reader) error {
 		n := &counting{r: body}
 		err := up(name, n)
-		written = n.n
+		written = n.n.Load()
 		return err
 	}
 	if err := a.record(ctx, frame, duration, "capture.pcap", counted, tool, args...); err != nil {
@@ -555,14 +556,15 @@ func found(written int64, filter string, stopped bool) error {
 }
 
 // counting counts the bytes read through it.
+// An HTTP response can arrive while the transport is still reading the body.
 type counting struct {
 	r io.Reader
-	n int64
+	n atomic.Int64
 }
 
 func (c *counting) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
-	c.n += int64(n)
+	c.n.Add(int64(n))
 	return n, err
 }
 
