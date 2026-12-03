@@ -323,6 +323,10 @@ from before the watch are passed over. A pod is watched from when it is
 bound to the node, so warnings about its start are told; those about its
 scheduling come before that and are not.
 
+Time and alert watches are sent to nodes only when a recording needs
+a pre-trigger buffer. Otherwise the agents receive the capture tasks when
+the hub fires the watch.
+
 The hub keeps the times: it sleeps until the next time of any watch and
 records all pods of the workload then, as the watch's creator. A time that
 came while the hub was down is recorded when it starts, however late; of a
