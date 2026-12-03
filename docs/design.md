@@ -1096,7 +1096,9 @@ for the latest search. The same holds for those in
 progress and those that have ended (`state=active`, `state=done`): the hub
 tells them apart, among all captures. How many are in progress, the number
 beside "Captures", is the hub's count of all that the user sees
-(`GET /api/captures/progress`). Within two days of the
+(`GET /api/captures/progress`). The console refreshes this count when capture
+data changes. Searching, filtering and paging only request the matching captures.
+Within two days of the
 end of its retention the line says when its files are deleted, which is a
 working day's notice to download them or have the capture kept; a kept
 capture's line says until when. It lists the newest 50 and

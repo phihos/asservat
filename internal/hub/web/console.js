@@ -902,11 +902,14 @@ async function loadApprovals() {
     <span class="acts">${approvedByMe(a) ? `<span class="muted">You approved. It waits for ${plural(Math.max(1, me.approvalsNeeded - a.approvals.length), 'more approval')}.</span>`
       : `<button class="primary" data-path="${a.path}" data-id="${a.id}" data-act="approve" title="${me.approvalsNeeded > 1 ? 'Give your approval. It starts with the last one it needs.' : 'Let it start'}">Approve</button><button data-path="${a.path}" data-id="${a.id}" data-act="deny" title="Refuse the request. It will not start.">Deny</button>`}</span></div>`).join('');
 }
-let capturesAsked = 0;
+let capturesAsked = 0, countsAsked = 0;
 function loadCaptures() {
-  // Ask the clusters about approvals when refreshing capture data. Changing
-  // the search, filter or page only changes which captures are listed.
+  // A change to capture data refreshes the count and approvals even while the list is filtered.
   guard(loadApprovals, 'approvalsProblem')();
+  const mine = ++countsAsked;
+  call('GET', '/api/captures/progress').then(said => {
+    if (mine === countsAsked) $('captureCount').textContent = said.active || '';
+  }).catch(() => { /* Keep the last count until the next refresh. */ });
   return loadCapturePage();
 }
 
@@ -936,10 +939,6 @@ async function loadCapturePage() {
     if (lookingFor && i + 1 === pages) pages++;
   }
   $('olderLine').hidden = all.length < pages * pageSize;
-  // The count beside "Captures" is the hub's, of all that are in progress and not of what is listed: one that
-  // waits behind many newer ones is counted, and the count moves while "Finished" or a search is shown. It is
-  // asked for beside the list and not waited for: the list does not depend on it.
-  call('GET', '/api/captures/progress').then(said => { if (mine === capturesAsked) $('captureCount').textContent = said.active || ''; }).catch(() => { /* the count stays as it was */ });
   const list = all;
   $('noCaptures').hidden = !!list.length;
   $('noCaptures').innerHTML = words.length ? 'No captures match.' : captureFilter === 'active' ? 'No captures in progress.' : captureFilter === 'done' ? 'No finished captures yet.'

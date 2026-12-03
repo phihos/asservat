@@ -1606,27 +1606,27 @@ await check('desk: a link to an older capture reads each page once', async () =>
     } finally { window.fetch = real; pages = 1; sought = ''; toggled.delete(target); }`);
   if (result !== '{"pages":3,"found":true}') throw new Error('opening the third page: ' + result);
 });
-await check('desk: refining the capture list leaves approvals alone', async () => {
+await check('desk: refining the capture list only requests matching captures', async () => {
   await open(hub + '/?synthetic-capture-search#captures');
   await until('the form has loaded', `return formRestored && document.getElementById('loading').hidden`);
   const result = await run(`const real = window.fetch, user = me;
-    let approvals = 0, lists = 0;
+    let approvals = 0, counts = 0, lists = 0;
     try {
       me = {...me, admin:false};
       window.fetch = async path => {
         if (path === '/api/approvals') { approvals++; return Response.json({captures:[], watches:[]}); }
-        if (path === '/api/captures/progress') return Response.json({active:0});
+        if (path === '/api/captures/progress') { counts++; return Response.json({active:0}); }
         lists++; return Response.json([]);
       };
       for (const word of ['h', 'hu', 'hub']) {
         $('captureFind').value = word;
         await $('captureFind').oninput();
       }
-      const searches = approvals;
+      const searches = [approvals, counts];
       await loadCaptures();
-      return JSON.stringify([lists, searches, approvals]);
+      return JSON.stringify([lists, searches, approvals, counts]);
     } finally { window.fetch = real; me = user; $('captureFind').value = ''; }`);
-  if (result !== '[4,0,1]') throw new Error('list and approval requests during search and refresh: ' + result);
+  if (result !== '[4,[0,0],1,1]') throw new Error('list, approval and count requests during search and refresh: ' + result);
 });
 // The search of the captures asks the hub, which looks through all of them and not through the page that is
 // loaded; the hub finds a kind of evidence by the name the console shows it under, so the two name them alike.
@@ -1662,7 +1662,8 @@ await check('desk: the search of the captures asks the hub', async () => {
   // The count beside "Captures" is the hub's of those in progress, also while the list shows the others.
   const counted = JSON.parse(await run(`const real = window.fetch; let asked = 0;
     window.fetch = (url, ...more) => { if (/\\/api\\/captures\\/progress$/.test(String(url))) { asked++; return Promise.resolve(new Response(JSON.stringify({active: 73}), {headers: {'Content-Type': 'application/json'}})); } return real(url, ...more); };
-    document.querySelector('#states [data-filter=done]').click(); await new Promise(r => setTimeout(r, 900));
+    await $('states').onclick({target: document.querySelector('#states [data-filter=done]')});
+    await loadCaptures();
     const out = {asked, badge: document.getElementById('captureCount').innerText};
     window.fetch = real; document.querySelector('#states [data-filter=all]').click(); await new Promise(r => setTimeout(r, 900)); return JSON.stringify(out)`));
   if (!counted.asked || counted.badge !== '73') throw new Error('the count of captures in progress while the finished are shown: ' + JSON.stringify(counted));
