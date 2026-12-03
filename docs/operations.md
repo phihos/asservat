@@ -102,14 +102,16 @@ database, volumes and Secret and brings a capture back with its file.
 
 1. Put the master key back before you install. The Secret belongs to the
    chart's release, so mark it as Helm's; the chart then keeps the key and
-   fills in the rest:
+   fills in the rest. In Bash, decode and validate the saved key before
+   creating the Secret. Continue to installation only if the commands succeed:
 
-```sh
-kubectl -n <namespace> create secret generic <release>-hub \
-  --from-literal=master-key="$(base64 -d < master-key.b64)"
-kubectl -n <namespace> label secret <release>-hub app.kubernetes.io/managed-by=Helm
-kubectl -n <namespace> annotate secret <release>-hub \
-  meta.helm.sh/release-name=<release> meta.helm.sh/release-namespace=<namespace>
+```bash
+master_key=$(base64 -d < master-key.b64) &&
+  [[ $master_key =~ ^[[:xdigit:]]{64}$ ]] &&
+  kubectl -n <namespace> create secret generic <release>-hub --from-literal=master-key="$master_key" &&
+  kubectl -n <namespace> label secret <release>-hub app.kubernetes.io/managed-by=Helm &&
+  kubectl -n <namespace> annotate secret <release>-hub \
+    meta.helm.sh/release-name=<release> meta.helm.sh/release-namespace=<namespace>
 ```
 
 2. Install the chart with your values:

@@ -985,7 +985,9 @@ hub -n asservat exec deploy/asservat-hub -- bash -o pipefail -c 'cd /data && fin
 helm --kube-context "kind-$HUB" uninstall asservat -n asservat --wait >/dev/null
 # What the chart keeps through an uninstall goes too: a lost cluster keeps nothing.
 hub -n asservat delete secret/asservat-hub pvc/asservat-evidence pvc/data-asservat-postgres-0 --wait >/dev/null
-hub -n asservat create secret generic asservat-hub --from-literal=master-key="$(base64 -d <"$WORK/master-key.b64")" >/dev/null
+master_key=$(base64 -d <"$WORK/master-key.b64") || fail "could not decode the saved master key"
+[[ $master_key =~ ^[[:xdigit:]]{64}$ ]] || fail "the saved master key must be 64 hexadecimal characters"
+hub -n asservat create secret generic asservat-hub --from-literal=master-key="$master_key" >/dev/null
 hub -n asservat label secret asservat-hub app.kubernetes.io/managed-by=Helm >/dev/null
 hub -n asservat annotate secret asservat-hub meta.helm.sh/release-name=asservat meta.helm.sh/release-namespace=asservat >/dev/null
 install_hub
