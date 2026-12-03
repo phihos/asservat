@@ -1423,7 +1423,8 @@ files asks first.
   again from its beginning then. If the hub already stored it and its reply was
   lost, it acknowledges the repeat upload. Different bytes under the same name
   are refused and the original file stays available. What a tool writes while it runs (packets,
-  a profile from an endpoint) cannot be read again: a hub that is told to
+  a profile from an endpoint) cannot be read again. If uploading that stream fails,
+  the agent interrupts the recording tool and reports the upload error. A hub that is told to
   stop therefore ends the running captures as a user's stop does and waits
   for connected agents to finish sending their files, including when a user
   already asked the capture to stop. Once only tasks on disconnected nodes

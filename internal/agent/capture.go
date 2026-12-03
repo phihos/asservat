@@ -572,12 +572,14 @@ func (c *counting) Read(p []byte) (int, error) {
 // duration, the tool is interrupted after it, or when frame ends before,
 // and its output up to then is the result.
 func (a *Agent) record(ctx, frame context.Context, duration time.Duration, name string, up func(string, io.Reader) error, tool string, args ...string) error {
-	run := ctx
+	var run context.Context
+	var stop context.CancelFunc
 	if duration > 0 {
-		var cancel context.CancelFunc
-		run, cancel = context.WithTimeout(frame, duration)
-		defer cancel()
+		run, stop = context.WithTimeout(frame, duration)
+	} else {
+		run, stop = context.WithCancel(ctx)
 	}
+	defer stop()
 	cmd := exec.CommandContext(run, tool, args...)
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGINT) } // lets the tool flush
 	cmd.WaitDelay = 10 * time.Second
@@ -591,6 +593,9 @@ func (a *Agent) record(ctx, frame context.Context, duration time.Duration, name 
 		return err
 	}
 	uploadErr := up(name, out)
+	if uploadErr != nil {
+		stop()
+	}
 	io.Copy(io.Discard, out)
 	err = cmd.Wait()
 	switch {
