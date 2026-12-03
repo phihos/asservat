@@ -108,7 +108,7 @@ func (a *Agent) observe(agent, ctx context.Context, w api.Watch) {
 	// of returns the pod that a change is about if it is one of the watch's
 	// workload on this node, and nil otherwise.
 	of := func(obj any) *corev1.Pod {
-		pod, ok := obj.(*corev1.Pod) // or a tombstone of a pod whose deletion was missed
+		pod, ok := obj.(*corev1.Pod)
 		if !ok || pod.Spec.NodeName != a.Node || pod.Namespace != w.Namespace || !selector.Matches(labels.Set(pod.Labels)) {
 			return nil
 		}
@@ -222,10 +222,22 @@ func (a *Agent) observe(agent, ctx context.Context, w api.Watch) {
 			delete(tending, pod.Name)
 		}
 		a.mu.Lock()
-		// A new pod of the same name gets its own buffer at once.
-		if r := a.rings[w.ID+"/"+pod.Name]; r != nil {
+		// Remove each entry now so a new pod of the same name starts fresh.
+		key := w.ID + "/" + pod.Name
+		if r := a.rings[key]; r != nil {
 			r.stop()
-			delete(a.rings, w.ID+"/"+pod.Name)
+			delete(a.rings, key)
+		}
+		if l := a.traces[key]; l != nil {
+			l.stop()
+			delete(a.traces, key)
+		}
+		for _, kind := range []sampledKind{sampledCPU, sampledMemory} {
+			profileKey := key + "/" + kind.recording
+			if k := a.kept[profileKey]; k != nil {
+				k.stop()
+				delete(a.kept, profileKey)
+			}
 		}
 		a.mu.Unlock()
 	}
@@ -241,13 +253,19 @@ func (a *Agent) observe(agent, ctx context.Context, w api.Watch) {
 		},
 		// A pod can come to the workload's selector and leave it.
 		UpdateFunc: func(old, obj any) {
-			if was, pod := of(old), of(obj); pod != nil {
-				changed(pod, was != nil)
-			} else if was != nil {
+			was, pod := of(old), of(obj)
+			if was != nil && (pod == nil || was.UID != pod.UID) {
 				gone(was)
+				was = nil
+			}
+			if pod != nil {
+				changed(pod, was != nil)
 			}
 		},
 		DeleteFunc: func(obj any) {
+			if tombstone, ok := obj.(cache.DeletedFinalStateUnknown); ok {
+				obj = tombstone.Obj
+			}
 			if pod := of(obj); pod != nil {
 				gone(pod)
 			}

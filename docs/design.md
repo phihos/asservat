@@ -359,7 +359,9 @@ kept running while the watch waits, so that their files begin
 The agent keeps the samples of a profile by the second, and the packets
 and the lines of a trace with their times, and drops what is older than
 the window; packets and system calls are held in memory, at most 16 MiB of
-each per pod. A capture of the watch takes the seconds before it and then
+each per pod. When a pod leaves the workload, the agent stops its packet,
+system call and sampled profile recordings. A replacement pod starts with
+its own buffers even if it has the same name. A capture of the watch takes the seconds before it and then
 the time frame after it, in one file; after a crash only the seconds
 before. The agent uses the container termination time Kubernetes reports
 when available, including its final second. It saves the buffered packets
