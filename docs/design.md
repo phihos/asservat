@@ -133,7 +133,9 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
    `hub.maxKeep` from that day (90 days unless set; 0 turns it off). The
    limit is the installation's, since what is kept takes room in the
    evidence store and is sensitive data held for longer. The capture says
-   who keeps it, until when and why, and the audit log records it. With
+   who keeps it, until when and why, and the audit log records it. Retention
+   checks the current expiry as it locks the capture for deletion, so an
+   extension granted after the expiry scan still takes effect. With
    `days: 0` it is the retention's again, which deletes it at once if its
    time has passed. Without this, the way to keep evidence was to download
    it, which takes it out of Asservat's control.
@@ -1328,7 +1330,8 @@ files asks first.
 
 - **No polling.** The hub pushes commands on the agents' open streams and
   change hints to browsers over Server-Sent Events. Agents learn of crashes
-  from a Kubernetes watch. The retention loop sleeps until the next expiry.
+  from a Kubernetes watch. The retention loop finds its next wakeup before reading the captures
+  due for deletion, so expiries between the reads still wake the loop.
 - **Streams through proxies.** A proxy in front of the hub ends a connection
   that stays silent (HAProxy after 50 seconds by default, nginx and cloud
   load balancers after 60). The hub therefore writes a line every 20

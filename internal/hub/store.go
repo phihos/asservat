@@ -613,6 +613,14 @@ func (s *Store) Artifact(ctx context.Context, capture, name string) (storedArtif
 
 // DeleteCapture removes a capture and returns the blobs to delete.
 func (s *Store) DeleteCapture(ctx context.Context, id string) ([]string, error) {
+	blobs, err := s.deleteCapture(ctx, id, false)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
+	return blobs, err
+}
+
+func (s *Store) deleteCapture(ctx context.Context, id string, onlyExpired bool) ([]string, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -620,8 +628,13 @@ func (s *Store) DeleteCapture(ctx context.Context, id string) ([]string, error) 
 	defer tx.Rollback(ctx)
 	// The row lock waits for uploads that are recording an artifact, so the
 	// list below is complete; later ones find no capture and delete their blob.
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM captures WHERE id = $1::uuid FOR UPDATE`, id); err != nil {
+	tag, err := tx.Exec(ctx, `SELECT 1 FROM captures WHERE id = $1::uuid
+ AND (NOT $2::boolean OR expires_at <= now()) FOR UPDATE`, id, onlyExpired)
+	if err != nil {
 		return nil, err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, ErrNotFound
 	}
 	rows, err := tx.Query(ctx, `SELECT blob FROM artifacts WHERE capture_id = $1::uuid`, id)
 	if err != nil {
@@ -642,14 +655,17 @@ func (s *Store) DeleteCapture(ctx context.Context, id string) ([]string, error) 
 // Expired returns the captures whose retention has ended and the next expiry
 // after now, if any.
 func (s *Store) Expired(ctx context.Context) (ids []string, next *time.Time, err error) {
+	// Schedule the wakeup first. A capture coming due between these reads
+	// will be selected below or already have a wakeup scheduled for it.
+	err = s.db.QueryRow(ctx, `SELECT min(expires_at) FROM captures WHERE expires_at > now()`).Scan(&next)
+	if err != nil {
+		return nil, nil, err
+	}
 	rows, err := s.db.Query(ctx, `SELECT id::text FROM captures WHERE expires_at <= now()`)
 	if err != nil {
 		return nil, nil, err
 	}
-	if ids, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
-		return nil, nil, err
-	}
-	err = s.db.QueryRow(ctx, `SELECT min(expires_at) FROM captures WHERE expires_at > now()`).Scan(&next)
+	ids, err = pgx.CollectRows(rows, pgx.RowTo[string])
 	return ids, next, err
 }
 
