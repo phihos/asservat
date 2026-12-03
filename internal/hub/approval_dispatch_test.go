@@ -49,3 +49,40 @@ func TestFinalApprovalDispatchesItsTasksOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestApprovalDispatchesRemainingPodsAfterOneStartedOnReconnect(t *testing.T) {
+	ctx := t.Context()
+	store := OpenTestStore(t)
+	c := api.Capture{ID: uuid.NewString(), Requester: "requester", Sensitive: true, State: api.StatePendingApproval, ExpiresAt: time.Now().Add(time.Hour), CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString()},
+		Tasks: []api.Task{{Pod: "first", Node: "a", State: api.StateQueued}, {Pod: "next", Node: "b", State: api.StateQueued}}}
+	if err := store.CreateCapture(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	defer store.DeleteCapture(ctx, c.ID)
+	h := Hub{Config: Config{Store: store}, agents: newAgents()}
+	first := h.agents.connect(c.Cluster, "a", "")
+	next := h.agents.connect(c.Cluster, "b", "")
+	// A reconnect picks up one task as soon as the approval commits. A
+	// subsequent stop must also reach the task that has yet to be sent.
+	store.audited = func() {
+		open, err := store.OpenTasks(ctx, c.Cluster, "a")
+		if err != nil || len(open) != 1 || open[0].ID != c.ID {
+			t.Fatalf("open tasks: %+v, %v", open, err)
+		}
+		if err := store.SetTask(ctx, c.ID, api.TaskStatus{Pod: "first", State: api.StateRunning}); err != nil {
+			t.Fatal(err)
+		}
+		if stopped, err := store.Stop(ctx, c.ID); !stopped || err != nil {
+			t.Fatal(stopped, err)
+		}
+	}
+	if _, err := h.Decide(ctx, User{Name: "admin", Admin: true}, c.ID, api.StateQueued, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 0 || len(next) != 1 {
+		t.Fatalf("dispatched %d tasks to the running node and %d to the waiting node", len(first), len(next))
+	}
+	if cmd := <-next; cmd.ID != c.ID || cmd.Task == nil || cmd.Task.Pod != "next" || !cmd.Task.Stopped {
+		t.Fatalf("queued assignment: %+v", cmd.Task)
+	}
+}

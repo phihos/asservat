@@ -1216,7 +1216,9 @@ files asks first.
   successful refresh restores the current list. Their
   approvals and administrators' count alike where several are needed. Only
   the approval that queues the capture sends its tasks. The hub finishes
-  dispatch after that decision commits even if the approver disconnects. A
+  dispatch after that decision commits even if the approver disconnects. If
+  a reconnecting node has already started a task, the hub sends the tasks
+  that are still queued to their nodes. A
   cluster whose agents do not answer lets nobody but administrators
   approve.
 - A request that waits says whom to ask. The hub tells nobody outside

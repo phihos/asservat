@@ -757,7 +757,9 @@ func (h *Hub) Wake() {
 // agent that is not receives its queued tasks when it connects.
 func (h *Hub) dispatch(c api.Capture) {
 	for _, t := range c.Tasks {
-		h.agents.send(c.Cluster, t.Node, api.Command{Type: "task", ID: c.ID, Task: &api.TaskAssignment{Pod: t.Pod, Request: c.CaptureRequest}})
+		if t.State == api.StateQueued {
+			h.agents.send(c.Cluster, t.Node, api.Command{Type: "task", ID: c.ID, Task: &api.TaskAssignment{Pod: t.Pod, Request: c.CaptureRequest, Stopped: c.StoppedAt != nil}})
+		}
 	}
 }
 
@@ -1225,7 +1227,7 @@ func (h *Hub) Decide(ctx context.Context, u User, id, state, why string) (api.Ca
 	h.notify(id)
 	now, err := h.Store.Capture(ctx, id)
 	// It starts with the last of the approvals it needs.
-	if err == nil && decided == api.StateQueued && now.State == api.StateQueued {
+	if err == nil && decided == api.StateQueued && (now.State == api.StateQueued || now.State == api.StateRunning) {
 		h.dispatch(now)
 	}
 	return now, err
