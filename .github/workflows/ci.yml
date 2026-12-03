@@ -31,6 +31,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # Temporary draft-only step: resolve the pinned module in CI and print the verified sums.
+      - name: Resolve profiler module checksums
+        run: |
+          go get go.opentelemetry.io/ebpf-profiler@c2f4f1aba79ba79b7955b92ef0a247cf8cecf93c
+          go mod tidy
+          git diff -- go.mod go.sum
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       # Known vulnerabilities of Go and of the dependencies that the code reaches.

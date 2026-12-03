@@ -94,14 +94,10 @@ var (
 type sampler struct {
 	// running guards the profiler's start and stop, which take seconds and
 	// during which the profiler goes on reporting.
-	running sync.Mutex
-	tracer  *tracer.Tracer
-	// stopSending ends the profiler's goroutines that hand something over,
-	// stopTaking those that take it.
-	stopSending, stopTaking func()
-	// closed ends when the profiler that ran before is closed: the next
-	// one starts after that, so that two never sample at once.
-	closed chan struct{}
+	running  sync.Mutex
+	tracer   *tracer.Tracer
+	cancel   context.CancelFunc
+	shutdown profilerShutdown
 	// cpus tells that the CPUs are sampled, which the first profile of CPU
 	// time turns on until the profiler stops.
 	cpus bool
@@ -313,37 +309,18 @@ func (s *sampler) end(p *sampledProfile) map[libpf.FileID]mappedFile {
 
 // halt stops the profiler and gives back what it held.
 func (s *sampler) halt() {
+	if s.tracer == nil {
+		return
+	}
 	if s.faults != nil {
 		s.faults.Unload()
 		s.faults.release()
 	}
-	trc, closed := s.tracer, make(chan struct{})
-	s.closed = closed
-	windDown(s.stopSending, s.stopTaking, func() {
-		trc.Close()
-		close(closed)
-		freeProfiler()
-	}, handedOver)
-	s.tracer, s.stopSending, s.stopTaking, s.faults, s.cpus = nil, nil, nil, nil, false
+	s.shutdown.stop(s.cancel, s.tracer.Close, freeProfiler)
+	s.tracer, s.cancel, s.faults, s.cpus = nil, nil, nil, false
 	s.mu.Lock()
 	s.binaries = nil
 	s.mu.Unlock()
-}
-
-// windDown stops the profiler without waiting for it. Its goroutines hand
-// traces and processes to one another and wait for each to be taken,
-// without looking whether the profiler has stopped: one whose taker went
-// first waits forever and keeps the profiler's programs and maps in the
-// kernel. So those that hand over are stopped first, and those that take
-// after quiet, in which the former finish what they were handing over;
-// nothing tells when they have. Then the profiler is closed.
-func windDown(stopSending, stopTaking, closed func(), quiet time.Duration) {
-	stopSending()
-	go func() {
-		time.Sleep(quiet)
-		stopTaking()
-		closed()
-	}()
 }
 
 // freeProfiler gives back what a closed profiler held.
@@ -360,29 +337,6 @@ func freeProfiler() {
 	for _, wait := range []time.Duration{time.Second, 6 * time.Second, 12 * time.Second} {
 		time.Sleep(wait)
 		debug.FreeOSMemory()
-	}
-}
-
-// handedOver is how long the profiler's goroutines that hand something
-// over are given to finish it, once they are told to stop. They do not wait
-// while they do, and what they hand over is then only dropped, so a second
-// is far beyond what a busy node delays them.
-const handedOver = time.Second
-
-// handOver passes on the traces that the profiler's reader hands over. The
-// reader hands over a batch without looking whether it was told to stop:
-// from then on (sending) the rest is taken and dropped, until those that
-// take stop too (taking).
-func handOver[T any](sending, taking context.Context, traces <-chan T, handle func(T)) {
-	for {
-		select {
-		case trace := <-traces:
-			if sending.Err() == nil {
-				handle(trace)
-			}
-		case <-taking.Done():
-			return
-		}
 	}
 }
 
@@ -419,21 +373,19 @@ func (s *sampler) run() error {
 			return fmt.Errorf("the kernel's tracepoints cannot be reached (mount of %s: %w)", tracefs, err)
 		}
 	}
-	if s.closed != nil {
-		<-s.closed
-	}
-	// The order in which the profiler's goroutines stop: see windDown.
-	taking, stopTaking := context.WithCancel(context.Background())
-	sending, stopSending := context.WithCancel(taking)
-	cancel := func() { stopSending(); stopTaking() }
-	times.StartRealtimeSync(taking, 0)
+	s.shutdown.wait()
+	ctx, cancel := context.WithCancel(context.Background())
+	// Close drains pending traces, and other canceled monitors may still
+	// report. Tie the reporter to this run, not to the reusable sampler.
+	reports := &sampleReporter{sampler: s, ctx: ctx}
+	times.StartRealtimeSync(ctx, 0)
 	// The intervals at which the profiler looks after its own state: its defaults.
 	intervals := times.New(5*time.Second, 5*time.Second, time.Minute)
 	trc, err := seeingPods(func(mode tracer.PIDNamespaceTranslationMode) (*tracer.Tracer, error) {
-		return tracer.NewTracer(taking, &tracer.Config{
+		return tracer.NewTracer(ctx, &tracer.Config{
 			PIDNamespaceTranslationMode: mode,
-			TraceReporter:               s,
-			ExecutableReporter:          s,
+			TraceReporter:               reports,
+			ExecutableReporter:          reports,
 			Intervals:                   intervals,
 			InterpretersConfig:          interpreterconfig.AllInterpreters(),
 			SamplesPerSecond:            sampleRate,
@@ -449,28 +401,23 @@ func (s *sampler) run() error {
 		cancel()
 		return fmt.Errorf("the node's kernel does not let the profiler load its programs: %w", err)
 	}
-	trc.StartPIDEventProcessor(taking)
-	traces := make(chan *libpf.EbpfTrace)
+	// Publish before the fallible steps so a partial start uses the same
+	// shutdown path as the end of a capture.
+	s.tracer, s.cancel = trc, cancel
+	trc.StartPIDEventProcessor(ctx)
 	for _, step := range []struct {
 		what string
 		do   func() error
 	}{
 		{"sample the CPUs", func() error { return trc.AttachTracer(nil) }},
 		{"follow ending processes", trc.AttachSchedMonitor},
-		{"hand over its samples", func() error { return trc.StartMapMonitors(sending, traces) }},
+		{"hand over its samples", func() error { return trc.StartMapMonitors(ctx) }},
 	} {
 		if err := step.do(); err != nil {
-			cancel()
-			trc.Close()
+			s.halt()
 			return fmt.Errorf("the node's kernel does not let the profiler %s: %w", step.what, err)
 		}
 	}
-	go handOver(sending, taking, traces, func(trace *libpf.EbpfTrace) {
-		if trace != nil {
-			trc.HandleTrace(trace)
-		}
-	})
-	s.tracer, s.stopSending, s.stopTaking = trc, stopSending, stopTaking
 	return nil
 }
 
@@ -541,10 +488,21 @@ func (f *faultProbe) Unload() error {
 	return attached.Close()
 }
 
+// sampleReporter belongs to one profiler run. In particular, reports from a
+// canceled run cannot populate the next run's binary cache or profiles.
+type sampleReporter struct {
+	sampler *sampler
+	ctx     context.Context
+}
+
 // ReportTraceEvent takes a sample from the profiler.
-func (s *sampler) ReportTraceEvent(trace *libpf.Trace, meta *samples.TraceEventMeta) error {
+func (r *sampleReporter) ReportTraceEvent(trace *libpf.Trace, meta *samples.TraceEventMeta) error {
+	s := r.sampler
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if r.ctx.Err() != nil {
+		return nil
+	}
 	pid, now := int(meta.PID), time.Now()
 	for p := range s.profiles {
 		// The container tells whose sample it is. Only where the profiler
@@ -569,12 +527,16 @@ func (s *sampler) ReportTraceEvent(trace *libpf.Trace, meta *samples.TraceEventM
 }
 
 // ReportExecutable notes where a mapped file is.
-func (s *sampler) ReportExecutable(args *reporter.ExecutableMetadata) {
+func (r *sampleReporter) ReportExecutable(args *reporter.ExecutableMetadata) {
 	if args.Mapping == nil || !strings.HasPrefix(args.Mapping.Path, "/") {
 		return
 	}
+	s := r.sampler
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if r.ctx.Err() != nil {
+		return
+	}
 	if s.binaries == nil {
 		s.binaries = map[libpf.FileID]mappedFile{}
 	}

@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"asservat.local/asservat/internal/api"
 	"github.com/google/pprof/profile"
 	"go.opentelemetry.io/ebpf-profiler/libpf"
+	"go.opentelemetry.io/ebpf-profiler/reporter/samples"
 	"go.opentelemetry.io/ebpf-profiler/tracer"
 )
 
@@ -249,85 +249,41 @@ func BenchmarkKeptProfile(b *testing.B) {
 	}
 }
 
-// The profiler's reader hands over a batch of traces without looking
-// whether it was told to stop, and waits for each to be taken. The rest of
-// its batch is taken, and dropped, until those that take stop as well.
-func TestTheProfilersReaderEndsWhenSamplingStops(t *testing.T) {
-	sending, stopSending := context.WithCancel(context.Background())
-	taking, stopTaking := context.WithCancel(context.Background())
-	defer stopTaking()
-	traces, ended, taken := make(chan int), make(chan struct{}), make(chan struct{}, 1)
-	var handled atomic.Int64
-	go func() { // as the profiler's startTraceEventMonitor does
-		defer close(ended)
-		for sending.Err() == nil {
-			for i := range 4096 {
-				traces <- i
+// A canceled reporter can still be called while upstream drains queued
+// traces, or by a monitor that has not yet observed cancellation.
+func TestCanceledProfilerReportsDoNotReachNextSampling(t *testing.T) {
+	var s sampler
+	var previous *sampleReporter
+	for i := 0; i < 10; i++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		r := &sampleReporter{sampler: &s, ctx: ctx}
+		p := newSampledProfile(sampledCPU, 0)
+		p.pids[42] = true
+		s.profiles = map[*sampledProfile]struct{}{p: {}}
+		var frames libpf.Frames
+		frames.Append(&libpf.Frame{Type: libpf.PythonFrame, FunctionName: libpf.Intern("work")})
+		trace := &libpf.Trace{Frames: frames}
+		meta := &samples.TraceEventMeta{PID: 42}
+		if previous != nil {
+			if err := previous.ReportTraceEvent(trace, meta); err != nil {
+				t.Fatal(err)
 			}
 		}
-	}()
-	go handOver(sending, taking, traces, func(int) {
-		handled.Add(1)
-		select {
-		case taken <- struct{}{}:
-		default:
+		if err := r.ReportTraceEvent(trace, meta); err != nil {
+			t.Fatal(err)
 		}
-	})
-	<-taken
-	stopSending()
-	before := handled.Load()
-	select {
-	case <-ended:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the reader still waits for a trace to be taken")
-	}
-	if after := handled.Load(); after > before+1 {
-		t.Errorf("%d traces were passed on after sampling stopped", after-before)
-	}
-}
-
-// Inside the profiler one goroutine hands the processes it found to another
-// and waits for each to be taken, without looking whether the profiler has
-// stopped. It ends when the profiler is wound down: the one that takes
-// stops after the one that hands over.
-func TestTheProfilersGoroutinesEndInOrder(t *testing.T) {
-	sending, stopSending := context.WithCancel(context.Background())
-	taking, stopTaking := context.WithCancel(context.Background())
-	found, ended, taken, closed := make(chan int, 10), make(chan struct{}), make(chan struct{}, 1), make(chan struct{})
-	go func() { // as the profiler's StartMapMonitors does
-		defer close(ended)
-		for sending.Err() == nil {
-			for i := range 4096 {
-				found <- i
-			}
+		cancel()
+		if err := r.ReportTraceEvent(trace, meta); err != nil {
+			t.Fatal(err)
 		}
-	}()
-	go func() { // as its processPIDEvents does
-		for {
-			select {
-			case <-found:
-				select {
-				case taken <- struct{}{}:
-				default:
-				}
-			case <-taking.Done():
-				return
-			}
+		var count int64
+		for _, stack := range p.since(time.Time{}) {
+			count += stack.count
 		}
-	}()
-	<-taken
-	windDown(stopSending, stopTaking, func() {
-		select {
-		case <-ended:
-		default:
-			t.Error("the profiler is closed while its goroutine still hands over")
+		if count != 1 {
+			t.Fatalf("run %d: counted %d samples, want exactly one", i, count)
 		}
-		close(closed)
-	}, 50*time.Millisecond)
-	select {
-	case <-closed:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the profiler was not closed")
+		previous = r
 	}
 }
 
