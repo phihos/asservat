@@ -133,7 +133,8 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
    `hub.maxKeep` from that day (90 days unless set; 0 turns it off). The
    limit is the installation's, since what is kept takes room in the
    evidence store and is sensitive data held for longer. The capture says
-   who keeps it, until when and why, and the audit log records it. Retention
+   who keeps it, until when and why, and the audit log records it. Changing
+   a hold also updates the retention timer when the new deadline is earlier. Retention
    checks the current expiry as it locks the capture for deletion, so an
    extension granted after the expiry scan still takes effect. With
    `days: 0` it is the retention's again, which deletes it at once if its

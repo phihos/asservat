@@ -841,10 +841,11 @@ func (h *Hub) keepCapture(w http.ResponseWriter, r *http.Request, u User) error 
 		if !released {
 			return errStatus{http.StatusConflict, "nobody keeps this capture"}
 		}
-		if err := h.Store.Audit(r.Context(), u.Name, "capture.release", c.ID, nil); err != nil {
+		err = h.Store.Audit(r.Context(), u.Name, "capture.release", c.ID, nil)
+		h.Wake() // the restored expiry may already be due
+		if err != nil {
 			return err
 		}
-		h.Wake() // what was released may be due
 		h.notify(c.ID)
 		now, err := h.Store.Capture(r.Context(), c.ID)
 		if errors.Is(err, ErrNotFound) {
@@ -871,7 +872,9 @@ func (h *Hub) keepCapture(w http.ResponseWriter, r *http.Request, u User) error 
 	if !kept {
 		return errStatus{http.StatusConflict, "a capture is kept once it has ended"}
 	}
-	if err := h.Store.Audit(r.Context(), u.Name, "capture.keep", c.ID, map[string]any{"reason": reason, "until": until.UTC().Format(time.RFC3339)}); err != nil {
+	err = h.Store.Audit(r.Context(), u.Name, "capture.keep", c.ID, map[string]any{"reason": reason, "until": until.UTC().Format(time.RFC3339)})
+	h.Wake() // an administrator may shorten an existing hold
+	if err != nil {
 		return err
 	}
 	h.notify(c.ID)
@@ -1623,7 +1626,7 @@ func (h *Hub) stream(ctx context.Context, w http.ResponseWriter, first string, e
 }
 
 // RunRetention deletes captures when their retention ends. It sleeps until
-// the next expiry and wakes early when a capture is created.
+// the next expiry and wakes when captures are created or their deadlines change.
 func (h *Hub) RunRetention(ctx context.Context) {
 	for {
 		ids, next, err := h.Store.Expired(ctx)
