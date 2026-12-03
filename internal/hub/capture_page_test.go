@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -15,16 +14,8 @@ import (
 )
 
 func TestCapturePageContinuesWithinTimestamp(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
 	ctx := t.Context()
-	store, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := OpenTestStore(t)
 	who := "page-" + uuid.NewString()
 	defer store.db.Exec(ctx, "DELETE FROM captures WHERE requester = $1", who)
 	var numbers []int64
@@ -74,16 +65,8 @@ func TestCapturePageContinuesWithinTimestamp(t *testing.T) {
 }
 
 func TestActiveCaptureListAndCountUsePairedSharedPlaces(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
 	ctx := t.Context()
-	store, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := OpenTestStore(t)
 	owner, reader := uuid.NewString(), uuid.NewString()
 	defer store.db.Exec(ctx, "DELETE FROM captures WHERE requester = $1", owner)
 	east, west := uuid.NewString(), uuid.NewString()
@@ -109,5 +92,28 @@ func TestActiveCaptureListAndCountUsePairedSharedPlaces(t *testing.T) {
 		if c.Cluster == east && c.Namespace == "two" {
 			t.Fatal("listed a cluster and namespace from different grants")
 		}
+	}
+}
+
+// A capture from before a request could hold several recordings names its
+// kind at the top of the request: a search finds it by that kind and by
+// the kind's name, as it finds the others.
+func TestASearchFindsACaptureInTheShortForm(t *testing.T) {
+	ctx := t.Context()
+	store := OpenTestStore(t)
+	id, who := uuid.NewString(), "finder-"+uuid.NewString()[:8]
+	if _, err := store.db.Exec(ctx, `INSERT INTO captures(id, requester, cluster, request, sensitive, state, expires_at) VALUES ($1, $2, 'c', $3, false, 'Completed', now() + interval '1 hour')`,
+		id, who, `{"cluster":"c","namespace":"payments","workload":"Deployment/api","kind":"pcap"}`); err != nil {
+		t.Fatal(err)
+	}
+	defer store.db.Exec(ctx, `DELETE FROM captures WHERE id = $1`, id)
+	for _, words := range [][]string{{"pcap"}, {"network", "traffic", "payments"}} {
+		found, err := store.Captures(ctx, who, nil, time.Now().Add(time.Hour), 0, 10, words, nil)
+		if err != nil || len(found) != 1 || found[0].ID != id {
+			t.Errorf("looking for %v: %v, %d captures", words, err, len(found))
+		}
+	}
+	if found, _ := store.Captures(ctx, who, nil, time.Now().Add(time.Hour), 0, 10, []string{"strace"}, nil); len(found) != 0 {
+		t.Errorf("it is found by a kind that it is not: %d", len(found))
 	}
 }

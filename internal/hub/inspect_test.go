@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -22,15 +21,7 @@ import (
 // The hub merges what the node agents see into choices for the user: the
 // programs of a workload and its connections, each with a packet filter.
 func TestInspection(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
-	store, err := hub.OpenStore(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := hub.OpenTestStore(t)
 	cluster := "inspect" + hex.EncodeToString([]byte(time.Now().Format("150405.000")))[:10]
 	joined := hub.Cluster{Name: cluster, Token: "join-token-of-the-inspected-cluster-0123456789"}
 	h, err := hub.New(hub.Config{Store: store, Blobs: hub.DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, AdminGroups: []string{"admins"}, Clusters: []hub.Cluster{joined},
@@ -252,15 +243,7 @@ func scriptedAgent(t *testing.T, f fixture, token, node string, answer func(api.
 // once. A running capture shows the progress of its recordings and how much
 // of the time frame is left, and can be stopped with what it has.
 func TestOwnApprovalProgressAndStop(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
-	store, err := hub.OpenStore(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := hub.OpenTestStore(t)
 	cluster := "own" + hex.EncodeToString([]byte(time.Now().Format("150405.000")))[:10]
 	joined := hub.Cluster{Name: cluster, Token: "join-token-of-the-administrator's-cluster-0123456789"}
 	h, err := hub.New(hub.Config{Store: store, Blobs: hub.DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, AdminGroups: []string{"admins"}, AllowSelfApproval: true, Clusters: []hub.Cluster{joined},
@@ -409,15 +392,7 @@ func TestOwnApprovalProgressAndStop(t *testing.T) {
 // waits until the files that their agents are sending have arrived. Before,
 // the restart cut the uploads off and what was recorded was lost.
 func TestAHubThatIsToldToStopKeepsWhatItsCapturesRecorded(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
-	store, err := hub.OpenStore(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(store.Close)
+	store := hub.OpenTestStore(t)
 	cluster := fmt.Sprintf("drn%x", time.Now().UnixNano())
 	joined := hub.Cluster{Name: cluster, Token: "join-token-of-the-cluster-whose-hub-stops-0123456789"}
 	h, err := hub.New(hub.Config{Store: store, Blobs: hub.DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, AdminGroups: []string{"admins"}, Clusters: []hub.Cluster{joined},
@@ -566,15 +541,7 @@ func TestAHubThatIsToldToStopKeepsWhatItsCapturesRecorded(t *testing.T) {
 // agent says what it runs, next to what the hub runs. An agent that says
 // nothing, as one from before this, is listed without.
 func TestClustersSayWhatTheirAgentsRun(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
-	store, err := hub.OpenStore(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := hub.OpenTestStore(t)
 	cluster := fmt.Sprintf("ver%x", time.Now().UnixNano())
 	joined := hub.Cluster{Name: cluster, Token: "join-token-of-the-cluster-whose-agents-say-what-they-run"}
 	h, err := hub.New(hub.Config{Store: store, Blobs: hub.DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, Clusters: []hub.Cluster{joined}, Version: "abc1234",

@@ -25,15 +25,7 @@ import (
 // and dave who may nothing.
 func approving(t *testing.T, change func(*hub.Config)) (fixture, string) {
 	t.Helper()
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
-	store, err := hub.OpenStore(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(store.Close)
+	store := hub.OpenTestStore(t)
 	cluster := fmt.Sprintf("apv%x", time.Now().UnixNano()) // one of its own for every hub of a test
 	joined := hub.Cluster{Name: cluster, Token: "join-token-of-the-cluster-that-approves-" + cluster}
 	c := hub.Config{Store: store, Blobs: hub.DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, AdminGroups: []string{"admins"}, Clusters: []hub.Cluster{joined},

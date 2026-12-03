@@ -2,7 +2,6 @@ package hub
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
@@ -12,15 +11,7 @@ import (
 )
 
 func TestDrainFinishesWhenOnlyDisconnectedTasksRemain(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
-	store, err := OpenStore(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := OpenTestStore(t)
 	for _, disconnect := range []bool{false, true} {
 		name := "agent finishes"
 		if disconnect {

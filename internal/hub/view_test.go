@@ -51,15 +51,7 @@ done
 // and returns the capture's ID and the hub's work directory.
 func viewed(t *testing.T, files map[string][]byte, tools ...func(*hub.Config)) (fixture, string, string) {
 	t.Helper()
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
-	store, err := hub.OpenStore(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(store.Close)
+	store := hub.OpenTestStore(t)
 	sharkd, work := filepath.Join(t.TempDir(), "sharkd"), t.TempDir()
 	if err := os.WriteFile(sharkd, []byte(sharkdStandIn), 0o700); err != nil {
 		t.Fatal(err)

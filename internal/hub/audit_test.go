@@ -27,16 +27,8 @@ func (failingWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
 // too: with AuditTo, every entry is also written as one line of JSON, the
 // same as GET /api/audit returns it. Without it nothing is written.
 func TestAuditEntriesAreAlsoWrittenAsLines(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
 	ctx := context.Background()
-	store, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := OpenTestStore(t)
 
 	// Nothing is written unless it was asked for.
 	actor := "auditor-" + uuid.NewString()[:8]
@@ -127,16 +119,8 @@ func TestAuditEntriesAreAlsoWrittenAsLines(t *testing.T) {
 // who watches captures is not made to load them anew for every file that
 // someone opens.
 func TestAnAuditEntryIsHintedAt(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
 	ctx := context.Background()
-	store, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := OpenTestStore(t)
 	h, err := New(Config{Store: store, Blobs: DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, WorkDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -166,16 +150,8 @@ func TestAnAuditEntryIsHintedAt(t *testing.T) {
 // the log answers that without being read from its newest entry down. It
 // is narrowed by capture and by actor, and paged as before.
 func TestTheAuditLogIsNarrowedByCaptureAndByActor(t *testing.T) {
-	dsn := os.Getenv("ASSERVAT_TEST_DSN")
-	if dsn == "" {
-		t.Skip("ASSERVAT_TEST_DSN is not set")
-	}
 	ctx := context.Background()
-	store, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := OpenTestStore(t)
 	one, other := uuid.NewString(), uuid.NewString()
 	who := "auditor-" + one[:8]
 	for _, e := range []struct{ actor, action, capture string }{
