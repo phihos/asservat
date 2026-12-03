@@ -103,6 +103,8 @@ if [ -n "$upgraded" ]; then
 fi
 
 id=$(recorded)
-file=$(api "$URL/api/captures/$id" | jq -r '.artifacts[] | select(.name | endswith(".log")) | .name' | head -1)
-[ -n "$(api "$URL/api/captures/$id/artifacts/$file" | head -c 1)" ] || fail "the hub's log is empty"
+log=$(api --fail "$URL/api/captures/$id" | jq -ec 'first(.artifacts[] | select(.name | endswith(".log"))) | select(.size > 0)') || fail "the capture has no nonempty hub log"
+file=$(jq -r '.name' <<<"$log")
+actual=$(api --fail "$URL/api/captures/$id/artifacts/$file" | sha256sum | cut -d' ' -f1) || fail "could not download the hub's log"
+[ "$actual" = "$(jq -r '.sha256' <<<"$log")" ] || fail "the downloaded hub log differs from the recording"
 echo "PASS: $TAG installs and records on $arch$upgraded"
