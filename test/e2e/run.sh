@@ -994,6 +994,13 @@ hub -n asservat wait --for=delete pod -l app.kubernetes.io/component=hub --timeo
 hub -n asservat exec asservat-postgres-0 -- psql -q -U asservat postgres -c 'DROP DATABASE asservat'
 hub -n asservat exec asservat-postgres-0 -- psql -q -U asservat postgres -c 'CREATE DATABASE asservat OWNER asservat'
 hub -n asservat exec -i asservat-postgres-0 -- psql -q -U asservat asservat -v ON_ERROR_STOP=1 <"$WORK/asservat.sql" >/dev/null || fail "the dump does not load"
+# Every blob in the restored index must be in the backup, including files
+# outside the capture that is downloaded and checksummed below.
+hub -n asservat exec asservat-postgres-0 -- psql -XAt -U asservat asservat -v ON_ERROR_STOP=1 -c 'SELECT DISTINCT blob FROM artifacts' >"$WORK/indexed-blobs"
+LC_ALL=C sort -u -o "$WORK/indexed-blobs" "$WORK/indexed-blobs"
+tar -tf "$WORK/evidence.tar" | LC_ALL=C sort -u >"$WORK/archived-blobs"
+LC_ALL=C comm -23 "$WORK/indexed-blobs" "$WORK/archived-blobs" >"$WORK/missing-blobs"
+[ ! -s "$WORK/missing-blobs" ] || fail "the evidence backup is missing $(wc -l <"$WORK/missing-blobs") indexed blobs"
 hub -n asservat scale deploy/asservat-hub --replicas=1 >/dev/null
 hub -n asservat rollout status deploy/asservat-hub --timeout=120s >/dev/null
 hub -n asservat exec -i deploy/asservat-hub -- tar -C /data -xf - <"$WORK/evidence.tar"
