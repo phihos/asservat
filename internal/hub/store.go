@@ -241,9 +241,13 @@ func placeColumns(shared []Place) ([]string, []string) {
 // (false).
 func (s *Store) Captures(ctx context.Context, requester string, shared []Place, before time.Time, beforeNumber int64, limit int, words []string, active *bool) ([]api.Capture, error) {
 	clusters, namespaces := placeColumns(shared)
-	kinds, names := []string{}, []string{}
-	for kind, name := range api.KindNames {
-		kinds, names = append(kinds, kind), append(names, name)
+	var kinds, names []string
+	if len(words) > 0 {
+		kinds = make([]string, 0, len(api.KindNames))
+		names = make([]string, 0, len(api.KindNames))
+		for kind, name := range api.KindNames {
+			kinds, names = append(kinds, kind), append(names, name)
+		}
 	}
 	lower := make([]string, len(words))
 	for i, w := range words {
