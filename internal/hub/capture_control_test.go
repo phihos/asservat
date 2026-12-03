@@ -2,7 +2,9 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -124,5 +126,48 @@ func TestCaptureDeletionFinishesWhenTheRequesterDisconnects(t *testing.T) {
 	entries, err := store.AuditLog(t.Context(), time.Now().Add(time.Hour), 0, 10, c.ID, c.Requester)
 	if err != nil || len(entries) != 1 || entries[0].Action != "capture.delete" {
 		t.Fatalf("deletion audit: %+v, %v", entries, err)
+	}
+}
+
+func TestRetentionPreservesCaptureKeptAfterExpiryScan(t *testing.T) {
+	ctx := t.Context()
+	store := OpenTestStore(t)
+	h := Hub{Config: Config{Store: store}}
+	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateCompleted, ExpiresAt: time.Now().Add(-time.Hour)}
+	if err := store.CreateCapture(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	defer store.DeleteCapture(ctx, c.ID)
+	due, _, err := store.Expired(ctx)
+	if err != nil || !slices.Contains(due, c.ID) {
+		t.Fatalf("expiry scan missed the capture: %v", err)
+	}
+	if kept, err := store.Keep(ctx, c.ID, time.Now().Add(time.Hour), "admin", "investigating"); !kept || err != nil {
+		t.Fatalf("keep: %v, %v", kept, err)
+	}
+	if err := h.remove(ctx, c.ID, "retention", expireAction); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Capture(ctx, c.ID); err != nil || got.KeptBy != "admin" {
+		t.Errorf("capture after retention processed the stale candidate: kept by %q, error %v", got.KeptBy, err)
+	}
+	entries, err := store.AuditLog(ctx, time.Now().Add(time.Hour), 0, 10, c.ID, "retention")
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("expiry audit for a kept capture: %+v, %v", entries, err)
+	}
+	if released, err := store.Release(ctx, c.ID); !released || err != nil {
+		t.Fatalf("release: %v, %v", released, err)
+	}
+	for range 2 {
+		if err := h.remove(ctx, c.ID, "retention", expireAction); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.Capture(ctx, c.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("released capture after expiry: %v", err)
+	}
+	entries, err = store.AuditLog(ctx, time.Now().Add(time.Hour), 0, 10, c.ID, "retention")
+	if err != nil || len(entries) != 1 || entries[0].Action != expireAction {
+		t.Errorf("expiry audit after release: %+v, %v", entries, err)
 	}
 }

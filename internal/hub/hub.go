@@ -1371,9 +1371,14 @@ func (h *Hub) deleteCapture(w http.ResponseWriter, r *http.Request, u User) erro
 	return h.remove(r.Context(), c.ID, u.Name, "capture.delete")
 }
 
+const expireAction = "capture.expire"
+
 // remove deletes a capture's rows and then its blobs.
 func (h *Hub) remove(ctx context.Context, id, actor, action string) error {
-	blobs, err := h.Store.DeleteCapture(ctx, id)
+	blobs, err := h.Store.deleteCapture(ctx, id, action == expireAction)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -1615,7 +1620,7 @@ func (h *Hub) RunRetention(ctx context.Context) {
 	for {
 		ids, next, err := h.Store.Expired(ctx)
 		for _, id := range ids {
-			if e := h.remove(ctx, id, "retention", "capture.expire"); e != nil {
+			if e := h.remove(ctx, id, "retention", expireAction); e != nil {
 				err = e
 			}
 		}
