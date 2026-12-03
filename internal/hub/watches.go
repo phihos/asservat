@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -207,7 +208,7 @@ func (h *Hub) pushWatches(ctx context.Context, cluster string) {
 	}
 	h.notify("watches")
 	select { // the schedule looks at the watches again
-	case h.scheduled <- struct{}{}:
+	case h.scheduled[cluster] <- struct{}{}:
 	default:
 	}
 }
@@ -422,13 +423,25 @@ func (h *Hub) recordNow(w http.ResponseWriter, r *http.Request, u User) error {
 // again after a pause until it can or the next one comes; one that is
 // refused, as when its creator may no longer record, is given up.
 func (h *Hub) RunSchedule(ctx context.Context) {
+	var schedules sync.WaitGroup
+	for cluster, changes := range h.scheduled {
+		schedules.Go(func() { h.runClusterSchedule(ctx, cluster, changes) })
+	}
+	schedules.Wait()
+}
+
+// A slow query in one cluster must not hold up a deadline or a newly armed watch in another.
+func (h *Hub) runClusterSchedule(ctx context.Context, cluster string, changes <-chan struct{}) {
 	done := map[string]time.Time{} // the last time recorded for each watch
 	active := map[string]time.Time{}
 	for {
-		list, err := h.Store.watchesForCondition(ctx, api.OnTime)
+		list, err := h.Store.watchesForCondition(ctx, api.OnTime, cluster)
 		var timer <-chan time.Time
 		if err != nil {
-			slog.Error("schedule", "error", err)
+			if ctx.Err() != nil {
+				return
+			}
+			slog.Error("schedule", "cluster", cluster, "error", err)
 			timer = time.After(time.Minute) // retry after a failure
 		}
 		var soonest time.Time
@@ -471,7 +484,7 @@ func (h *Hub) RunSchedule(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-h.scheduled:
+		case <-changes:
 		case <-timer:
 		}
 	}

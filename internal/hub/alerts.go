@@ -44,7 +44,7 @@ func (h *Hub) alerts(w http.ResponseWriter, r *http.Request) {
 		fail(w, errStatus{http.StatusBadRequest, "not an Alertmanager notification"})
 		return
 	}
-	watches, err := h.Store.watchesForCondition(r.Context(), api.OnAlert)
+	watches, err := h.Store.watchesForCondition(r.Context(), api.OnAlert, "")
 	if err != nil {
 		fail(w, err)
 		return

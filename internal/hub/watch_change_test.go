@@ -15,8 +15,8 @@ func TestCommittedWatchReachesAgentsAfterRequesterDisconnects(t *testing.T) {
 	ctx, disconnect := context.WithCancel(t.Context())
 	defer disconnect()
 	store.audited = disconnect // after the creation audit, before the automatic approval audit
-	h := Hub{Config: Config{Store: store, AllowSelfApproval: true}, agents: newAgents(), scheduled: make(chan struct{}, 1)}
 	cluster := uuid.NewString()
+	h := Hub{Config: Config{Store: store, AllowSelfApproval: true}, agents: newAgents(), scheduled: map[string]chan struct{}{cluster: make(chan struct{}, 1)}}
 	stream := h.agents.connect(cluster, "node", "")
 	go func() {
 		select {
@@ -45,7 +45,7 @@ func TestCommittedWatchReachesAgentsAfterRequesterDisconnects(t *testing.T) {
 		t.Error("the connected agent did not receive the committed watch")
 	}
 	select {
-	case <-h.scheduled:
+	case <-h.scheduled[cluster]:
 	default:
 		t.Error("the scheduler was not notified")
 	}
@@ -55,7 +55,7 @@ func TestWatchRefreshFailureStillNotifiesLocalListeners(t *testing.T) {
 	store := OpenTestStore(t)
 	store.Close()
 	updates := make(chan string, 1)
-	h := Hub{Config: Config{Store: store}, agents: newAgents(), scheduled: make(chan struct{}, 1), watchers: map[chan string]struct{}{updates: {}}}
+	h := Hub{Config: Config{Store: store}, agents: newAgents(), scheduled: map[string]chan struct{}{"edge": make(chan struct{}, 1)}, watchers: map[chan string]struct{}{updates: {}}}
 	h.agents.connect("edge", "node", "")
 	h.pushWatches(t.Context(), "edge")
 	select {
@@ -64,7 +64,7 @@ func TestWatchRefreshFailureStillNotifiesLocalListeners(t *testing.T) {
 		t.Error("console missed the change after agent refresh failed")
 	}
 	select {
-	case <-h.scheduled:
+	case <-h.scheduled["edge"]:
 	default:
 		t.Error("scheduler missed the change after agent refresh failed")
 	}
