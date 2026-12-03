@@ -26,8 +26,16 @@ import (
 
 var errNoAgent = errors.New("no agent of this cluster is connected")
 
+// A query that found all node queues full can be picked up by any writer
+// in the cluster. The writer identifies its connection before sending it.
+type waitingQuery struct {
+	command  api.Command
+	accepted chan (<-chan struct{})
+}
+
 type agentStream struct {
 	commands chan api.Command
+	waiting  chan waitingQuery // shared by all connected writers of this cluster
 	done     chan struct{}
 	version  string
 }
@@ -66,6 +74,13 @@ func (a *agents) openStream(cluster, node, version string) agentStream {
 	}
 	ch := make(chan api.Command, 64)
 	stream := agentStream{commands: ch, done: make(chan struct{}), version: version}
+	for _, peer := range a.streams[cluster] {
+		stream.waiting = peer.waiting
+		break
+	}
+	if stream.waiting == nil {
+		stream.waiting = make(chan waitingQuery)
+	}
 	a.streams[cluster][node] = stream
 	return stream
 }
@@ -81,9 +96,8 @@ func (a *agents) disconnect(cluster, node string, ch chan api.Command) {
 // removeStream wakes both the stream writer and queries waiting for a reply.
 func removeStream(streams map[string]agentStream, node string) {
 	stream := streams[node]
-	// A query may still be waiting to enqueue. Closing done wakes both
-	// it and the writer without closing the channel it may send on.
 	close(stream.done)
+	close(stream.commands)
 	delete(streams, node)
 }
 
@@ -203,7 +217,7 @@ func (a *agents) queryOnce(ctx context.Context, cluster, node string, q api.Quer
 	a.mu.Lock()
 	streams := a.streams[cluster]
 	var done <-chan struct{}
-	var pending chan<- api.Command
+	var pending chan waitingQuery
 	if node != "" {
 		done = sendToNode(streams, node, command)
 	} else {
@@ -215,7 +229,7 @@ func (a *agents) queryOnce(ctx context.Context, cluster, node string, q api.Quer
 			case stream.commands <- command:
 				pending = nil
 			default:
-				pending = stream.commands
+				pending = stream.waiting
 			}
 			if pending == nil {
 				break
@@ -241,8 +255,10 @@ func (a *agents) queryOnce(ctx context.Context, cluster, node string, q api.Quer
 		a.mu.Unlock()
 	}()
 	if pending != nil {
+		q := waitingQuery{command: command, accepted: make(chan (<-chan struct{}), 1)}
 		select {
-		case pending <- command:
+		case pending <- q:
+			done = <-q.accepted
 		case <-done:
 			return api.Reply{}, errStreamClosed
 		case <-ctx.Done():
@@ -319,19 +335,23 @@ func (h *Hub) agentStream(w http.ResponseWriter, r *http.Request, cluster string
 	beat := time.NewTicker(h.StreamBeat)
 	defer beat.Stop()
 	for {
+		var c api.Command
 		select {
 		case <-r.Context().Done():
 			return nil
-		case <-stream.done:
-			return nil
-		case c := <-stream.commands:
-			if enc.Encode(c) != nil {
+		case cmd, ok := <-stream.commands:
+			if !ok {
 				return nil
 			}
+			c = cmd
+		case q := <-stream.waiting:
+			q.accepted <- stream.done
+			c = q.command
 		case <-beat.C:
-			if enc.Encode(api.Command{Type: "beat"}) != nil {
-				return nil
-			}
+			c = api.Command{Type: "beat"}
+		}
+		if enc.Encode(c) != nil {
+			return nil
 		}
 		rc.Flush()
 	}
