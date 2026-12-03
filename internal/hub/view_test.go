@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -21,6 +20,7 @@ import (
 	"time"
 
 	"github.com/google/pprof/profile"
+	"github.com/google/uuid"
 
 	"asservat.local/asservat/internal/api"
 	"asservat.local/asservat/internal/hub"
@@ -56,7 +56,7 @@ func viewed(t *testing.T, files map[string][]byte, tools ...func(*hub.Config)) (
 	if err := os.WriteFile(sharkd, []byte(sharkdStandIn), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cluster := "view" + hex.EncodeToString([]byte(time.Now().Format("150405.000")))[:10]
+	cluster := "view-" + uuid.NewString()
 	joined := hub.Cluster{Name: cluster, Token: "join-token-of-the-cluster-with-viewed-files-0123456789"}
 	config := hub.Config{Store: store, Blobs: hub.DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, AdminGroups: []string{"admins"}, Clusters: []hub.Cluster{joined}, WorkDir: work, Sharkd: sharkd,
 		Users: []hub.StaticUser{{Name: "alice", Token: "alice-token"}, {Name: "mallory", Token: "mallory-token"}, {Name: "root", Token: "root-token", Groups: []string{"admins"}}}}

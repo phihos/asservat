@@ -106,7 +106,7 @@ func TestCaptureFlow(t *testing.T) {
 	// The clusters and their join tokens are configuration of the hub.
 	// A name of its own for every run: what an earlier run left open in
 	// the database, as the tasks of a node without an agent, is not this one's.
-	cluster := strings.ToLower("c" + strings.ReplaceAll(t.Name(), "/", "-") + hex.EncodeToString([]byte(time.Now().Format("05.000000000")))[6:22])
+	cluster := "flow-" + uuid.NewString()
 	joined := hub.Cluster{Name: cluster, Token: "join-token-of-the-first-cluster-0123456789"}
 	foreign := hub.Cluster{Name: cluster + "-other", Token: "join-token-of-the-other-cluster-0123456789"}
 	h, err := hub.New(hub.Config{
@@ -1217,7 +1217,7 @@ func TestRetention(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	go h.RunRetention(ctx)
-	id := "00000000-0000-4000-8000-" + hex.EncodeToString([]byte(time.Now().Format("150405")))
+	id := uuid.NewString()
 	c := api.Capture{ID: id, Requester: "alice", State: api.StateCompleted, ExpiresAt: time.Now().Add(700 * time.Millisecond),
 		CaptureRequest: api.CaptureRequest{Cluster: "retention", Namespace: "n", Workload: "Pod/p", Kind: api.KindLogs}}
 	if err := store.CreateCapture(t.Context(), c); err != nil {
