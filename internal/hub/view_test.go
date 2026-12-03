@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 
 	"asservat.local/asservat/internal/api"
+	"asservat.local/asservat/internal/coredesc"
 	"asservat.local/asservat/internal/hub"
 )
 
@@ -791,6 +792,37 @@ func TestMCPTextPageOffsets(t *testing.T) {
 		}
 		if failed || json.Unmarshal([]byte(text), &page) != nil || page.Offset != tc.want || page.Text != tc.text {
 			t.Errorf("page at %d: %s", tc.offset, text)
+		}
+	}
+}
+
+func TestMCPTextPagesPreserveCharactersAcrossBoundaries(t *testing.T) {
+	const width = 64 << 10
+	text := strings.Repeat("a", width-1) + "温" + strings.Repeat("b", width-3) + "🌡" + " 21°C\n"
+	report, err := json.Marshal(map[string]any{"stopped": text, "describer": coredesc.Version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, id, _ := viewed(t, map[string][]byte{"api-1/api.log": []byte(text), "api-1/core.app": []byte("synthetic core"), "api-1/core.app" + coredesc.Suffix: report})
+	for name, want := range map[string]string{"api-1/api.log": text, "api-1/core.app": text + "\n\n"} {
+		var joined strings.Builder
+		for offset := 0; offset < len(want); {
+			raw, failed := f.readArtifact(id, map[string]any{"name": name, "offset": offset})
+			var page struct {
+				Text                     string
+				Offset, NextOffset, Size int
+			}
+			if failed || json.Unmarshal([]byte(raw), &page) != nil {
+				t.Fatalf("could not read %s page at %d", name, offset)
+			}
+			if page.Offset != offset || page.Size != len(want) || page.NextOffset != min(offset+width, len(want)) {
+				t.Fatalf("%s page at %d: got offset %d, next offset %d, size %d", name, offset, page.Offset, page.NextOffset, page.Size)
+			}
+			joined.WriteString(page.Text)
+			offset = page.NextOffset
+		}
+		if joined.String() != want {
+			t.Errorf("%s: joined pages differ: got %d bytes, want %d", name, joined.Len(), len(want))
 		}
 	}
 }

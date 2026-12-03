@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"asservat.local/asservat/internal/api"
 	"asservat.local/asservat/internal/coredesc"
@@ -17,8 +18,24 @@ import (
 // context; a caller pages with offset.
 const mcpReadLimit = 64 << 10
 
-// pageOffset bounds the starting byte of an MCP text page, including an empty page at EOF.
-func pageOffset(offset, size int64) int64 { return min(max(offset, 0), size) }
+// A page owns the characters that end in its byte range. Up to three
+// earlier bytes can belong to a character that crosses the boundary.
+func pageBounds(offset, size int64) (start, from, end int64) {
+	from = min(max(offset, 0), size)
+	return max(0, from-(utf8.UTFMax-1)), from, from + min(mcpReadLimit, size-from)
+}
+
+func pageText(raw string, prefix int64) string {
+	for prefix > 0 && len(raw) > 0 {
+		_, width := utf8.DecodeRuneInString(raw)
+		if int64(width) > prefix {
+			break
+		}
+		raw = raw[width:]
+		prefix -= int64(width)
+	}
+	return strings.ToValidUTF8(raw, "")
+}
 
 func readArtifact(ctx context.Context, h *Hub, u User, args json.RawMessage) (any, error) {
 	var in struct {
@@ -87,18 +104,19 @@ func readArtifact(ctx context.Context, h *Hub, u User, args json.RawMessage) (an
 		}
 		return map[string]any{"size": a.Size, "text": straceText(rows, all)}, nil
 	}
-	from := pageOffset(in.Offset, a.Size)
+	start, from, end := pageBounds(in.Offset, a.Size)
 	var buf bytes.Buffer
 	if from < a.Size {
-		text := &window{w: &buf, skip: from, max: mcpReadLimit}
+		text := &window{w: &buf, skip: start, max: end - start}
 		if err := h.plain(ctx, a, text); err != nil && !text.full() {
 			return nil, fmt.Errorf("read %s: %w", a.Name, err)
 		}
 	}
-	if bytes.IndexByte(buf.Bytes(), 0) >= 0 {
+	page := pageText(buf.String(), from-start)
+	if strings.IndexByte(page, 0) >= 0 {
 		return nil, errStatus{http.StatusUnprocessableEntity, fmt.Sprintf("%s is binary; download /api/captures/%s/artifacts/%s", a.Name, c.ID, a.Name)}
 	}
-	return map[string]any{"size": a.Size, "offset": from, "text": string(bytes.ToValidUTF8(buf.Bytes(), nil))}, nil
+	return map[string]any{"size": a.Size, "offset": from, "nextOffset": end, "text": page}, nil
 }
 
 func (h *Hub) readCoreText(ctx context.Context, u User, capture, file string, offset int64) (any, error) {
@@ -135,6 +153,6 @@ func (h *Hub) readCoreText(ctx context.Context, u User, capture, file string, of
 	if awaited := coredesc.Awaits(report.Bytes()); len(awaited) > 0 {
 		text = "The program's own stacks (" + strings.Join(awaited, ", ") + ") could not be read from this core: the machine's threads show the runtime, not the program.\n\n" + text
 	}
-	from := pageOffset(offset, int64(len(text)))
-	return map[string]any{"size": len(text), "offset": from, "text": strings.ToValidUTF8(text[from:min(from+mcpReadLimit, int64(len(text)))], "")}, nil
+	start, from, end := pageBounds(offset, int64(len(text)))
+	return map[string]any{"size": len(text), "offset": from, "nextOffset": end, "text": pageText(text[start:end], from-start)}, nil
 }
