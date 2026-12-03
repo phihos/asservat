@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -169,5 +170,35 @@ func TestRetentionPreservesCaptureKeptAfterExpiryScan(t *testing.T) {
 	entries, err = store.AuditLog(ctx, time.Now().Add(time.Hour), 0, 10, c.ID, "retention")
 	if err != nil || len(entries) != 1 || entries[0].Action != expireAction {
 		t.Errorf("expiry audit after release: %+v, %v", entries, err)
+	}
+}
+
+func TestShorteningAHoldReschedulesRetention(t *testing.T) {
+	ctx := t.Context()
+	store := OpenTestStore(t)
+	h := Hub{Config: Config{Store: store, MaxKeep: 90 * 24 * time.Hour}, changed: make(chan struct{}, 1)}
+	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateCompleted, ExpiresAt: time.Now().Add(time.Hour)}
+	if err := store.CreateCapture(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	defer store.DeleteCapture(ctx, c.ID)
+	original := time.Now().Add(60 * 24 * time.Hour)
+	if kept, err := store.Keep(ctx, c.ID, original, "admin", "investigating"); err != nil || !kept {
+		t.Fatal(kept, err)
+	}
+
+	req := httptest.NewRequestWithContext(ctx, "POST", "/", strings.NewReader(`{"days":1,"reason":"finishing tomorrow"}`))
+	req.SetPathValue("id", c.ID)
+	if err := h.keepCapture(httptest.NewRecorder(), req, User{Name: "admin", Admin: true}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Capture(ctx, c.ID)
+	if err != nil || !got.ExpiresAt.Before(original) {
+		t.Fatalf("shortened hold: %v, %v", got.ExpiresAt, err)
+	}
+	select {
+	case <-h.changed:
+	default:
+		t.Fatal("retention is still waiting for the old deadline")
 	}
 }
