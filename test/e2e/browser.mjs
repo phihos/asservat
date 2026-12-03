@@ -1775,27 +1775,29 @@ await check('desk: the notice after signing out leads to where the single sign-o
     signedOut = false;
   }
 });
-await check('desk: a failed first capture list recovers when the stream opens', async () => {
+for (const failed of [false, true]) await check(failed ? 'desk: a failed first capture list recovers when the stream opens' : 'desk: a watch removed before the stream opens disappears', async () => {
   await open(hub + '/?synthetic-startup-recovery#captures');
   await until('startup', `return formRestored && $('loading').hidden`);
   const result = await run(`const real = window.fetch, source = window.EventSource;
-    let reads = 0, stream;
+    let reads = 0, watchReads = 0, stream;
     events?.close(); events = null;
     try {
       window.EventSource = class { constructor() { stream = this; } close() {} };
       window.fetch = async (path, opts) => {
+        if (path === '/api/watches') return Response.json(++watchReads === 1 ? [{id:'ended', remaining:1, recordings:[], when:{kind:'crash'}}] : []);
         if (String(path).split('?')[0] === '/api/captures') {
-          if (++reads === 1) return Response.json({error:'fixture list unavailable'}, {status:503});
+          if (++reads === 1 && ${failed}) return Response.json({error:'fixture list unavailable'}, {status:503});
           return Response.json([]);
         }
         return real(path, opts);
       };
       await start();
       const reported = $('error').textContent.includes('fixture list unavailable');
+      const displayed = !!document.querySelector('[data-watch="ended"]');
       if (stream) await stream.onopen();
-      return {reported, reads, followed:!!stream, recovered:!$('error').textContent};
+      return {reported, reads, displayed, removed:!document.querySelector('[data-watch="ended"]'), followed:!!stream, recovered:!$('error').textContent};
     } finally { window.fetch = real; window.EventSource = source; follow(); }`);
-  if (!result.reported || !result.followed || !result.recovered || result.reads !== 2) throw new Error(JSON.stringify(result));
+  if (result.reported !== failed || !result.displayed || !result.removed || !result.followed || !result.recovered || result.reads !== 2) throw new Error(JSON.stringify(result));
 });
 // On a slow line the page does not stand empty without a word: once its start takes longer than a moment it says
 // that it loads, and stops saying so when it has. A start that is quick says nothing, so nothing flickers.

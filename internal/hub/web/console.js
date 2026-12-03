@@ -142,12 +142,11 @@ async function begin() {
   const loadingForm = loadClusters().then(restoreForm).finally(() => { form.inert = false; });
   const [, lists] = await Promise.allSettled([atForm(loadingForm), loadLists()]);
   if (!me) return;
-  const refresh = lists.status === 'rejected';
-  if (refresh) $('error').textContent = lists.reason.message;
+  if (lists.status === 'rejected') $('error').textContent = lists.reason.message;
   // The word that the page loads goes first: the place where the page stood is measured without it.
   $('loading').hidden = true;
   comeBack();
-  follow(refresh);
+  follow('startup');
 }
 // The page follows the hub over one stream of events. When the hub cannot be
 // reached, the page says so by itself: what it shows may be old from then
@@ -184,17 +183,20 @@ async function reach() {
 }
 addEventListener('offline', lost);
 addEventListener('online', reach);
-function follow(refresh = false) {
+function follow(refresh) {
   events?.close();
   events = new EventSource('/api/events');
   events.onmessage = guard(e => e.data === 'audit' ? followAudit() : e.data === 'agents' ? loadWatches() : loadLists());
   events.onerror = lost;
   events.onopen = guard(async () => {
     if (!away && !refresh) return;
-    refresh = false;
+    const refreshTargets = away || refresh === 'restore';
+    refresh = undefined;
     found();
     for (const said of document.querySelectorAll('.problem, #error')) if (said.textContent === unreachable) said.textContent = '';
-    await Promise.all([atForm(loadClusters()), loadLists()]);
+    // A snapshot read before subscribing may already be stale when the stream opens.
+    // The target form needs new choices only after a disconnect or a cached navigation.
+    await Promise.all([refreshTargets ? atForm(loadClusters()) : undefined, loadLists()]);
     if (me?.admin && !$('auditTable').closest('[data-view]').hidden) await loadAudit(true);
   });
 }
@@ -208,7 +210,7 @@ addEventListener('pagehide', () => {
   clearTimeout(asking);
   try { sessionStorage.setItem('stood', JSON.stringify({at: scrollY, view: location.hash})); } catch { /* then it starts at the top */ }
 });
-addEventListener('pageshow', e => { if (e.persisted && me) follow(true); });
+addEventListener('pageshow', e => { if (e.persisted && me) follow('restore'); });
 function comeBack() {
   // Also after a reload, which the browser would have put back itself.
   if (!['back_forward', 'reload'].includes(performance.getEntriesByType('navigation')[0]?.type)) return;
