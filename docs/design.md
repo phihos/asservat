@@ -245,6 +245,9 @@ that has ended" once it does not.
 | `time` | The time `at` comes, and with `every` again after each so many seconds | All pods of the workload at that time |
 | `alert` | The Prometheus alert `name` fires, as Alertmanager tells the hub | The pod that the alert names, or all pods of the workload, while the alert fires |
 
+Creating a watch returns its ID, creation time and initial count even if
+the first trigger uses up its count before the response reaches the caller.
+
 1. A user creates a watch: a capture request, with one or more recordings,
    a condition, and the number of times to record (default 1). The
    permission is the same as for a capture. A watch

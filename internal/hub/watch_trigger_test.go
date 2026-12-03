@@ -26,7 +26,7 @@ func TestCountedWatchFinishesAfterTriggerIsCancelled(t *testing.T) {
 				ID: uuid.NewString(), Requester: "alice", Remaining: 1, When: api.Condition{Kind: on},
 				CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString(), Namespace: "test", Workload: "Deployment/example", Kind: api.KindLogs},
 			}
-			if err := store.CreateWatch(ctx, w, nil); err != nil {
+			if err := store.CreateWatch(ctx, &w, nil); err != nil {
 				t.Fatal(err)
 			}
 			defer store.DeleteWatch(ctx, w.ID)

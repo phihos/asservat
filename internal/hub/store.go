@@ -669,13 +669,13 @@ func (s *Store) Expired(ctx context.Context) (ids []string, next *time.Time, err
 	return ids, next, err
 }
 
-func (s *Store) CreateWatch(ctx context.Context, w api.Watch, groups []string) error {
+// CreateWatch inserts the watch and sets its database creation time.
+func (s *Store) CreateWatch(ctx context.Context, w *api.Watch, groups []string) error {
 	request, _ := postgresJSON(w.CaptureRequest)
 	g, _ := postgresJSON(groups)
 	condition, _ := postgresJSON(w.When)
-	_, err := s.db.Exec(ctx, `INSERT INTO watches(id, requester, groups, cluster, request, selector, remaining, sensitive, approver, condition, before_seconds, approvals) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-		w.ID, w.Requester, g, w.Cluster, request, w.Selector, w.Remaining, w.Sensitive, w.Approver, condition, w.BeforeSeconds, names(w.Approvals))
-	return err
+	return s.db.QueryRow(ctx, `INSERT INTO watches(id, requester, groups, cluster, request, selector, remaining, sensitive, approver, condition, before_seconds, approvals) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING created_at`,
+		w.ID, w.Requester, g, w.Cluster, request, w.Selector, w.Remaining, w.Sensitive, w.Approver, condition, w.BeforeSeconds, names(w.Approvals)).Scan(&w.CreatedAt)
 }
 
 const watchColumns = `id::text, requester, groups, request, selector, remaining, created_at, sensitive, approver, condition, before_seconds, approvals, denied_by, denied_reason`
