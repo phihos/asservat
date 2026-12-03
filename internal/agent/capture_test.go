@@ -272,6 +272,26 @@ func TestRecord(t *testing.T) {
 	}
 }
 
+func TestUploadFailureStopsTheRecordingTool(t *testing.T) {
+	refused := errors.New("evidence store refused the upload")
+	up := func(_ string, r io.Reader) error {
+		if _, err := io.CopyN(io.Discard, r, 1); err != nil {
+			return err
+		}
+		return refused
+	}
+	for _, duration := range []time.Duration{time.Minute, 0} {
+		t.Run(duration.String(), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			err := (&Agent{}).record(ctx, ctx, duration, "fixture", up, "sh", "-c", "echo ready; exec sleep 30")
+			if !errors.Is(err, refused) {
+				t.Fatalf("record returned %v, want the upload refusal", err)
+			}
+		})
+	}
+}
+
 // A sync stops the tasks that are no longer open and keeps the others.
 func TestSyncStopsTasksThatAreNoLongerOpen(t *testing.T) {
 	stopped := map[string]bool{}
