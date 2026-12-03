@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -282,8 +283,9 @@ func (s *sampler) begin(p *sampledProfile) error {
 
 // end stops collecting for a pod. Page faults are reported until the last
 // profile of memory ends, and the profiler runs until its last profile
-// ends. It returns where the symbols of the binaries seen can be read.
-func (s *sampler) end(p *sampledProfile) map[libpf.FileID]mappedFile {
+// ends. A capture that will export the profile needs the binary locations
+// after the sampler releases its own map.
+func (s *sampler) end(p *sampledProfile, export bool) map[libpf.FileID]mappedFile {
 	s.running.Lock()
 	defer s.running.Unlock()
 	s.mu.Lock()
@@ -293,9 +295,9 @@ func (s *sampler) end(p *sampledProfile) map[libpf.FileID]mappedFile {
 		memory = memory || other.kind.memory
 	}
 	last := len(s.profiles) == 0
-	binaries := make(map[libpf.FileID]mappedFile, len(s.binaries))
-	for id, b := range s.binaries {
-		binaries[id] = b
+	var binaries map[libpf.FileID]mappedFile
+	if export {
+		binaries = maps.Clone(s.binaries)
 	}
 	s.mu.Unlock()
 	if !memory && s.faults != nil {
@@ -563,7 +565,7 @@ func (a *Agent) sample(ctx, frame context.Context, kind sampledKind, duration ti
 	case <-time.After(duration):
 	}
 	used, lasted := usedSince(before, cpuTimes(a.Proc, p.pids)), time.Since(from).Round(time.Second)
-	binaries := a.sampler.end(p)
+	binaries := a.sampler.end(p, ctx.Err() == nil)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -678,7 +680,7 @@ func (a *Agent) keep(ctx context.Context, w api.Watch, kind sampledKind, pod *co
 			delete(a.kept, key)
 		}
 		a.mu.Unlock()
-		a.sampler.end(p)
+		a.sampler.end(p, false)
 	}()
 }
 
@@ -697,10 +699,7 @@ func (a *Agent) sampleKept(ctx, frame context.Context, k *kept, after time.Durat
 	a.cover(k.profile, pod, nil) // the processes of now lead to the binaries
 	a.sampler.mu.Lock()
 	stacks := k.profile.since(from)
-	binaries := make(map[libpf.FileID]mappedFile, len(a.sampler.binaries))
-	for id, b := range a.sampler.binaries {
-		binaries[id] = b
-	}
+	binaries := maps.Clone(a.sampler.binaries)
 	a.sampler.mu.Unlock()
 	return a.uploadSampled(k.profile, stacks, binaries, from, noSamples(k.profile.kind, nil, 0), up)
 }

@@ -409,3 +409,24 @@ func TestARecordingThatFoundNothingHasNotFailed(t *testing.T) {
 		t.Errorf("a recording that went well is reported as %s (%q)", state, message)
 	}
 }
+
+func TestSamplerEndCopiesMappingsOnlyForExport(t *testing.T) {
+	id := libpf.NewFileID(1, 2)
+	file := mappedFile{pid: 5, path: "/fixture/program"}
+	active, capture, watch := &sampledProfile{}, &sampledProfile{}, &sampledProfile{}
+	s := sampler{
+		profiles: map[*sampledProfile]struct{}{active: {}, capture: {}, watch: {}},
+		binaries: map[libpf.FileID]mappedFile{id: file},
+	}
+	exported := s.end(capture, true)
+	if discarded := s.end(watch, false); discarded != nil {
+		t.Fatal("discarded watch returned binary mappings")
+	}
+	if len(s.profiles) != 1 || s.binaries[id] != file {
+		t.Fatal("ending profiles changed the active sampler's mappings or registrations")
+	}
+	delete(s.binaries, id)
+	if exported[id] != file {
+		t.Fatal("an exported profile lost its binary location")
+	}
+}
