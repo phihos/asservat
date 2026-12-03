@@ -226,7 +226,9 @@ and versions from the same set of open agent connections. When the console first
 connects to live updates, it refreshes the lists so changes made while the
 page was loading appear. When several change hints arrive during a live
 list refresh, the console reads that list once more after the refresh
-finishes. If watch list requests overlap, only the latest request updates
+finishes. Pending approval and active-count reads also combine live updates
+independently, so a slow cluster does not hold up the capture rows.
+If watch list requests overlap, only the latest request updates
 the table, count and links to waiting watches.
 
 A listed watch also names the captures it has made so far and that are
