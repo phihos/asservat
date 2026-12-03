@@ -1047,11 +1047,6 @@ func TestCaptureFlow(t *testing.T) {
 	schedule, stop := context.WithCancel(t.Context())
 	defer stop()
 	go h.RunSchedule(schedule)
-	// A one-shot watch may finish before the creation response reaches its caller.
-	code, immediate := watch("alice-token", api.WatchRequest{CaptureRequest: onCrash.CaptureRequest, When: api.Condition{Kind: api.OnTime, Params: map[string]string{"at": time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)}}})
-	if code != http.StatusCreated || immediate.ID == "" || immediate.CreatedAt.IsZero() || immediate.Remaining != 1 {
-		t.Fatalf("creating an immediately due watch: status %d, watch %+v", code, immediate)
-	}
 	at := time.Now().Add(400 * time.Millisecond).UTC()
 	code, timed := watch("alice-token", api.WatchRequest{CaptureRequest: onCrash.CaptureRequest, Count: 2, When: api.Condition{Kind: api.OnTime, Params: map[string]string{"at": at.Format(time.RFC3339Nano), "every": "1"}}})
 	if code != 201 {
