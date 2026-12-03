@@ -346,7 +346,9 @@ a pre-trigger buffer. Otherwise the agents receive the capture tasks when
 the hub fires the watch.
 
 The hub keeps the times: it sleeps until the next time of any watch and
-records all pods of the workload then, as the watch's creator. A time that
+records all pods of the workload then, as the watch's creator. Each cluster
+follows its own deadlines and watch changes, so an agent waiting to reply in
+one cluster does not delay a recording in another. A time that
 came while the hub was down is recorded when it starts, however late; of a
 time that repeats, only the last one that came. A sensitive time watch
 becomes eligible on final approval. If its time has already passed, the

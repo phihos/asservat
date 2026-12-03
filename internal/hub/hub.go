@@ -130,7 +130,7 @@ type Hub struct {
 	// changed wakes the retention timer when a capture is created.
 	changed chan struct{}
 	// scheduled wakes the schedule of watches for a time when watches change.
-	scheduled chan struct{}
+	scheduled map[string]chan struct{}
 
 	mu sync.Mutex
 	// describing holds the cores that are being described again, each with
@@ -194,8 +194,11 @@ func New(c Config) (*Hub, error) {
 			}
 		}
 	}
-	h := &Hub{Config: c, agents: newAgents(), changed: make(chan struct{}, 1), scheduled: make(chan struct{}, 1), undescribed: map[string]bool{}, awaited: map[string]time.Time{}, watchers: map[chan string]struct{}{}, quiet: make(chan struct{}), views: views{open: map[string]*view{}}}
+	h := &Hub{Config: c, agents: newAgents(), changed: make(chan struct{}, 1), scheduled: make(map[string]chan struct{}, len(c.Clusters)), undescribed: map[string]bool{}, awaited: map[string]time.Time{}, watchers: map[chan string]struct{}{}, quiet: make(chan struct{}), views: views{open: map[string]*view{}}}
 	h.agents.clusters = h.clusterNames()
+	for _, name := range h.agents.clusters {
+		h.scheduled[name] = make(chan struct{}, 1)
+	}
 	// The console's audit log follows what happens: it is told of every entry.
 	if c.Store != nil {
 		c.Store.audited = func() { h.hint("audit") }

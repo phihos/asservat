@@ -754,9 +754,9 @@ type triggerWatch struct {
 	When                   api.Condition
 }
 
-func (s *Store) watchesForCondition(ctx context.Context, kind string) ([]triggerWatch, error) {
+func (s *Store) watchesForCondition(ctx context.Context, kind, cluster string) ([]triggerWatch, error) {
 	rows, err := s.db.Query(ctx, `SELECT id::text, cluster, COALESCE(request->>'namespace', ''), condition
- FROM watches WHERE condition->>'kind' = $1 AND `+armedWatch+` AND remaining > 0 ORDER BY created_at DESC`, kind)
+ FROM watches WHERE condition->>'kind' = $1 AND `+armedWatch+` AND remaining > 0 AND ($2 = '' OR cluster = $2) ORDER BY created_at DESC`, kind, cluster)
 	if err != nil {
 		return nil, err
 	}

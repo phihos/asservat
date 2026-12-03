@@ -82,14 +82,15 @@ func TestApprovalArmsAnOverdueOneShotWatch(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	store := OpenTestStore(t)
+	cluster := uuid.NewString()
 	h := Hub{Config: Config{
 		Store: store, Users: []StaticUser{{Name: "alice", Groups: []string{"admins"}}},
 		AdminGroups: []string{"admins"}, Approvals: 2, Retention: time.Hour, ScheduleRetry: time.Second,
-	}, agents: newAgents(), scheduled: make(chan struct{})}
+	}, agents: newAgents(), scheduled: map[string]chan struct{}{cluster: make(chan struct{})}}
 	w := api.Watch{
 		ID: uuid.NewString(), Requester: "alice", Remaining: 1, Sensitive: true,
 		When:           api.Condition{Kind: api.OnTime, Params: map[string]string{"at": time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)}},
-		CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString(), Namespace: "test", Workload: "Deployment/example", Kind: api.KindCoredump},
+		CaptureRequest: api.CaptureRequest{Cluster: cluster, Namespace: "test", Workload: "Deployment/example", Kind: api.KindCoredump},
 	}
 	if err := store.CreateWatch(ctx, &w, nil); err != nil {
 		t.Fatal(err)
@@ -115,7 +116,7 @@ func TestApprovalArmsAnOverdueOneShotWatch(t *testing.T) {
 	wake := func() {
 		t.Helper()
 		select {
-		case h.scheduled <- struct{}{}:
+		case h.scheduled[cluster] <- struct{}{}:
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
@@ -153,5 +154,65 @@ func TestApprovalArmsAnOverdueOneShotWatch(t *testing.T) {
 	}
 	if len(captures) != 1 {
 		t.Fatalf("captures after approval: %d, want 1", len(captures))
+	}
+}
+
+func TestSilentClusterDoesNotDelayAnotherClustersTimeWatch(t *testing.T) {
+	store := OpenTestStore(t)
+	silent, ready := uuid.NewString(), uuid.NewString()
+	h, err := New(Config{
+		Store: store, Users: []StaticUser{{Name: "alice", Groups: []string{"admins"}}}, AdminGroups: []string{"admins"},
+		Clusters:  []Cluster{{Name: silent, Token: uuid.NewString()}, {Name: ready, Token: uuid.NewString()}},
+		MasterKey: make([]byte, 32), Retention: time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	add := func(cluster string, at time.Time) string {
+		t.Helper()
+		w := api.Watch{ID: uuid.NewString(), Requester: "alice", Remaining: 1,
+			When:           api.Condition{Kind: api.OnTime, Params: map[string]string{"at": at.UTC().Format(time.RFC3339Nano)}},
+			CaptureRequest: api.CaptureRequest{Cluster: cluster, Namespace: "test", Workload: "Deployment/example", Kind: api.KindLogs},
+		}
+		if err := store.CreateWatch(ctx, &w, nil); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { store.DeleteWatch(context.Background(), w.ID) })
+		h.pushWatches(ctx, cluster)
+		return w.ID
+	}
+	silentStream := h.agents.connect(silent, "node", "")
+	readyStream := h.agents.connect(ready, "node", "")
+	add(silent, time.Now())
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); h.RunSchedule(ctx) }()
+	defer func() { cancel(); <-stopped }()
+	var cmd api.Command
+	for cmd.Type != "query" {
+		select {
+		case cmd = <-silentStream:
+		case <-ctx.Done():
+			t.Fatal("silent cluster never received its query")
+		}
+	}
+	watch := add(ready, time.Now().Add(20*time.Millisecond))
+	for {
+		select {
+		case cmd := <-readyStream:
+			switch cmd.Type {
+			case "query":
+				h.agents.answer(ready, cmd.ID, api.Reply{Pods: []api.Pod{{Name: "example", Node: "node"}}})
+			case "task":
+				defer store.DeleteCapture(t.Context(), cmd.ID)
+				if cmd.Task.Request.Watch != watch {
+					t.Fatalf("task for watch %s, expected %s", cmd.Task.Request.Watch, watch)
+				}
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal("healthy cluster did not receive its scheduled capture while the other cluster was silent")
+		}
 	}
 }
