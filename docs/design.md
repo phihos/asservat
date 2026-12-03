@@ -246,7 +246,10 @@ that has ended" once it does not.
 | `alert` | The Prometheus alert `name` fires, as Alertmanager tells the hub | The pod that the alert names, or all pods of the workload, while the alert fires |
 
 Creating a watch returns its ID, creation time and initial count even if
-the first trigger uses up its count before the response reaches the caller.
+the first trigger uses up its count before the response reaches the caller. Once
+a watch change is committed, the hub finishes its audit and notifies the
+scheduler, consoles and connected agents even if the caller disconnects.
+A failed agent refresh leaves the scheduler and console notifications intact.
 
 1. A user creates a watch: a capture request, with one or more recordings,
    a condition, and the number of times to record (default 1). The
