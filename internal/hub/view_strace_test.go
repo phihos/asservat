@@ -29,3 +29,17 @@ func TestStraceSummaryReturnsReadFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestStraceSummaryIncludesCallsResumedInsideTheWindow(t *testing.T) {
+	trace := "42 12:00:00.001 <... poll resumed>) = -1 EINTR (Interrupted system call) <0.003000>\n" +
+		"42 12:00:01.001 read(3,  <unfinished ...>\n" +
+		"42 12:00:01.002 <... read resumed>\"x\", 1) = 1 <0.001000>\n"
+	rows, total, err := straceCalls(strings.NewReader(trace))
+	if err != nil || len(rows) != 2 || total.Calls != 2 || total.Errors != 1 {
+		t.Fatalf("calls in the window: %+v, total %+v, error %v", rows, total, err)
+	}
+	if rows[0] != (straceCall{Name: "poll", Calls: 1, Errors: 1, Seconds: 0.003}) ||
+		rows[1] != (straceCall{Name: "read", Calls: 1, Seconds: 0.001}) {
+		t.Fatalf("resumed and paired calls: %+v", rows)
+	}
+}

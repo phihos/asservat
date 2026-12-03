@@ -30,13 +30,18 @@ export function parse(text) {
     if (!m) continue;
     const [, pid = '', time, rest] = m;
     let c;
-    const resumed = /^<\.\.\. (\S+) resumed>(.*)$/.exec(rest);
-    if (resumed && open.has(pid)) {
-      c = open.get(pid); open.delete(pid);
-      finish(c, c.args + resumed[2]);
-      continue;
-    }
-    if (rest.startsWith('---')) c = {kind: 'signal', name: rest.split(' ')[1] || 'signal', args: rest.replace(/^--- | ---$/g, ''), result: ''};
+    const resumed = /^<\.\.\. ([A-Za-z_][A-Za-z0-9_]*) resumed>(.*)$/.exec(rest);
+    if (resumed) {
+      const pending = open.get(pid);
+      open.delete(pid);
+      if (pending?.name === resumed[1]) {
+        finish(pending, pending.args + resumed[2]);
+        continue;
+      }
+      // Only the return is in the recorded window.
+      c = {kind: 'call', name: resumed[1], result: ''};
+      finish(c, '…' + resumed[2]);
+    } else if (rest.startsWith('---')) c = {kind: 'signal', name: rest.split(' ')[1] || 'signal', args: rest.replace(/^--- | ---$/g, ''), result: ''};
     else if (rest.startsWith('+++')) c = {kind: 'exit', name: 'exit', args: rest.replace(/^\+\+\+ | \+\+\+$/g, ''), result: ''};
     else {
       const paren = rest.indexOf('(');
