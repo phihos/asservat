@@ -616,8 +616,8 @@ func (s *Store) ReplaceArtifact(ctx context.Context, capture string, a storedArt
 // without aggregating the other files or pod tasks.
 func (s *Store) captureForFile(ctx context.Context, id string) (api.Capture, error) {
 	var c api.Capture
-	err := s.db.QueryRow(ctx, `SELECT id::text, requester, state, shared, request FROM captures WHERE id = $1::uuid`, id).
-		Scan(&c.ID, &c.Requester, &c.State, &c.Shared, &c.CaptureRequest)
+	err := s.db.QueryRow(ctx, `SELECT id::text, requester, state, shared, request, number, created_at FROM captures WHERE id = $1::uuid`, id).
+		Scan(&c.ID, &c.Requester, &c.State, &c.Shared, &c.CaptureRequest, &c.Number, &c.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -625,13 +625,28 @@ func (s *Store) captureForFile(ctx context.Context, id string) (api.Capture, err
 	return c, err
 }
 
+const storedArtifactColumns = `name, size, sha256, blob, wrapped_key, packed`
+
+func scanStoredArtifact[R pgx.Row](row R) (storedArtifact, error) {
+	var a storedArtifact
+	err := row.Scan(&a.Name, &a.Size, &a.SHA256, &a.Blob, &a.Key, &a.Packed)
+	return a, err
+}
+
 func (s *Store) Artifact(ctx context.Context, capture, name string) (storedArtifact, error) {
-	a := storedArtifact{}
-	err := s.db.QueryRow(ctx, `SELECT name, size, sha256, blob, wrapped_key, packed FROM artifacts WHERE capture_id = $1::uuid AND name = $2`, capture, name).Scan(&a.Name, &a.Size, &a.SHA256, &a.Blob, &a.Key, &a.Packed)
+	a, err := scanStoredArtifact(s.db.QueryRow(ctx, `SELECT `+storedArtifactColumns+` FROM artifacts WHERE capture_id = $1::uuid AND name = $2`, capture, name))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a, ErrNotFound
 	}
 	return a, err
+}
+
+func (s *Store) archiveArtifacts(ctx context.Context, capture string) ([]storedArtifact, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+storedArtifactColumns+` FROM artifacts WHERE capture_id = $1::uuid ORDER BY name`, capture)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanStoredArtifact[pgx.CollectableRow])
 }
 
 // DeleteCapture removes a capture and returns the blobs to delete.
