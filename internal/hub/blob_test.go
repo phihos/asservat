@@ -8,6 +8,14 @@ import (
 	"testing"
 )
 
+func encrypt(dst io.Writer, src io.Reader, key []byte) error {
+	sealed, err := encrypted(src, key)
+	if err == nil {
+		_, err = io.Copy(dst, sealed)
+	}
+	return err
+}
+
 func TestEncryptRoundTripAndTamper(t *testing.T) {
 	key := make([]byte, 32)
 	rand.Read(key)

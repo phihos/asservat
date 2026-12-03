@@ -408,6 +408,11 @@ func (h *Hub) agentStatus(w http.ResponseWriter, r *http.Request, cluster string
 func (h *Hub) agentUpload(w http.ResponseWriter, r *http.Request, cluster string) error {
 	h.uploading(1)
 	defer h.uploading(-1)
+	// HTTP/1 otherwise drains the body before sending a refusal. A live
+	// recording may produce nothing more until the agent gets that reply.
+	if r.ProtoMajor == 1 {
+		http.NewResponseController(w).EnableFullDuplex()
+	}
 	// A file is "<pod>/<file>" of one of the capture's pods.
 	pod, file, _ := strings.Cut(r.PathValue("name"), "/")
 	c, err := h.agentCapture(r.Context(), cluster, r.PathValue("id"), pod)
@@ -490,8 +495,11 @@ func (h *Hub) kept(ctx context.Context, name string, content io.Reader, packed b
 	}
 	blob := uuid.NewString()
 	sum := sha256.New()
-	pr, pw := io.Pipe()
 	body := &countingReader{r: io.TeeReader(content, sum)}
+	sealed, err := encrypted(body, key)
+	if err != nil {
+		return storedArtifact{}, err
+	}
 	// What is stored of packed content is the content; what is counted
 	// and summed is the file, unpacked beside it as it passes.
 	var passing *io.PipeWriter
@@ -509,14 +517,7 @@ func (h *Hub) kept(ctx context.Context, name string, content io.Reader, packed b
 			unpacked <- err
 		}()
 	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		pw.CloseWithError(encrypt(pw, body, key))
-	}()
-	err = h.Blobs.Put(ctx, blob, pr)
-	pr.CloseWithError(err)
-	<-done
+	err = h.Blobs.Put(ctx, blob, sealed)
 	if packed {
 		// Encryption may stop on a storage write before it reaches the
 		// end of the input. Finish validation in either case, preserving
@@ -533,6 +534,9 @@ func (h *Hub) kept(ctx context.Context, name string, content io.Reader, packed b
 		h.Blobs.Delete(context.WithoutCancel(ctx), blob)
 		if ctx.Err() != nil {
 			return storedArtifact{}, fmt.Errorf("store artifact: %w", err)
+		}
+		if errors.Is(body.err, io.ErrUnexpectedEOF) {
+			return storedArtifact{}, errStatus{http.StatusBadRequest, "the file upload ended before it was complete"}
 		}
 		// The store's own words, which name hosts and buckets, are for the
 		// hub's log; who recorded is told what it was that failed.
