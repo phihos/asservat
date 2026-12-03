@@ -325,6 +325,10 @@ in the console): of all pods of its workload or the one named, as one of
 its count. With what the watch keeps running, the files reach back before
 that moment, which a capture that starts now cannot do.
 
+Once the hub counts a trigger, it finishes creating the capture even if
+the reporting connection closes or the scheduling deadline passes. After
+the final capture it removes the watch and tells its agents to stop watching.
+
 Except after a crash, the pod is alive when its capture starts: the
 recordings that run over time (CPU profile, memory growth, system calls)
 then show it in the state that met the condition, and a core dump is taken
