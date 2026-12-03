@@ -484,10 +484,12 @@ func (h *Hub) kept(ctx context.Context, name string, content io.Reader, packed b
 	body := &countingReader{r: io.TeeReader(content, sum)}
 	// What is stored of packed content is the content; what is counted
 	// and summed is the file, unpacked beside it as it passes.
+	var passing *io.PipeWriter
 	var unpacked chan error
 	size := int64(0)
 	if packed {
-		beside, passing := io.Pipe()
+		var beside *io.PipeReader
+		beside, passing = io.Pipe()
 		body.r = io.TeeReader(content, passing)
 		unpacked = make(chan error, 1)
 		go func() {
@@ -496,8 +498,6 @@ func (h *Hub) kept(ctx context.Context, name string, content io.Reader, packed b
 			beside.CloseWithError(err) // content that does not unpack ends the storing
 			unpacked <- err
 		}()
-		defer passing.Close()
-		body.r = &ending{r: body.r, end: passing}
 	}
 	done := make(chan struct{})
 	go func() {
@@ -508,7 +508,11 @@ func (h *Hub) kept(ctx context.Context, name string, content io.Reader, packed b
 	pr.CloseWithError(err)
 	<-done
 	if packed {
-		if e := <-unpacked; e != nil {
+		// Encryption may stop on a storage write before it reaches the
+		// end of the input. Finish validation in either case, preserving
+		// a read error such as a truncated transfer for the unpacker.
+		passing.CloseWithError(body.err)
+		if e := <-unpacked; e != nil && (err == nil || body.err != nil) {
 			h.Blobs.Delete(context.WithoutCancel(ctx), blob)
 			return storedArtifact{}, errStatus{http.StatusBadRequest, e.Error()}
 		}
@@ -539,28 +543,15 @@ func (h *Hub) kept(ctx context.Context, name string, content io.Reader, packed b
 // here it is already.
 var errStoreFailed = errStatus{http.StatusInsufficientStorage, "the hub could not store the file: its evidence store did not take it (the hub's log says why)"}
 
-// ending closes a pipe when its reader has ended, so that who reads the
-// pipe's other end learns of the end too.
-type ending struct {
-	r   io.Reader
-	end *io.PipeWriter
-}
-
-func (e *ending) Read(p []byte) (int, error) {
-	n, err := e.r.Read(p)
-	if err != nil {
-		e.end.CloseWithError(err)
-	}
-	return n, err
-}
-
 type countingReader struct {
-	r io.Reader
-	n int64
+	r   io.Reader
+	n   int64
+	err error
 }
 
 func (c *countingReader) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
 	c.n += int64(n)
+	c.err = err
 	return n, err
 }

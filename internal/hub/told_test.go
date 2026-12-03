@@ -3,6 +3,7 @@ package hub
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // What fails inside the hub is in its log, not in an answer: a database's
@@ -73,6 +75,36 @@ func TestAStoreThatTakesNoFileIsSaid(t *testing.T) {
 	cancel()
 	if _, err := h.keep(ctx, "api-1/app.log", strings.NewReader("a line\n")); told(err).code == http.StatusInsufficientStorage {
 		t.Fatalf("a request that was given up is told %q", told(err).msg)
+	}
+}
+
+// A store can stop taking a packed core before encryption reaches the end
+// of the upload. The goroutine validating the packed bytes must finish too.
+func TestRefusedPackedUploadReturnsStorageError(t *testing.T) {
+	h := &Hub{Config: Config{Blobs: refusingBlobs{}, MasterKey: bytes.Repeat([]byte{7}, 32)}}
+	const size = 4 * chunkSize
+	var packed bytes.Buffer
+	packed.WriteString("ASVHOLE1")
+	for _, word := range []uint64{0, size} {
+		binary.Write(&packed, binary.BigEndian, word)
+	}
+	packed.Write(make([]byte, size))
+	for _, word := range []uint64{size, 0} {
+		binary.Write(&packed, binary.BigEndian, word)
+	}
+
+	result := make(chan error, 1)
+	go func() {
+		_, err := h.kept(t.Context(), "pod/core.fixture", &packed, true)
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		if !errors.Is(err, errStoreFailed) {
+			t.Fatalf("refused upload: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("packed upload did not return after the evidence store refused it")
 	}
 }
 
