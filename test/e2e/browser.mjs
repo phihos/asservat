@@ -1471,6 +1471,40 @@ await check('a burst of capture updates while the first watch read is in flight'
     if (calls[path] !== 2) throw new Error('requests during the burst: ' + result);
   }
 });
+await check('slow approval and count reads leave capture updates responsive', async () => {
+  await open(hub + '/?synthetic-slow-approvals#captures');
+  await until('startup', "return events?.readyState === EventSource.OPEN && $('loading').hidden && capturesAsked >= 2");
+  const result = await run(`const real = window.fetch, user = me;
+    let approvals = 0, counts = 0, pages = 0, release;
+    const slow = new Promise(resolve => release = resolve);
+    try {
+      events.close(); me = {...me, admin:false};
+      window.fetch = async path => {
+        if (path === '/api/approvals') {
+          const number = ++approvals;
+          await slow;
+          return Response.json({captures:[{id:'pending', number, requester:'fixture', recordings:[]}], watches:[]});
+        }
+        if (path === '/api/captures/progress') {
+          const active = ++counts;
+          await slow;
+          return Response.json({active});
+        }
+        if (path === '/api/captures') pages++;
+        return Response.json([]);
+      };
+      for (let i = 0; i < 16; i++) await events.onmessage({data:'changed'});
+      const inFlight = [approvals, counts, pages];
+      release();
+      return inFlight;
+    } finally { release(); window.slowReads = () => [approvals, counts]; window.restoreReads = () => { window.fetch = real; me = user; }; }`);
+  try {
+    if (JSON.stringify(result) !== '[1,1,16]') throw new Error('in-flight approvals, counts and completed pages: ' + JSON.stringify(result));
+    await until('the current approval and count', `return $('approvals').textContent.includes('capture 0002') && $('captureCount').textContent === '2'`);
+    const reads = await run('return slowReads()');
+    if (JSON.stringify(reads) !== '[2,2]') throw new Error('approval and count reads: ' + JSON.stringify(reads));
+  } finally { await run('restoreReads(); delete window.restoreReads; delete window.slowReads;'); }
+});
 await check('desk: a delayed watch list cannot bring back an ended watch', async () => {
   await open(hub + '/?synthetic-watch-list#watches');
   await until('the initial lists', `return events?.readyState === EventSource.OPEN`);

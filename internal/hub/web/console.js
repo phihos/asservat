@@ -752,8 +752,8 @@ function drawAudit() {
 }
 
 // The watches first: a capture says whether its watch still waits.
-const loadLists = async () => { await loadWatches(false); await loadCaptures(); };
-const followLists = onHints(loadLists), followWatches = onHints(loadWatches);
+const loadLists = async (live = false) => { await loadWatches(false); await loadCaptures(live); };
+const followLists = onHints(() => loadLists(true)), followWatches = onHints(loadWatches);
 // waiting holds the watches that still wait, by ID: a capture leads to its watch only while there is one.
 let waiting = new Set();
 let watchesAsked = 0;
@@ -917,13 +917,18 @@ async function loadApprovals() {
       : `<button class="primary" data-path="${a.path}" data-id="${a.id}" data-act="approve" title="${me.approvalsNeeded > 1 ? 'Give your approval. It starts with the last one it needs.' : 'Let it start'}">Approve</button><button data-path="${a.path}" data-id="${a.id}" data-act="deny" title="Refuse the request. It will not start.">Deny</button>`}</span></div>`).join('');
 }
 let capturesAsked = 0, countsAsked = 0;
-function loadCaptures() {
-  // A change to capture data refreshes the count and approvals even while the list is filtered.
-  guard(loadApprovals, 'approvalsProblem')();
+function loadCount() {
   const mine = ++countsAsked;
-  call('GET', '/api/captures/progress').then(said => {
+  return call('GET', '/api/captures/progress').then(said => {
     if (mine === countsAsked) $('captureCount').textContent = said.active || '';
   }).catch(() => { /* Keep the last count until the next refresh. */ });
+}
+const readApprovals = guard(loadApprovals, 'approvalsProblem');
+const followApprovals = onHints(readApprovals), followCount = onHints(loadCount);
+function loadCaptures(live = false) {
+  // Either badge can still be waiting on a cluster after the capture page is ready.
+  if (live) { followApprovals(); followCount(); }
+  else { readApprovals(); loadCount(); }
   return loadCapturePage();
 }
 
