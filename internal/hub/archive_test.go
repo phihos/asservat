@@ -5,10 +5,15 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"asservat.local/asservat/internal/api"
 
 	"asservat.local/asservat/internal/hub"
 )
@@ -32,6 +37,11 @@ func TestACaptureDownloadsAsOneArchive(t *testing.T) {
 		body, _ := io.ReadAll(res.Body)
 		return res, body
 	}
+	var recorded api.Capture
+	code, metadata := f.call("alice-token", "GET", "/api/captures/"+capture, nil)
+	if err := json.Unmarshal(metadata, &recorded); err != nil || code != 200 {
+		t.Fatalf("capture metadata: HTTP %d, %v", code, err)
+	}
 	res, body := get("alice-token")
 	if res.StatusCode != 200 || !strings.Contains(res.Header.Get("Content-Disposition"), ".tar") {
 		t.Fatalf("the archive: %d %s %s", res.StatusCode, res.Header.Get("Content-Disposition"), body)
@@ -48,8 +58,8 @@ func TestACaptureDownloadsAsOneArchive(t *testing.T) {
 		content, _ := io.ReadAll(r)
 		// Everything lies in one directory that names the capture.
 		dir, name, _ := strings.Cut(h.Name, "/")
-		if !strings.HasPrefix(dir, "capture-") {
-			t.Fatalf("%s lies outside the capture's directory", h.Name)
+		if dir != fmt.Sprintf("capture-%04d", recorded.Number) || !h.ModTime.Equal(recorded.CreatedAt.Round(time.Second)) {
+			t.Fatalf("archive entry %q at %v for capture %d at %v", h.Name, h.ModTime, recorded.Number, recorded.CreatedAt)
 		}
 		if name == "SHA256SUMS" {
 			sums = string(content)

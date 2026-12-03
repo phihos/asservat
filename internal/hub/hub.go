@@ -1495,14 +1495,18 @@ func byteRange(header string, size int64) (from, to int64, ok bool) {
 // with the list of their checksums ("sha256sum -c SHA256SUMS" checks them).
 // It is for whoever may download each of them, and recorded once.
 func (h *Hub) downloadAll(w http.ResponseWriter, r *http.Request, u User) error {
-	c, err := h.visible(r.Context(), u, r.PathValue("id"))
+	c, err := h.loadVisible(r.Context(), u, r.PathValue("id"), h.Store.captureForFile)
 	if err != nil {
 		return err
 	}
-	if len(c.Artifacts) == 0 {
+	artifacts, err := h.Store.archiveArtifacts(r.Context(), c.ID)
+	if err != nil {
+		return err
+	}
+	if len(artifacts) == 0 {
 		return errStatus{http.StatusNotFound, "the capture has no files"}
 	}
-	if err := h.Store.Audit(r.Context(), u.Name, "capture.download", c.ID, map[string]int{"files": len(c.Artifacts)}); err != nil {
+	if err := h.Store.Audit(r.Context(), u.Name, "capture.download", c.ID, map[string]int{"files": len(artifacts)}); err != nil {
 		return err
 	}
 	dir := fmt.Sprintf("capture-%04d", c.Number)
@@ -1518,12 +1522,8 @@ func (h *Hub) downloadAll(w http.ResponseWriter, r *http.Request, u User) error 
 		panic(http.ErrAbortHandler)
 	}
 	var sums strings.Builder
-	for _, listed := range c.Artifacts {
-		a, err := h.Store.Artifact(r.Context(), c.ID, listed.Name)
-		if err != nil {
-			return abort(err)
-		}
-		err = out.WriteHeader(&tar.Header{Name: dir + "/" + a.Name, Size: a.Size, Mode: 0o600, ModTime: c.CreatedAt, Typeflag: tar.TypeReg})
+	for _, a := range artifacts {
+		err := out.WriteHeader(&tar.Header{Name: dir + "/" + a.Name, Size: a.Size, Mode: 0o600, ModTime: c.CreatedAt, Typeflag: tar.TypeReg})
 		if err == nil {
 			err = h.plain(r.Context(), a, out)
 		}
