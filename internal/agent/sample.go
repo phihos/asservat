@@ -676,6 +676,7 @@ func (a *Agent) sampled(ctx, frame context.Context, kind sampledKind, r api.Capt
 // the profile of its capture reaches back before the watch's condition was
 // met.
 type kept struct {
+	stop    context.CancelFunc
 	profile *sampledProfile
 	before  time.Duration
 }
@@ -703,13 +704,17 @@ func (a *Agent) keep(ctx context.Context, w api.Watch, kind sampledKind, pod *co
 		slog.Warn("a watch's profile is not kept running: its captures will sample from the moment they start", "watch", w.ID, "pod", pod.Name, "error", err)
 		return
 	}
+	ctx, stop := context.WithCancel(ctx)
+	k := &kept{profile: p, before: w.Before(), stop: stop}
 	a.mu.Lock()
-	a.kept[key] = &kept{profile: p, before: w.Before()}
+	a.kept[key] = k
 	a.mu.Unlock()
 	go func() {
 		<-ctx.Done()
 		a.mu.Lock()
-		delete(a.kept, key)
+		if a.kept[key] == k {
+			delete(a.kept, key)
+		}
 		a.mu.Unlock()
 		a.sampler.end(p)
 	}()

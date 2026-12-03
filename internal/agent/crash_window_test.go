@@ -44,13 +44,6 @@ func TestCrashTraceWindowSurvivesDelayedPodUpdate(t *testing.T) {
 	}{{-window - time.Second, "old"}, {-time.Second, "last"}, {time.Second, "late"}} {
 		packets.packets.add(crash.Add(item.offset), time.Minute, 4096, []byte(item.packet))
 	}
-	stream := k8swatch.NewRaceFreeFake()
-	listening := make(chan struct{})
-	kube := fake.NewClientset()
-	kube.PrependWatchReactor("pods", func(k8stesting.Action) (bool, k8swatch.Interface, error) {
-		close(listening)
-		return true, stream, nil
-	})
 	reported := make(chan string, 1)
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var report api.Trigger
@@ -60,18 +53,11 @@ func TestCrashTraceWindowSurvivesDelayedPodUpdate(t *testing.T) {
 		reported <- report.ID
 	}))
 	defer hub.Close()
-	a := Agent{Kube: kube, Node: "node", HTTP: hub.Client(), HubURL: hub.URL, traces: map[string]*lines{"watch/pod": trace}, calls: map[string]setAside{}, rings: map[string]*ring{"watch/pod": packets}, snapshots: map[string][]byte{}}
+	a := Agent{Node: "node", HTTP: hub.Client(), HubURL: hub.URL, traces: map[string]*lines{"watch/pod": trace}, calls: map[string]setAside{}, rings: map[string]*ring{"watch/pod": packets}, snapshots: map[string][]byte{}}
 	w := api.Watch{ID: "watch", CaptureRequest: api.CaptureRequest{Namespace: "ns", Workload: "Pod/pod", Recordings: []api.Recording{{Kind: api.KindPcap}, {Kind: api.KindStrace, Params: map[string]string{"before": "true"}}}}}
 	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
 	defer stop()
-	done := make(chan struct{})
-	go func() { defer close(done); a.observe(ctx, ctx, w) }()
-	defer func() { stop(); <-done }()
-	select {
-	case <-listening:
-	case <-ctx.Done():
-		t.Fatal("pod watch did not start")
-	}
+	stream := observeTestPods(t, ctx, &a, w)
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "pod", Namespace: "ns", UID: "fixture"}, Spec: corev1.PodSpec{NodeName: "node"}}
 	stream.Add(pod)
 	dead := pod.DeepCopy()
@@ -91,5 +77,69 @@ func TestCrashTraceWindowSurvivesDelayedPodUpdate(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("no crash reported")
+	}
+}
+
+func observeTestPods(t *testing.T, parent context.Context, a *Agent, w api.Watch) *k8swatch.RaceFreeFakeWatcher {
+	t.Helper()
+	ctx, stop := context.WithCancel(parent)
+	stream := k8swatch.NewRaceFreeFake()
+	listening := make(chan struct{})
+	kube := fake.NewClientset()
+	kube.PrependWatchReactor("pods", func(k8stesting.Action) (bool, k8swatch.Interface, error) {
+		close(listening)
+		return true, stream, nil
+	})
+	a.Kube = kube
+	done := make(chan struct{})
+	go func() { defer close(done); a.observe(ctx, ctx, w) }()
+	t.Cleanup(func() { stop(); <-done })
+	select {
+	case <-listening:
+	case <-ctx.Done():
+		t.Fatal("pod watch did not start")
+	}
+	return stream
+}
+
+func TestLeavingWatchedWorkloadReleasesPodRecordings(t *testing.T) {
+	for _, event := range []string{"removed", "relabeled", "replaced"} {
+		t.Run(event, func(t *testing.T) {
+			ctx, stop := context.WithTimeout(t.Context(), 3*time.Second)
+			defer stop()
+			packets, stopPackets := context.WithCancel(ctx)
+			defer stopPackets()
+			trace, stopTrace := context.WithCancel(ctx)
+			defer stopTrace()
+			cpu, stopCPU := context.WithCancel(ctx)
+			defer stopCPU()
+			memory, stopMemory := context.WithCancel(ctx)
+			defer stopMemory()
+			key := "watch/pod"
+			a := Agent{Node: "node", rings: map[string]*ring{key: {stop: stopPackets}}, traces: map[string]*lines{key: {stop: stopTrace}},
+				kept: map[string]*kept{key + "/cpu": {stop: stopCPU}, key + "/memory": {stop: stopMemory}}}
+			w := api.Watch{ID: "watch", Selector: "app=web", CaptureRequest: api.CaptureRequest{Namespace: "ns", Workload: "Deployment/web"}}
+			stream := observeTestPods(t, ctx, &a, w)
+			pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "pod", Namespace: "ns", UID: "original", Labels: map[string]string{"app": "web"}}, Spec: corev1.PodSpec{NodeName: "node"}}
+			stream.Add(pod)
+			switch event {
+			case "removed":
+				stream.Delete(pod)
+			case "relabeled":
+				next := pod.DeepCopy()
+				next.Labels["app"] = "other"
+				stream.Modify(next)
+			case "replaced":
+				next := pod.DeepCopy()
+				next.UID = "replacement"
+				stream.Modify(next)
+			}
+			<-packets.Done()
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if ctx.Err() != nil || trace.Err() == nil || cpu.Err() == nil || memory.Err() == nil || len(a.traces)+len(a.rings)+len(a.kept) != 0 {
+				t.Fatalf("after %s: context %v, cancellation trace=%v cpu=%v memory=%v, retained %d traces, %d packet buffers, %d profiles", event, ctx.Err(), trace.Err(), cpu.Err(), memory.Err(), len(a.traces), len(a.rings), len(a.kept))
+			}
+		})
 	}
 }
