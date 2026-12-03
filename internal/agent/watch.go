@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"iter"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -295,13 +296,27 @@ func met(when api.Condition, pod *corev1.Pod, seen map[string]string) (string, t
 	}
 }
 
+// containerStatuses visits init containers first, then application containers,
+// without copying the status arrays on each pod update.
+func containerStatuses(pod *corev1.Pod) iter.Seq[*corev1.ContainerStatus] {
+	return func(yield func(*corev1.ContainerStatus) bool) {
+		for _, group := range [2][]corev1.ContainerStatus{pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses} {
+			for i := range group {
+				if !yield(&group[i]) {
+					return
+				}
+			}
+		}
+	}
+}
+
 // restarts describes the containers of the pod that were started again
 // since the last call, whatever ended them: a failure, a clean exit or a
 // failed liveness probe. A restart is reported once the new instance runs,
 // so that the capture finds its process.
 func restarts(pod *corev1.Pod, seen map[string]string) string {
 	var out []string
-	for _, s := range append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...) {
+	for s := range containerStatuses(pod) {
 		key, count := pod.Name+"/"+s.Name+"/restarts", strconv.Itoa(int(s.RestartCount))
 		before, known := seen[key]
 		if !known || before == count || pod.DeletionTimestamp != nil {
@@ -362,7 +377,7 @@ func crashes(pod *corev1.Pod, seen map[string]string) (string, time.Time) {
 	}
 	var out []string
 	var latest time.Time
-	for _, s := range append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...) {
+	for s := range containerStatuses(pod) {
 		t := s.State.Terminated
 		if t == nil {
 			t = s.LastTerminationState.Terminated

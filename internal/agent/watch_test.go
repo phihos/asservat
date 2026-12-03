@@ -64,6 +64,18 @@ func TestCrashes(t *testing.T) {
 	}
 }
 
+func BenchmarkCrashWatchHealthyPod(b *testing.B) {
+	pod := &corev1.Pod{Status: corev1.PodStatus{
+		InitContainerStatuses: []corev1.ContainerStatus{{Name: "setup", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{}}}},
+		ContainerStatuses:     []corev1.ContainerStatus{{Name: "app", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}},
+	}}
+	seen := map[string]string{}
+	b.ReportAllocs()
+	for b.Loop() {
+		crashes(pod, seen)
+	}
+}
+
 func TestRingKeepsTheLastSecondsWithoutPayload(t *testing.T) {
 	le := binary.LittleEndian
 	stream := []byte{0xd4, 0xc3, 0xb2, 0xa1, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0}
