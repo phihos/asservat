@@ -123,21 +123,20 @@ func (s *Store) KeepWatches(ctx context.Context, clusters []string) error {
 
 func (s *Store) CreateCapture(ctx context.Context, c api.Capture) error {
 	spec, _ := json.Marshal(c.CaptureRequest)
-	tx, err := s.db.Begin(ctx)
-	if err != nil {
-		return err
+	pods := make([]string, len(c.Tasks))
+	nodes := make([]string, len(c.Tasks))
+	states := make([]string, len(c.Tasks))
+	for i, t := range c.Tasks {
+		pods[i], nodes[i], states[i] = t.Pod, t.Node, t.State
 	}
-	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `INSERT INTO captures(id, requester, cluster, request, sensitive, state, approver, expires_at, approvals) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		c.ID, c.Requester, c.Cluster, spec, c.Sensitive, c.State, c.Approver, c.ExpiresAt, names(c.Approvals)); err != nil {
-		return err
-	}
-	for _, t := range c.Tasks {
-		if _, err := tx.Exec(ctx, `INSERT INTO tasks(capture_id, pod, node, state) VALUES ($1,$2,$3,$4)`, c.ID, t.Pod, t.Node, t.State); err != nil {
-			return err
-		}
-	}
-	return tx.Commit(ctx)
+	_, err := s.db.Exec(ctx, `WITH capture AS (
+ INSERT INTO captures(id, requester, cluster, request, sensitive, state, approver, expires_at, approvals)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id
+) INSERT INTO tasks(capture_id, pod, node, state)
+ SELECT capture.id, task.pod, task.node, task.state FROM capture
+ CROSS JOIN unnest($10::text[], $11::text[], $12::text[]) AS task(pod, node, state)`,
+		c.ID, c.Requester, c.Cluster, spec, c.Sensitive, c.State, c.Approver, c.ExpiresAt, names(c.Approvals), pods, nodes, states)
+	return err
 }
 
 const captureColumns = `c.id::text, c.number, c.requester, c.request, c.sensitive, c.state, c.message, c.approver, c.created_at, c.finished_at, c.expires_at, c.stopped_at, c.shared, c.approvals, c.kept_by, c.kept_reason,

@@ -54,3 +54,27 @@ func TestCaptureControlSendsOneCommandPerAffectedNode(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateCaptureRollsBackWhenATaskFails(t *testing.T) {
+	ctx := t.Context()
+	store := OpenTestStore(t)
+	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateQueued, ExpiresAt: time.Now().Add(time.Hour)}
+	c.Cluster, c.Kind = "test", api.KindLogs
+	task := api.Task{Pod: "example", Node: "node", State: api.StateQueued}
+	c.Tasks = []api.Task{task, task}
+	defer store.DeleteCapture(ctx, c.ID)
+	if err := store.CreateCapture(ctx, c); err == nil {
+		t.Fatal("duplicate pod accepted")
+	}
+	if _, err := store.Capture(ctx, c.ID); err != ErrNotFound {
+		t.Fatalf("after the rejected task: got %v, want no capture", err)
+	}
+	c.Tasks = c.Tasks[:1]
+	if err := store.CreateCapture(ctx, c); err != nil {
+		t.Fatalf("retry with one task: %v", err)
+	}
+	got, err := store.Capture(ctx, c.ID)
+	if err != nil || len(got.Tasks) != 1 || got.Tasks[0].Pod != task.Pod || got.Tasks[0].Node != task.Node || got.Tasks[0].State != task.State {
+		t.Fatalf("tasks after retry: %+v, error %v", got.Tasks, err)
+	}
+}
