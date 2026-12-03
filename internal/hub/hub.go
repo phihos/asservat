@@ -851,7 +851,7 @@ func (h *Hub) keepCapture(w http.ResponseWriter, r *http.Request, u User) error 
 		if err != nil {
 			return err
 		}
-		err = h.Store.Audit(r.Context(), u.Name, "capture.release", c.ID, nil)
+		err = h.Store.auditCommitted(r.Context(), u.Name, "capture.release", c.ID, nil)
 		h.Wake() // the restored expiry may already be due
 		if err != nil {
 			return err
@@ -876,7 +876,7 @@ func (h *Hub) keepCapture(w http.ResponseWriter, r *http.Request, u User) error 
 	if !kept {
 		return errStatus{http.StatusConflict, "a capture is kept once it has ended"}
 	}
-	err = h.Store.Audit(r.Context(), u.Name, "capture.keep", c.ID, map[string]any{"reason": reason, "until": until.UTC().Format(time.RFC3339)})
+	err = h.Store.auditCommitted(r.Context(), u.Name, "capture.keep", c.ID, map[string]any{"reason": reason, "until": until.UTC().Format(time.RFC3339)})
 	h.Wake() // an administrator may shorten an existing hold
 	if err != nil {
 		return err
@@ -908,7 +908,7 @@ func (h *Hub) shareCapture(w http.ResponseWriter, r *http.Request, u User) error
 	if !in.Shared {
 		action = "capture.unshare"
 	}
-	if err := h.Store.Audit(r.Context(), u.Name, action, c.ID, nil); err != nil {
+	if err := h.Store.auditCommitted(r.Context(), u.Name, action, c.ID, nil); err != nil {
 		return err
 	}
 	h.notify(c.ID)
@@ -1289,12 +1289,14 @@ func (h *Hub) Stop(ctx context.Context, u User, id string) error {
 	if err != nil {
 		return err
 	}
-	return h.stop(ctx, c, u.Name, nil)
+	if err := h.stop(ctx, c); err != nil {
+		return err
+	}
+	return h.Store.auditCommitted(ctx, u.Name, "capture.stop", c.ID, nil)
 }
 
-// stop ends a running capture for whoever asks, a user or the hub itself,
-// and records it with the detail given.
-func (h *Hub) stop(ctx context.Context, c api.Capture, actor string, detail any) error {
+// stop marks a capture stopped and tells its agents and the console.
+func (h *Hub) stop(ctx context.Context, c api.Capture) error {
 	// The stop is recorded first: an agent that is away, or receives its
 	// task only later, learns it with the task.
 	stopped, err := h.Store.Stop(ctx, c.ID)
@@ -1306,7 +1308,7 @@ func (h *Hub) stop(ctx context.Context, c api.Capture, actor string, detail any)
 	}
 	h.sendCaptureControl(c, "stop")
 	h.notify(c.ID)
-	return h.Store.Audit(ctx, actor, "capture.stop", c.ID, detail)
+	return nil
 }
 
 // Drain is what a hub does that is told to stop, as with every upgrade: it
@@ -1334,7 +1336,10 @@ func (h *Hub) Drain(ctx context.Context) error {
 	for _, id := range running {
 		c, err := h.Store.Capture(ctx, id)
 		if err == nil && c.StoppedAt == nil {
-			err = h.stop(ctx, c, "hub", map[string]string{"why": "the hub was stopped"}) // named as "retention" is for an expiry
+			err = h.stop(ctx, c)
+			if err == nil {
+				err = h.Store.Audit(ctx, "hub", "capture.stop", c.ID, map[string]string{"why": "the hub was stopped"})
+			}
 		}
 		if err != nil {
 			slog.Warn("a running capture was not stopped with the hub", "capture", id, "error", err)
@@ -1397,7 +1402,7 @@ func (h *Hub) cancelCapture(w http.ResponseWriter, r *http.Request, u User) erro
 	}
 	h.sendCaptureControl(c, "cancel")
 	h.notify(c.ID)
-	return h.Store.Audit(r.Context(), u.Name, "capture.cancel", c.ID, nil)
+	return h.Store.auditCommitted(r.Context(), u.Name, "capture.cancel", c.ID, nil)
 }
 
 func (h *Hub) deleteCapture(w http.ResponseWriter, r *http.Request, u User) error {

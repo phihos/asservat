@@ -288,3 +288,59 @@ func TestReleaseReturnsRestoredExpiryAfterRetentionDeletesCapture(t *testing.T) 
 		t.Fatalf("released capture has expiry %s, held by %q for %q; want %s and no hold", got.ExpiresAt, got.KeptBy, got.KeptReason, expired)
 	}
 }
+
+func TestCommittedCaptureChangesAuditedAfterDisconnect(t *testing.T) {
+	store := OpenTestStore(t)
+	for _, change := range []struct{ action, endpoint, body, state, commit string }{
+		{"stop", "stop", "", api.StateRunning, "UPDATE"},
+		{"cancel", "cancel", "", api.StateRunning, "COMMIT"},
+		{"share", "share", `{"shared":true}`, api.StateCompleted, "UPDATE"},
+		{"unshare", "share", `{"shared":false}`, api.StateCompleted, "UPDATE"},
+		{"keep", "keep", `{"days":1,"reason":"fixture"}`, api.StateCompleted, "UPDATE"},
+		{"release", "keep", `{"days":0}`, api.StateCompleted, "UPDATE"},
+	} {
+		t.Run(change.action, func(t *testing.T) {
+			ctx := t.Context()
+			user := StaticUser{Name: "alice", Token: "synthetic-token", Groups: []string{"admins"}}
+			c := api.Capture{ID: uuid.NewString(), Requester: user.Name, State: change.state, ExpiresAt: time.Now().Add(time.Hour)}
+			if err := store.CreateCapture(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+			defer store.DeleteCapture(ctx, c.ID)
+			if change.action == "unshare" {
+				if err := store.Share(ctx, c.ID, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if change.action == "release" {
+				if ok, err := store.Keep(ctx, c.ID, time.Now().Add(48*time.Hour), user.Name, "fixture"); !ok || err != nil {
+					t.Fatalf("hold: %v, %v", ok, err)
+				}
+			}
+			request, disconnect := context.WithCancel(ctx)
+			defer disconnect()
+			config := store.db.Config()
+			config.ConnConfig.Tracer = afterTestQuery(func(result pgx.TraceQueryEndData) {
+				if strings.HasPrefix(result.CommandTag.String(), change.commit) {
+					disconnect()
+				}
+			})
+			pool, err := pgxpool.NewWithConfig(ctx, config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer pool.Close()
+			h := Hub{Config: Config{Store: &Store{db: pool}, Users: []StaticUser{user}, AdminGroups: user.Groups, MaxKeep: 48 * time.Hour}, agents: newAgents()}
+			req := httptest.NewRequestWithContext(request, "POST", "/api/captures/"+c.ID+"/"+change.endpoint, strings.NewReader(change.body))
+			req.Header.Set("Authorization", "Bearer "+user.Token)
+			h.Handler().ServeHTTP(httptest.NewRecorder(), req)
+			if request.Err() == nil {
+				t.Fatal("fixture did not disconnect after commit")
+			}
+			entries, err := store.AuditLog(ctx, time.Now().Add(time.Hour), 0, 10, c.ID, user.Name)
+			if err != nil || len(entries) != 1 || entries[0].Action != "capture."+change.action {
+				t.Fatalf("committed %s audit: %+v, %v", change.action, entries, err)
+			}
+		})
+	}
+}

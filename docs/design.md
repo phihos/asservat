@@ -129,7 +129,9 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
    ends the hub deletes the capture and its files. When a user deletes a
    running capture, the hub cancels its tasks after the database commits the
    deletion. The hub finishes removing the files and records the deletion in
-   the audit log even if the requester disconnects. An investigation can
+   the audit log even if the requester disconnects. This also applies after the
+   database commits a stop, cancellation, sharing change, hold or release.
+   An investigation can
    outlast it: an administrator keeps one capture longer
    (`POST /api/captures/{id}/keep` with `days` and a `reason`), for up to
    `hub.maxKeep` from that day (90 days unless set; 0 turns it off). The
