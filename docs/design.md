@@ -993,6 +993,10 @@ in the new list, even if a previous request is still in flight.
 The profile viewer lists comparison bases from recent captures while the profile
 opens. The reader can load older captures a page at a time.
 
+When opening one file, the hub reads the capture metadata needed to check
+access and interpret the recording, and the record for that file. Looking up
+one file does not enumerate the capture's other files or pod tasks.
+
 A packet capture or a profile is not sent to the browser. It is opened as a
 **view**.
 Navigating away from a tool-backed viewer releases its stream and tool.

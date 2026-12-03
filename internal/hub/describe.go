@@ -35,7 +35,7 @@ func (h *Hub) describe(w http.ResponseWriter, r *http.Request, u User) error {
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		return errStatus{http.StatusBadRequest, "invalid JSON"}
 	}
-	c, err := h.visible(r.Context(), u, r.PathValue("id"))
+	c, err := h.loadVisible(r.Context(), u, r.PathValue("id"), h.Store.captureForFile)
 	if err != nil {
 		return err
 	}

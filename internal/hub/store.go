@@ -602,6 +602,19 @@ func (s *Store) ReplaceArtifact(ctx context.Context, capture string, a storedArt
 	return old, true, tx.Commit(ctx)
 }
 
+// captureForFile reads the access rules' inputs and the recording options
+// without aggregating the other files or pod tasks.
+func (s *Store) captureForFile(ctx context.Context, id string) (api.Capture, error) {
+	var c api.Capture
+	err := s.db.QueryRow(ctx, `SELECT id::text, requester, state, shared, request FROM captures WHERE id = $1::uuid`, id).
+		Scan(&c.ID, &c.Requester, &c.State, &c.Shared, &c.CaptureRequest)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c, ErrNotFound
+	}
+	c.Normalize()
+	return c, err
+}
+
 func (s *Store) Artifact(ctx context.Context, capture, name string) (storedArtifact, error) {
 	a := storedArtifact{}
 	err := s.db.QueryRow(ctx, `SELECT name, size, sha256, blob, wrapped_key, packed FROM artifacts WHERE capture_id = $1::uuid AND name = $2`, capture, name).Scan(&a.Name, &a.Size, &a.SHA256, &a.Blob, &a.Key, &a.Packed)
