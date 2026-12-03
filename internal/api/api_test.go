@@ -361,3 +361,22 @@ func TestProfileNames(t *testing.T) {
 		}
 	}
 }
+
+func TestRepeatingScheduleOverflows(t *testing.T) {
+	when := Condition{Kind: OnTime, Params: map[string]string{"at": "1600-01-01T00:00:00.500Z", "every": "3600"}}
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	last, next := when.Due(now)
+	wantNext := now.Add(500 * time.Millisecond)
+	if !next.Equal(wantNext) || !last.Equal(wantNext.Add(-time.Hour)) {
+		t.Errorf("hourly watch due at %v and %v, want %v and %v", last, next, wantNext.Add(-time.Hour), wantNext)
+	}
+
+	when.Params["every"] = "9223372036"
+	if _, interval, err := when.Times(); err != nil || interval != 9223372036*time.Second {
+		t.Errorf("largest representable interval parsed as %v, %v", interval, err)
+	}
+	when.Params["every"] = "9223372037" // one second beyond the whole seconds in a time.Duration
+	if err := when.Validate(); err == nil {
+		t.Error("accepted a repeat interval that overflows the scheduler duration")
+	}
+}

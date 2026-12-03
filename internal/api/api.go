@@ -470,9 +470,12 @@ func (c Condition) Times() (at time.Time, every time.Duration, err error) {
 		return at, 0, errors.New(`a time condition needs at: a time such as "2026-12-01T03:00:00Z"`)
 	}
 	if v, ok := c.Params["every"]; ok {
-		seconds, err := strconv.Atoi(v)
+		seconds, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || seconds <= 0 {
 			return at, 0, errors.New("every is the number of seconds after which the time comes again")
+		}
+		if seconds > math.MaxInt64/int64(time.Second) {
+			return at, 0, errors.New("every exceeds the longest interval the scheduler can represent")
 		}
 		every = time.Duration(seconds) * time.Second
 	}
@@ -490,7 +493,14 @@ func (c Condition) Due(now time.Time) (last, next time.Time) {
 	case every == 0:
 		last = at
 	default:
-		last = at.Add(now.Sub(at) / every * every)
+		// Sub saturates at about 292 years. Count whole seconds from the
+		// start so that even an older schedule advances beyond now.
+		elapsed := now.Unix() - at.Unix()
+		if now.Nanosecond() < at.Nanosecond() {
+			elapsed--
+		}
+		period := int64(every / time.Second)
+		last = time.Unix(at.Unix()+elapsed-elapsed%period, int64(at.Nanosecond())).In(at.Location())
 		next = last.Add(every)
 	}
 	return last, next

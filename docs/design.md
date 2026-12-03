@@ -316,7 +316,9 @@ scheduling come before that and are not.
 The hub keeps the times: it sleeps until the next time of any watch and
 records all pods of the workload then, as the watch's creator. A time that
 came while the hub was down is recorded when it starts, however late; of a
-time that repeats, only the last one that came. A time that cannot be
+time that repeats, only the last one that came. Repeat intervals are whole
+seconds and must fit the scheduler’s duration (at most 9,223,372,036 seconds).
+A time that cannot be
 recorded, as while no agent of the cluster is connected, is tried again
 every minute until it can or the watch's next time comes; one that is
 refused, as when the watch's creator may no longer record there, is given
