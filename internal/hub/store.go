@@ -478,7 +478,8 @@ func (s *Store) SetTask(ctx context.Context, id string, st api.TaskStatus) error
 			return err
 		}
 	}
-	if st.Recordings == nil && st.State != api.StateRunning && st.State != api.StateQueued {
+	open := st.State == api.StateRunning || st.State == api.StateQueued
+	if st.Recordings == nil && !open {
 		// The task has ended without word of its recordings, as one that its
 		// agent reports as lost: none of them runs any more. They ended with it.
 		var before []api.RecordingStatus
@@ -500,13 +501,13 @@ func (s *Store) SetTask(ctx context.Context, id string, st api.TaskStatus) error
 			}
 		}
 	}
-	// While a task of the capture is open, the capture runs, and that is
-	// told without counting its tasks: a capture has two reports for every
-	// pod, and counting all pods at each took PostgreSQL time by their
-	// square. The tasks are counted once, when the last one has ended.
-	var open bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tasks WHERE capture_id = $1::uuid AND state IN ('Queued','Running'))`, id).Scan(&open); err != nil {
-		return err
+	// A queued or running report already tells us the capture is open.
+	// When this task ends, check for another open task before counting
+	// the final outcomes. The capture row stays locked throughout.
+	if !open {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tasks WHERE capture_id = $1::uuid AND state IN ('Queued','Running'))`, id).Scan(&open); err != nil {
+			return err
+		}
 	}
 	if open {
 		if _, err := tx.Exec(ctx, `UPDATE captures SET state = 'Running', message = '' WHERE id = $1::uuid AND (state = 'Queued' OR state = 'Running' AND message <> '')`, id); err != nil {
@@ -515,12 +516,12 @@ func (s *Store) SetTask(ctx context.Context, id string, st api.TaskStatus) error
 		return tx.Commit(ctx)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE captures c SET
-  state = CASE WHEN t.open > 0 THEN 'Running' WHEN t.completed > 0 THEN 'Completed' ELSE 'Failed' END,
-  message = CASE WHEN t.open > 0 THEN '' ELSE concat_ws('; ',
+  state = CASE WHEN t.completed > 0 THEN 'Completed' ELSE 'Failed' END,
+  message = concat_ws('; ',
     CASE WHEN t.failed > 0 THEN t.failed || ' of ' || t.total || ' pods failed' END,
-    CASE WHEN r.failed > 0 THEN r.failed || ' of ' || r.total || ' recordings failed' END) END,
-  finished_at = CASE WHEN t.open = 0 THEN now() END
- FROM (SELECT count(*) FILTER (WHERE state IN ('Queued','Running')) AS open, count(*) FILTER (WHERE state = 'Completed') AS completed,
+    CASE WHEN r.failed > 0 THEN r.failed || ' of ' || r.total || ' recordings failed' END),
+  finished_at = now()
+ FROM (SELECT count(*) FILTER (WHERE state = 'Completed') AS completed,
    count(*) FILTER (WHERE state = 'Failed') AS failed, count(*) AS total FROM tasks WHERE capture_id = $1::uuid) t,
   -- The recordings of the pods that delivered: one of them can have failed while the others gave files.
   (SELECT count(*) FILTER (WHERE rec->>'state' = 'Failed') AS failed, count(*) AS total
