@@ -441,7 +441,7 @@ type faultProbe struct {
 // that takes them.
 func (f *faultProbe) Load(_ context.Context, origins tracer.ProbeRegistrar, c *tracer.ProbeContext) error {
 	const program = "kprobe__generic"
-	origin, err := origins.Register(&tracer.OriginEntry{Meta: pageFaults})
+	origin, err := origins.Register(&processmanager.OriginEntry{Meta: pageFaults})
 	if err != nil {
 		return err
 	}
