@@ -972,6 +972,7 @@ async function loadApprovals() {
   // What still waits for this user's word comes first; what they have approved and that waits for others after it.
   const asks = [...waiting.captures.map(c => ({...c, path: 'captures', is: `capture ${String(c.number).padStart(4, '0')}`})), ...waiting.watches.map(w => ({...w, path: 'watches', is: `a watch (${told(w.when)})`}))]
     .sort((a, b) => approvedByMe(a) - approvedByMe(b));
+  const focused = document.activeElement?.closest('#approvals button');
   $('approvals').hidden = !asks.length;
   // What has this user's approval waits for at least one more, also after the number needed was lowered: its next approval starts it.
   $('approvals').innerHTML = !asks.length ? '' : `<h3>${asks.some(a => !approvedByMe(a)) ? 'Awaiting your approval' : 'Awaiting the approval of others'}</h3>` + asks.map(a => `<div class="ask">
@@ -979,6 +980,10 @@ async function loadApprovals() {
       <div class="muted">${a.reason ? `“${esc(a.reason)}”` : 'No reason given.'}${approvalsOf(a) ? ' · ' + approvalsOf(a) : ''}</div></span>
     <span class="acts">${approvedByMe(a) ? `<span class="muted">You approved. It waits for ${plural(Math.max(1, me.approvalsNeeded - a.approvals.length), 'more approval')}.</span>`
       : `<button class="primary" data-path="${a.path}" data-id="${a.id}" data-act="approve" title="${me.approvalsNeeded > 1 ? 'Give your approval. It starts with the last one it needs.' : 'Let it start'}">Approve</button><button data-path="${a.path}" data-id="${a.id}" data-act="deny" title="Refuse the request. It will not start.">Deny</button>`}</span></div>`).join('');
+  if (focused) {
+    const same = [...$('approvals').querySelectorAll('button')].find(button => workOf(button) === workOf(focused));
+    (same || $('captureFind')).focus();
+  }
 }
 let capturesAsked = 0, countsAsked = 0;
 function loadCount() {
