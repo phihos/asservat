@@ -691,7 +691,7 @@ let auditEntries = [];
 // auditOf is what the log is narrowed to: one capture, or one person.
 let auditOf = {};
 const auditNarrow = () => (auditOf.capture ? `&capture=${encodeURIComponent(auditOf.capture)}` : '') + (auditOf.actor ? `&actor=${encodeURIComponent(auditOf.actor)}` : '');
-let auditLive = true, auditHeld = 0, auditNew = new Set();
+let auditLive = true, auditHeld = 0;
 const readLiveAudit = onHints(() => loadAudit(false));
 function followAudit() {
   if (me?.admin && !$('auditTable').closest('[data-view]').hidden) return readLiveAudit();
@@ -721,8 +721,7 @@ async function loadAudit(fresh) {
   if (beyond) return showAuditPage(page, true);
   if (!news.length) return;
   auditEntries = news.concat(auditEntries);
-  auditNew = new Set(news.map(e => e.id));
-  drawAudit();
+  drawAudit(news, true);
 }
 function showAuditLive() {
   $('auditLive').textContent = auditLive ? 'Pause' : auditHeld ? `Resume · ${auditHeld === Infinity ? `at least ${auditPage}` : auditHeld} new ${auditHeld === 1 ? 'entry' : 'entries'}` : 'Resume';
@@ -748,12 +747,15 @@ async function loadOlderAudit() {
 }
 function showAuditPage(page, fresh) {
   auditEntries = fresh ? page : auditEntries.concat(page);
-  if (fresh) { auditHeld = 0; auditNew = new Set(); }
+  if (fresh) {
+    auditHeld = 0;
+    $('auditRows').replaceChildren();
+  }
   $('auditOlderLine').hidden = page.length < auditPage;
   showAuditLive();
-  drawAudit();
+  drawAudit(page);
 }
-function drawAudit() {
+function drawAudit(entries, prepend = false) {
   // What the log is narrowed to, and the way back to all of it.
   const number = auditOf.capture && auditEntries.find(e => e.number)?.number;
   $('auditOf').hidden = !auditOf.capture && !auditOf.actor;
@@ -778,8 +780,11 @@ function drawAudit() {
     ];
     return said.filter(Boolean).join(' · ');
   };
-  $('auditRows').innerHTML = auditEntries.map(e => `<tr${auditNew.has(e.id) ? ' class="fresh"' : ''} data-entry="${e.id}"><td class="when">${clock(e.at)}</td><td>${e.actor ? `<a class="who" href="#audit=who:${encodeURIComponent(e.actor)}" title="Only what ${esc(e.actor)} did">${esc(e.actor)}</a>` : 'Asservat'}</td><td>${esc(auditActions[e.action] || e.action)}</td>
+  const rows = $('auditRows');
+  if (prepend) for (const row of rows.querySelectorAll('tr.fresh')) row.classList.remove('fresh');
+  const html = entries.map(e => `<tr${prepend ? ' class="fresh"' : ''} data-entry="${e.id}"><td class="when">${clock(e.at)}</td><td>${e.actor ? `<a class="who" href="#audit=who:${encodeURIComponent(e.actor)}" title="Only what ${esc(e.actor)} did">${esc(e.actor)}</a>` : 'Asservat'}</td><td>${esc(auditActions[e.action] || e.action)}</td>
     <td>${e.capture ? (e.number ? `<a class="number" href="#capture=${encodeURIComponent(e.capture)}" title="Go to the capture"><b>${String(e.number).padStart(4, '0')}</b></a>` : `<span class="muted" title="${esc(e.capture)}">deleted or expired</span>`) : ''}</td><td class="muted">${detail(e.detail, e)}</td></tr>`).join('');
+  rows.insertAdjacentHTML(prepend ? 'afterbegin' : 'beforeend', html);
   $('auditTable').hidden = !auditEntries.length; $('noAudit').hidden = !!auditEntries.length;
 }
 

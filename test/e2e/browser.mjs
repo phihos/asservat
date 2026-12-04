@@ -1414,6 +1414,26 @@ if (adminToken) {
       } finally { window.fetch = real; }`);
     if (rows.join() !== '3,2,1') throw new Error('audit entries after delayed refresh: ' + rows.join());
   });
+  await check('desk: reading live and older audit entries preserves keyboard focus', async () => {
+    await open(hub + '/?synthetic-audit-focus#audit');
+    await until('the console', `return formRestored && $('loading').hidden`);
+    const result = await run(`const real = window.fetch;
+      const rows = (...ids) => ids.map(id => ({id, actor:'alice', action:'capture.stop'}));
+      try {
+        showAuditPage(rows(2), true);
+        const link = $('auditRows').querySelector('.who');
+        link.focus();
+        window.fetch = async () => Response.json(rows(3, 2));
+        await followAudit();
+        const live = document.activeElement === link;
+        const sameRow = $('auditRows').querySelector('[data-entry="2"] .who');
+        sameRow.focus();
+        window.fetch = async () => Response.json(rows(1));
+        await loadOlderAudit();
+        return [live, document.activeElement === sameRow, [...$('auditRows').children].map(r => r.dataset.entry)];
+      } finally { window.fetch = real; }`);
+    if (JSON.stringify(result) !== JSON.stringify([true,true,['3','2','1']])) throw new Error('audit focus and order: ' + JSON.stringify(result));
+  });
   await check('desk: older audit entries follow the page still on screen', async () => {
     await open(hub + '/?synthetic-audit-cursor#audit');
     await until('the console', `return formRestored && $('loading').hidden`);
