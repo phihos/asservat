@@ -545,16 +545,16 @@ type full struct {
 }
 
 func (f *full) Read(p []byte) (int, error) {
-	if f.err != nil {
-		return 0, f.err
+	// io.ReadFull returns ErrUnexpectedEOF both for a clean short final
+	// buffer and for an interrupted source. Keep the source's own error.
+	var n int
+	for n < len(p) && f.err == nil {
+		var read int
+		read, f.err = f.r.Read(p[n:])
+		n += read
 	}
-	n, err := io.ReadFull(f.r, p)
-	if err == io.ErrUnexpectedEOF {
-		err = io.EOF
+	if n > 0 {
+		return n, nil
 	}
-	// What was read before the end or a failure is handed on first.
-	if n > 0 && err != nil {
-		f.err, err = err, nil
-	}
-	return n, err
+	return 0, f.err
 }

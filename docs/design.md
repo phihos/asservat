@@ -1452,7 +1452,9 @@ files asks first.
   again from its beginning then. If the hub already stored it and its reply was
   lost, it acknowledges the repeat upload. Different bytes under the same name
   are refused and the original file stays available. An interrupted transfer
-  that reports a read error leaves no partial evidence. If storage refuses a
+  that reports a read error leaves no partial evidence. This includes a pod
+  log stream that breaks between Kubernetes and the agent before its recording
+  window ends. If storage refuses a
   file, the hub reports that failure even while the recording is quiet. What a
   tool writes while it runs (packets, a profile from an endpoint) cannot be
   read again. If uploading that stream fails, the agent interrupts the recording
