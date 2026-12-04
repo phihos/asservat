@@ -400,9 +400,10 @@ func (s *Store) Counts(ctx context.Context) (Counts, error) {
 type Place struct{ Cluster, Namespace string }
 
 // SharedPlaces lists the namespaces that hold shared captures of others
-// than the requester.
-func (s *Store) SharedPlaces(ctx context.Context, requester string) ([]Place, error) {
-	rows, err := s.db.Query(ctx, `SELECT DISTINCT cluster, request->>'namespace' FROM captures WHERE shared AND requester <> $1`, requester)
+// than the requester, within the requested capture state filter.
+func (s *Store) SharedPlaces(ctx context.Context, requester string, active *bool) ([]Place, error) {
+	rows, err := s.db.Query(ctx, `SELECT DISTINCT c.cluster, c.request->>'namespace' FROM captures c WHERE c.shared AND c.requester <> $1
+ AND ($2::boolean IS NULL OR (`+activeCapture+`) = $2)`, requester, active)
 	if err != nil {
 		return nil, err
 	}

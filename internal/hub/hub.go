@@ -990,7 +990,7 @@ func (h *Hub) listCaptures(w http.ResponseWriter, r *http.Request, u User) error
 // progress: the number beside "Captures" in the console, which is of all of
 // them and not of the page that is listed.
 func (h *Hub) captureProgress(w http.ResponseWriter, r *http.Request, u User) error {
-	requester, shared, err := h.sees(r.Context(), u)
+	requester, shared, err := h.sees(r.Context(), u, new(true))
 	if err != nil {
 		return err
 	}
@@ -1004,13 +1004,13 @@ func (h *Hub) captureProgress(w http.ResponseWriter, r *http.Request, u User) er
 // sees is whose captures a user sees: their own and what is shared in
 // namespaces in which they may capture, or everyone's (no requester) for an
 // administrator.
-func (h *Hub) sees(ctx context.Context, u User) (requester string, shared []Place, err error) {
+func (h *Hub) sees(ctx context.Context, u User, active *bool) (requester string, shared []Place, err error) {
 	if u.Admin {
 		return "", nil, nil
 	}
 	// Of the namespaces that hold what others shared, those in which
 	// this user may capture. A cluster that does not answer shares nothing.
-	places, err := h.Store.SharedPlaces(ctx, u.Name)
+	places, err := h.Store.SharedPlaces(ctx, u.Name, active)
 	if err != nil || len(places) == 0 {
 		return u.Name, nil, err
 	}
@@ -1045,7 +1045,7 @@ func (h *Hub) sees(ctx context.Context, u User) (requester string, shared []Plac
 
 // captures lists the user's captures, or everyone's for an administrator.
 func (h *Hub) captures(ctx context.Context, u User, before *time.Time, beforeNumber int64, limit int, words []string, active *bool) ([]api.Capture, error) {
-	requester, shared, err := h.sees(ctx, u)
+	requester, shared, err := h.sees(ctx, u, active)
 	if err != nil {
 		return nil, err
 	}
