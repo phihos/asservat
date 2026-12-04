@@ -17,7 +17,7 @@ async function call(method, path, body) {
   } catch {
     // The browser's own words for this differ and say little ("Failed to fetch").
     lost();
-    throw new Error(unreachable);
+    throw new Error(me ? unreachable : 'The hub cannot be reached. Check your connection and try again.');
   }
   // What is no JSON is not the hub's answer but that of something before it, as a gateway's page while the hub restarts.
   let data = null, foreign = false;
@@ -35,7 +35,10 @@ async function call(method, path, body) {
     $('sso').hidden = !(await fetch('/api/login').then(r => r.json()).catch(() => ({}))).oidc;
     throw new Error('Your session has ended.');
   }
-  if (!res.ok) throw new Error(data?.error || ([502, 503, 504].includes(res.status) ? `The hub is not answering right now (${res.status}). It may be restarting; try again in a moment.` : `${res.status} ${res.statusText}`.trim()));
+  if (!res.ok) {
+    const message = data?.error || ([502, 503, 504].includes(res.status) ? `The hub is not answering right now (${res.status}). It may be restarting; try again in a moment.` : `${res.status} ${res.statusText}`.trim());
+    throw Object.assign(new Error(message), {status: res.status});
+  }
   if (foreign) throw new Error('The answer did not come from the hub: something between it and your browser answered instead.');
   return data;
 }
@@ -77,9 +80,9 @@ const guard = (f, at = 'error') => async e => {
 // says that it loads, in its markup, so that it does before this script is
 // there, and its style shows that only after a moment, so that a quick
 // start shows nothing. Here it is taken away, and put back for a start anew.
-async function start() {
+async function start(submittingToken = false) {
   $('loading').hidden = false;
-  try { await begin(); } finally { $('loading').hidden = true; }
+  try { await begin(submittingToken); } finally { $('loading').hidden = true; }
 }
 // atForm says what loading the form of a new capture could not get where the form is: it is no matter of the
 // page that is shown, and does not end what else is loaded with it. A session that ended is one, and goes on.
@@ -98,8 +101,15 @@ const signInProblems = {
 // traces and packets, say their times in UTC, and a capture is looked for in them by its time.
 // A time that is none is shown as none and does not end the list it stands in.
 const clock = t => { const at = new Date(t); if (isNaN(at)) return ''; const utc = at.toISOString(); return `<time datetime="${utc}" title="${utc.slice(0, 10)} ${utc.slice(11, 19)} UTC, as the recorded files say it">${at.toLocaleString()}</time>`; };
-async function begin() {
-  try { me = await call('GET', '/api/me'); } catch { me = null; }
+async function begin(submittingToken) {
+  try { me = await call('GET', '/api/me'); } catch (err) {
+    me = null;
+    if (submittingToken) {
+      if (err.status === 401) throw new Error('This token was not accepted.');
+      throw err;
+    }
+    if (err.status !== 401) $('loginProblem').textContent = err.message;
+  }
   $('login').hidden = !!me; $('app').hidden = !me; $('signout').hidden = !me;
   if (!me) {
     // Without a hub, as while it restarts, the page still shows, and says so.
@@ -1163,7 +1173,7 @@ async function loadCapturePage(older = false) {
 }
 const list2 = words => words.length > 3 ? `${words.slice(0, 3).join(', ')} +${words.length - 3}` : words.join(', ');
 
-$('loginForm').onsubmit = guard(async () => { sessionStorage.setItem('token', $('token').value.trim()); await start(); if (!me) throw new Error('This token was not accepted.'); }, 'loginProblem');
+$('loginForm').onsubmit = guard(async () => { sessionStorage.setItem('token', $('token').value.trim()); sessionEnded = false; await start(true); }, 'loginProblem');
 $('signout').onclick = async () => {
   const sso = !token(); // signed in at the issuer, not with a token
   removeEventListener('pagehide', rememberPlace);
