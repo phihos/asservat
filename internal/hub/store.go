@@ -270,6 +270,7 @@ func (s *Store) Captures(ctx context.Context, requester string, shared []Place, 
  AND ($9::boolean IS NULL OR (`+activeCapture+`) = $9)
  AND NOT EXISTS (SELECT 1 FROM unnest($6::text[]) word WHERE position(word IN lower(concat_ws(' ',
    lpad(c.number::text, greatest(4, length(c.number::text)), '0'), c.cluster, c.request->>'namespace', c.request->>'workload', c.requester, c.request->>'reason', c.state,
+   CASE WHEN c.state = 'PendingApproval' THEN 'Awaiting approval' END,
    (SELECT string_agg(concat_ws(' ', r->>'kind', k.name), ' ') FROM jsonb_array_elements(
       CASE WHEN jsonb_typeof(c.request->'recordings') = 'array' THEN c.request->'recordings'
            ELSE jsonb_build_array(jsonb_build_object('kind', c.request->>'kind')) END) r
