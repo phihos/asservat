@@ -268,14 +268,17 @@ func (s *Store) Captures(ctx context.Context, requester string, shared []Place, 
 	rows, err := s.db.Query(ctx, `SELECT `+captureColumns+` FROM captures c WHERE `+visibleCaptures+`
  AND (c.created_at, c.number) < (coalesce($4::timestamptz, 'infinity'), $10)
  AND ($9::boolean IS NULL OR (`+activeCapture+`) = $9)
- AND NOT EXISTS (SELECT 1 FROM unnest($6::text[]) word WHERE position(word IN lower(concat_ws(' ',
+ AND (cardinality($6::text[]) = 0 OR NOT EXISTS (
+   SELECT 1 FROM (SELECT lower(concat_ws(' ',
    lpad(c.number::text, greatest(4, length(c.number::text)), '0'), c.cluster, c.request->>'namespace', c.request->>'workload', c.requester, c.request->>'reason', c.state,
    CASE WHEN c.state = 'PendingApproval' THEN 'Awaiting approval' END,
    (SELECT string_agg(concat_ws(' ', r->>'kind', k.name), ' ') FROM jsonb_array_elements(
       CASE WHEN jsonb_typeof(c.request->'recordings') = 'array' THEN c.request->'recordings'
            ELSE jsonb_build_array(jsonb_build_object('kind', c.request->>'kind')) END) r
      LEFT JOIN unnest($7::text[], $8::text[]) k(kind, name) ON k.kind = r->>'kind'),
-   (SELECT string_agg(t.pod, ' ') FROM tasks t WHERE t.capture_id = c.id)))) = 0)
+   (SELECT string_agg(t.pod, ' ') FROM tasks t WHERE t.capture_id = c.id))) AS haystack
+     OFFSET 0) searchable -- Keep PostgreSQL from rebuilding this text for each word.
+   CROSS JOIN unnest($6::text[]) word WHERE position(word IN haystack) = 0))
  ORDER BY c.created_at DESC, c.number DESC LIMIT $5`, requester, clusters, namespaces, before, limit, lower, kinds, names, active, beforeNumber)
 	if err != nil {
 		return nil, err
