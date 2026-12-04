@@ -410,13 +410,25 @@ func (s *Store) SharedPlaces(ctx context.Context, requester string, active *bool
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Place])
 }
 
-// Share says whether a capture is shared.
-func (s *Store) Share(ctx context.Context, id string, shared bool) error {
-	tag, err := s.db.Exec(ctx, `UPDATE captures SET shared = $2 WHERE id = $1::uuid`, id, shared)
-	if err == nil && tag.RowsAffected() == 0 {
+// Share changes the capture's visibility and records who changed it.
+func (s *Store) Share(ctx context.Context, id string, shared bool, actor string) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE captures SET shared = $2 WHERE id = $1::uuid`, id, shared)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	action := "capture.share"
+	if !shared {
+		action = "capture.unshare"
+	}
+	return s.commitAudited(ctx, tx, actor, action, id, nil)
 }
 
 // SetHold changes the retention deadline and records who changed it. A zero
