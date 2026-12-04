@@ -170,3 +170,23 @@ VALUES ($1, $2, $3, jsonb_build_object('kind','logs','namespace','payments','clu
 		}
 	}
 }
+
+func TestCaptureSearchFindsDisplayedApprovalState(t *testing.T) {
+	ctx := t.Context()
+	store := OpenTestStore(t)
+	requester := uuid.NewString()
+	defer store.db.Exec(ctx, "DELETE FROM captures WHERE requester = $1", requester)
+	pending := api.Capture{ID: uuid.NewString(), Requester: requester, State: api.StatePendingApproval}
+	completed := api.Capture{ID: uuid.NewString(), Requester: requester, State: api.StateCompleted}
+	for _, c := range []api.Capture{pending, completed} {
+		if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, words := range [][]string{{"Awaiting", "approval"}, {"PendingApproval"}} {
+		found, err := store.Captures(ctx, requester, nil, time.Now().Add(time.Hour), 0, 10, words, nil)
+		if err != nil || len(found) != 1 || found[0].ID != pending.ID {
+			t.Errorf("search %v returned %d captures, want just the one awaiting approval: %v", words, len(found), err)
+		}
+	}
+}

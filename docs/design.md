@@ -1115,7 +1115,8 @@ time, the newest first. Captures created at the same instant are ordered
 by descending capture number, so each appears once across pages. Its search asks the hub (`GET /api/captures?q=`),
 which looks through all captures that the user may see and not through the
 pages that are loaded: every word has to be found, in the number, cluster,
-namespace, workload, requester, reason, state, a kind of evidence by its
+namespace, workload, requester, reason, state (including the displayed
+“Awaiting approval”), a kind of evidence by its
 ID or by the name the console shows it under, or a pod. That is a scan of
 the table, which holds what the retention leaves: 5,000 captures are
 searched in under a tenth of a second. The console shows results and errors
