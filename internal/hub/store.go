@@ -461,12 +461,27 @@ func (s *Store) Decide(ctx context.Context, id, approver, state string, needed i
 	if err != nil {
 		return "", err
 	}
+	action := "capture.approve"
+	var detail any
 	if result == api.StateDenied {
 		if _, err := tx.Exec(ctx, `UPDATE tasks SET state = 'Cancelled' WHERE capture_id = $1::uuid`, id); err != nil {
 			return "", err
 		}
+		action = "capture.deny"
+		if why != "" {
+			detail = map[string]string{"why": why}
+		}
 	}
-	return result, tx.Commit(context.WithoutCancel(ctx))
+	finish := context.WithoutCancel(ctx)
+	entry, err := insertAudit(finish, tx, approver, action, id, detail)
+	if err != nil {
+		return "", err
+	}
+	if err := tx.Commit(finish); err != nil {
+		return "", err
+	}
+	s.publishAudit(entry)
+	return result, nil
 }
 
 // Cancel ends a capture that has not finished and returns whether it did.

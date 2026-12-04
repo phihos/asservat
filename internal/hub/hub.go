@@ -1239,17 +1239,6 @@ func (h *Hub) Decide(ctx context.Context, u User, id, state, why string) (api.Ca
 		return c, errStatus{http.StatusConflict, "the capture is not awaiting approval"}
 	}
 	ctx = context.WithoutCancel(ctx)
-	action := "capture.approve"
-	if state == api.StateDenied {
-		action = "capture.deny"
-	}
-	var detail any
-	if state == api.StateDenied && why != "" {
-		detail = map[string]string{"why": why}
-	}
-	if err := h.Store.Audit(ctx, u.Name, action, id, detail); err != nil {
-		return c, err
-	}
 	h.notify(id)
 	now, err := h.Store.Capture(ctx, id)
 	// It starts with the last of the approvals it needs.
