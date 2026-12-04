@@ -376,6 +376,23 @@ func TestHubAddsTheRuntimeStacksThatTheAgentLeft(t *testing.T) {
 	add(later, []byte("synthetic core"))
 	add(later+coredesc.Suffix, begun)
 	add(later+coredesc.FilesSuffix, files.Bytes())
+	// Temporarily take the encrypted archive off the volume. A failed
+	// storage read leaves the same core eligible for the next attempt.
+	archive, err := store.Artifact(ctx, c.ID, later+coredesc.FilesSuffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(string(h.Blobs.(DirBlobs)), archive.Blob)
+	if err := os.Rename(path, path+".offline"); err != nil {
+		t.Fatal(err)
+	}
+	_, reason, readErr := h.describeAgain(ctx, c.ID, later)
+	if err := os.Rename(path+".offline", path); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(readErr, fs.ErrNotExist) {
+		t.Errorf("unavailable archive: error %v, reason %q", readErr, reason)
+	}
 	for range 2 {
 		if result := <-h.renew(ctx, User{Name: "alice"}, c.ID, later); result.err != nil || result.described || result.reason == "" {
 			t.Fatalf("a core that the tool fails on: %+v", result)

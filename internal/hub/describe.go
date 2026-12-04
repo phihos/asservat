@@ -116,6 +116,8 @@ func (h *Hub) renew(ctx context.Context, u User, capture, name string) <-chan re
 // its files, not in what the hub needs around them.
 type undescribable struct{ error }
 
+var errExtractionFinished = errors.New("finished extracting program files")
+
 const cannotDescribe = "this version of Asservat could not describe the core dump again"
 
 // describeAgainAfter is how long a core whose runtime's tool failed is
@@ -237,10 +239,10 @@ func (h *Hub) describeAgain(ctx context.Context, capture, name string) (describe
 		read <- err
 	}()
 	err = coredesc.ExtractFiles(archive, root, files.Size)
-	archive.CloseWithError(err)
-	// An archive that the store could not hand over is not a bad archive.
-	// The store's reader is told why unpacking ended: that is not its failure.
-	if stored := <-read; stored != nil && !errors.Is(stored, io.ErrClosedPipe) && (err == nil || !errors.Is(stored, err)) {
+	// Distinguish the extractor closing its input from a store error
+	// that the pipe delivered to the extractor.
+	archive.CloseWithError(errExtractionFinished)
+	if stored := <-read; stored != nil && !errors.Is(stored, errExtractionFinished) {
 		return false, "", stored
 	}
 	if err != nil {

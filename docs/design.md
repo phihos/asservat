@@ -1022,7 +1022,8 @@ stored core and files, in its work directory, and stores the new
 description in place of the old. That can take a minute or more with
 debug information to download: the answer to the viewer begins with a
 space for every beat of the hub's streams, so that a proxy keeps waiting,
-and the work goes on if the viewer is closed. A capture from before the files were
+and the work goes on if the viewer is closed. If the evidence store cannot
+read the program files, opening the core again retries the read. A capture from before the files were
 kept stays as it was described, and the viewer says so. A trace of
 system calls, which is text and large, is with `summary` returned as the
 viewer's summary: what `strace -c` prints. A call with a long argument
