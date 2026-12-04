@@ -159,13 +159,13 @@ func TestCaptureFlow(t *testing.T) {
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments"}}, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kube-system"}})
 	// RBAC of the fake cluster: the payments group may exec in payments.
 	// The test can make the cluster fail to answer for a while.
-	var unavailable atomic.Bool
+	var unavailable, failNextReview atomic.Bool
 	var slow atomic.Int64 // how long the cluster takes to answer, in nanoseconds
 	kube.PrependReactor("create", "subjectaccessreviews", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		sar := action.(k8stesting.CreateAction).GetObject().(*authorizationv1.SubjectAccessReview)
 		a := sar.Spec.ResourceAttributes
 		time.Sleep(time.Duration(slow.Load()))
-		if unavailable.Load() {
+		if unavailable.Load() || failNextReview.Swap(false) {
 			return true, nil, errors.New("the API server does not answer")
 		}
 		sar.Status.Allowed = a.Namespace == "payments" && a.Subresource == "exec" && len(sar.Spec.Groups) == 1 && sar.Spec.Groups[0] == "payments"
@@ -977,16 +977,24 @@ func TestCaptureFlow(t *testing.T) {
 
 	// A watch for a Prometheus alert: Alertmanager tells the hub, with the
 	// hub's alert token, and the hub records the pod that the alert names.
-	code, alerting := watch("alice-token", api.WatchRequest{CaptureRequest: onCrash.CaptureRequest, Count: 2, When: api.Condition{Kind: api.OnAlert, Params: map[string]string{"name": "HighErrorRate"}}})
-	if code != 201 || alerting.Remaining != 2 {
+	code, alerting := watch("alice-token", api.WatchRequest{CaptureRequest: onCrash.CaptureRequest, Count: 3, When: api.Condition{Kind: api.OnAlert, Params: map[string]string{"name": "HighErrorRate"}}})
+	if code != 201 || alerting.Remaining != 3 {
 		t.Fatal("watch for an alert", code, alerting)
 	}
-	notice := func(token, status, namespace, started string) (int, string) {
-		code, b := f.call(token, "POST", "/api/alerts", map[string]any{"version": "4", "status": status, "alerts": []map[string]any{{
-			"status": status, "startsAt": started, "fingerprint": "f1a2b3",
-			"labels":      map[string]string{"alertname": "HighErrorRate", "namespace": namespace, "pod": "api-1", "severity": "page"},
-			"annotations": map[string]string{"summary": "5xx above 5 %"},
-		}}})
+	alertPod := "gone-pod"
+	notice := func(token, status, namespace, started string, fingerprints ...string) (int, string) {
+		var alerts []map[string]any
+		if len(fingerprints) == 0 {
+			fingerprints = []string{"f1a2b3"}
+		}
+		for _, fingerprint := range fingerprints {
+			alerts = append(alerts, map[string]any{
+				"status": status, "startsAt": started, "fingerprint": fingerprint,
+				"labels":      map[string]string{"alertname": "HighErrorRate", "namespace": namespace, "pod": alertPod, "severity": "page", "instance": fingerprint},
+				"annotations": map[string]string{"summary": "5xx above 5 %"},
+			})
+		}
+		code, b := f.call(token, "POST", "/api/alerts", map[string]any{"version": "4", "status": status, "alerts": alerts})
 		return code, strings.TrimSpace(string(b))
 	}
 	const alertmanager = "the-token-that-alertmanager-presents-0123456789"
@@ -998,8 +1006,21 @@ func TestCaptureFlow(t *testing.T) {
 			t.Fatal(what, code, b)
 		}
 	}
-	if code, b := notice(alertmanager, "firing", "payments", "2026-01-01T10:00:00Z"); code != 200 || b != `{"captures":1}` {
-		t.Fatal("a firing alert", code, b)
+	if code, b := notice(alertmanager, "firing", "payments", "2026-01-01T10:00:00Z"); code != 200 || b != `{"captures":0}` {
+		t.Fatal("a firing for a pod that no longer runs", code, b)
+	}
+	alertPod = "api-1"
+	// One authorization query fails. The other firing in the same delivery
+	// can still be recorded, then Alertmanager can retry the whole batch.
+	failNextReview.Store(true)
+	batch := func() (int, string) {
+		return notice(alertmanager, "firing", "payments", "2026-01-01T10:00:00Z", "f1a2b3", "f4e5d6")
+	}
+	if code, b := batch(); code != http.StatusServiceUnavailable {
+		t.Fatal("Alertmanager cannot retry a transient cluster failure", code, b)
+	}
+	if code, b := batch(); code != 200 || b != `{"captures":1}` {
+		t.Fatal("retry should record only the missed firing", code, b)
 	}
 	// Alertmanager repeats its notification while the alert fires: one capture.
 	if code, b := notice(alertmanager, "firing", "payments", "2026-01-01T10:00:00Z"); code != 200 || b != `{"captures":0}` {
@@ -1009,10 +1030,15 @@ func TestCaptureFlow(t *testing.T) {
 	_, b = f.call("alice-token", "GET", "/api/captures", nil)
 	json.Unmarshal(b, &alerted)
 	alerted = slices.DeleteFunc(alerted, func(c api.Capture) bool { return c.Watch != alerting.ID })
-	if len(alerted) != 1 || alerted[0].On != api.OnAlert || alerted[0].Requester != "alice" || alerted[0].Reason != "alert HighErrorRate fires: 5xx above 5 % (flaky)" || len(alerted[0].Tasks) != 1 || alerted[0].Tasks[0].Pod != "api-1" {
-		t.Fatalf("the capture of an alert: %+v", alerted)
+	if len(alerted) != 2 {
+		t.Fatalf("two alert firings produced %d captures", len(alerted))
 	}
-	// It fires anew later: the watch's second and last capture.
+	for _, c := range alerted {
+		if c.On != api.OnAlert || c.Requester != "alice" || c.Reason != "alert HighErrorRate fires: 5xx above 5 % (flaky)" || len(c.Tasks) != 1 || c.Tasks[0].Pod != "api-1" {
+			t.Fatalf("the capture of an alert: %+v", c)
+		}
+	}
+	// It fires anew later: the watch's third and last capture.
 	if code, b := notice(alertmanager, "firing", "payments", "2026-01-01T12:00:00Z"); code != 200 || b != `{"captures":1}` || len(watches("alice-token")) != 0 {
 		t.Fatal("the alert firing anew", code, b, len(watches("alice-token")))
 	}
