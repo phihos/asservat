@@ -154,16 +154,24 @@ export async function textPreview(body, limit) {
 export const truncatedNote = 'This file is larger than the viewer loads (64 MiB), so only its beginning is shown. Download it to see the rest.';
 
 // virtual draws the rows of a long list that are in sight. The element
-// scrolls; row(i) returns the HTML of row i, which must be rowHeight high
-// and positioned by the caller's style at top i * rowHeight.
+// scrolls; row(i, top) draws row i at the given pixel position.
 export function virtual(scroller, rows, rowHeight, row) {
   let count = 0;
+  // Browsers clamp very tall CSS boxes. Map the available scroll travel to
+  // the full recording, keeping each visible row at its normal height.
+  const scale = () => {
+    const height = rows.offsetHeight, missing = count * rowHeight - height;
+    if (!height || missing <= 0) return 1;
+    const travel = scroller.scrollHeight - scroller.clientHeight;
+    return travel > 0 ? 1 + missing / travel : 1;
+  };
   const draw = () => {
     // Before the viewer stylesheet arrives, the container can be as tall as the whole file.
     const height = Math.min(scroller.clientHeight, window.innerHeight);
-    const from = Math.max(0, Math.floor(scroller.scrollTop / rowHeight) - 10), to = Math.min(count, from + Math.ceil(height / rowHeight) + 20);
+    const scroll = scroller.scrollTop, offset = Math.round(scroll * (scale() - 1));
+    const from = Math.max(0, Math.floor((scroll + offset) / rowHeight) - 10), to = Math.min(count, from + Math.ceil(height / rowHeight) + 20);
     let html = '';
-    for (let i = from; i < to; i++) html += row(i);
+    for (let i = from; i < to; i++) html += row(i, i * rowHeight - offset);
     rows.innerHTML = html;
   };
   scroller.addEventListener('scroll', draw);
@@ -174,8 +182,9 @@ export function virtual(scroller, rows, rowHeight, row) {
     // reveal scrolls as little as needed to bring row i into sight, below a sticky head of the given height.
     reveal(i, head = 0) {
       const top = i * rowHeight, room = scroller.clientHeight - head;
-      if (top < scroller.scrollTop) scroller.scrollTop = top;
-      else if (top + rowHeight > scroller.scrollTop + room) scroller.scrollTop = top + rowHeight - room;
+      const ratio = scale(), scroll = scroller.scrollTop * ratio;
+      if (top < scroll) scroller.scrollTop = Math.floor(top / ratio);
+      else if (top + rowHeight > scroll + room) scroller.scrollTop = Math.ceil((top + rowHeight - room) / ratio);
     },
   };
 }

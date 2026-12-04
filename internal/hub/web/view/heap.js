@@ -65,9 +65,9 @@ function draw(root, heap) {
   // The histogram: every class with objects, narrowed by name and sorted by a column.
   const rowHeight = 22; // as the rows of every list
   let rows = heap.classes, sort = 'bytes';
-  const list = virtual($('scroll'), $('rows'), rowHeight, i => {
+  const list = virtual($('scroll'), $('rows'), rowHeight, (i, top) => {
     const c = rows[i];
-    return `<div class="histogram" style="top:${i * rowHeight}px"><span class="name" title="${esc(c.name)}">${esc(c.name)}</span><span class="n">${number(c.instances)}</span><span class="n">${size(c.bytes)}</span><span class="track labelled"><i style="width:calc((100% - 58px) * ${(share(c.bytes) / 100).toFixed(4)})"></i><em>${share(c.bytes).toFixed(1)} %</em></span></div>`;
+    return `<div class="histogram" style="top:${top}px"><span class="name" title="${esc(c.name)}">${esc(c.name)}</span><span class="n">${number(c.instances)}</span><span class="n">${size(c.bytes)}</span><span class="track labelled"><i style="width:calc((100% - 58px) * ${(share(c.bytes) / 100).toFixed(4)})"></i><em>${share(c.bytes).toFixed(1)} %</em></span></div>`;
   });
   const remember = tab => {
     if (tab === 'classes') spot.write({tab, find: $('find').value.trim(), sort: sort === 'bytes' ? '' : sort});

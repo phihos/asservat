@@ -127,8 +127,8 @@ function page(n) {
 const rowAt = i => page(Math.floor(i / pageSize)).rows?.[i % pageSize];
 let list; // the packet list, of which only the rows in sight exist
 const draw = () => list.draw();
-function rowHtml(i) {
-  const r = rowAt(i), top = `top:${i * rowHeight}px;`;
+function rowHtml(i, position) {
+  const r = rowAt(i), top = `top:${position}px;`;
   return r ? `<div class="row${i === selected ? ' selected' : ''}" data-i="${i}" style="${top}${r.bg ? `background:#${r.bg};` : ''}${r.fg ? `color:#${r.fg};` : ''}">${r.c.map(c => `<span>${esc(c)}</span>`).join('')}</div>`
     : `<div class="row loading" style="${top}"><span>…</span></div>`;
 }

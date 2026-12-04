@@ -1006,7 +1006,9 @@ the browser fetch the file like a download and read at most 64 MiB of it,
 because the text and an index of its lines stay in the browser's memory.
 A file of exactly 64 MiB is shown in full. For larger files, the text
 preview ends at that byte boundary. Scrolling viewers draw rows for the browser
-viewport even while their stylesheet is loading.
+viewport even while their stylesheet is loading. If a recording has more rows
+than the browser can represent at full height, its scrollbar still reaches
+the entire list and a link opens the requested row.
 
 What the pages show of a capture comes from workloads and from the
 clusters' agents and is not trusted: every value is written into a page
