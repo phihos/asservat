@@ -835,47 +835,32 @@ func (h *Hub) keepCapture(w http.ResponseWriter, r *http.Request, u User) error 
 		return errStatus{http.StatusForbidden, "only administrators keep a capture beyond the retention"}
 	}
 	most, reason := int(h.MaxKeep/(24*time.Hour)), strings.TrimSpace(in.Reason)
-	if in.Days == 0 {
-		// Only what is kept is released, and to the time it had before:
-		// nothing expires earlier for it than it would have.
-		expires, err := h.Store.Release(r.Context(), c.ID)
-		if errors.Is(err, ErrNotFound) {
+	if in.Days != 0 {
+		switch {
+		case most == 0:
+			return errStatus{http.StatusBadRequest, "this installation keeps nothing beyond its retention (hub.maxKeep)"}
+		case in.Days < 0 || in.Days > most:
+			return errStatus{http.StatusBadRequest, fmt.Sprintf("a capture can be kept for 1 to %d days from today (hub.maxKeep)", most)}
+		case reason == "":
+			return errStatus{http.StatusBadRequest, "give a reason: the audit log keeps why evidence is held for longer"}
+		}
+	}
+	until, err := h.Store.SetHold(r.Context(), c.ID, time.Duration(in.Days)*24*time.Hour, u.Name, reason)
+	if errors.Is(err, ErrNotFound) {
+		if in.Days == 0 {
 			return errStatus{http.StatusConflict, "nobody keeps this capture"}
 		}
-		if err != nil {
-			return err
-		}
-		err = h.Store.auditCommitted(r.Context(), u.Name, "capture.release", c.ID, nil)
-		h.Wake() // the restored expiry may already be due
-		if err != nil {
-			return err
-		}
-		h.notify(c.ID)
-		c.ExpiresAt, c.KeptBy, c.KeptReason = expires, "", ""
-		return reply(w, c)
-	}
-	switch {
-	case most == 0:
-		return errStatus{http.StatusBadRequest, "this installation keeps nothing beyond its retention (hub.maxKeep)"}
-	case in.Days < 0 || in.Days > most:
-		return errStatus{http.StatusBadRequest, fmt.Sprintf("a capture can be kept for 1 to %d days from today (hub.maxKeep)", most)}
-	case reason == "":
-		return errStatus{http.StatusBadRequest, "give a reason: the audit log keeps why evidence is held for longer"}
-	}
-	until, err := h.Store.Keep(r.Context(), c.ID, time.Duration(in.Days)*24*time.Hour, u.Name, reason)
-	if errors.Is(err, ErrNotFound) {
 		return errStatus{http.StatusConflict, "a capture is kept once it has ended"}
 	}
 	if err != nil {
 		return err
 	}
-	err = h.Store.auditCommitted(r.Context(), u.Name, "capture.keep", c.ID, map[string]any{"reason": reason, "until": until.UTC().Format(time.RFC3339)})
-	h.Wake() // an administrator may shorten an existing hold
-	if err != nil {
-		return err
-	}
+	h.Wake() // a restored or shortened deadline may already be due
 	h.notify(c.ID)
 	c.ExpiresAt, c.KeptBy, c.KeptReason = until, u.Name, reason
+	if in.Days == 0 {
+		c.KeptBy, c.KeptReason = "", ""
+	}
 	return reply(w, c)
 }
 

@@ -153,8 +153,10 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
    The requester can retry. An expired capture remains due for the retention
    worker's existing retry after a minute. After commit the hub finishes
    removing the files even if the requester disconnects. The hub also finishes
-   auditing a committed stop, cancellation, sharing change, hold or release
-   after a disconnect.
+   auditing a committed stop, cancellation or sharing change after a disconnect.
+   A retention hold or release commits with its audit entry. If the audit
+   write fails, the prior deadline, holder and reason still apply and the
+   administrator can retry.
    An investigation can
    outlast it: an administrator keeps one capture longer
    (`POST /api/captures/{id}/keep` with `days` and a `reason`), for up to
