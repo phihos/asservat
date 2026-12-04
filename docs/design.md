@@ -1180,7 +1180,7 @@ percent escape, the console opens the captures list. A capture
 has an address of its own, `/#capture=<id>`, under which the list opens it
 and brings it into sight. When a link clears a search or state filter, it
 starts at the newest page of the unfiltered list. To reach an older capture, the console reads
-each page once until it finds the capture or reaches the end. Loading older
+each page once until it finds the capture, reaches the end, or the operator leaves the link. Loading older
 captures appends the next page. A live refresh still updates all visible pages. On a reload
 or a return from a viewer, the capture list restores the tab’s search,
 state filter and number of loaded pages before restoring its scroll position. The number

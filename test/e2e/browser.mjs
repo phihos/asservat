@@ -1763,7 +1763,7 @@ await check('desk: a delayed approval list cannot bring back a withdrawn request
 await check('desk: links and the older button read each capture page once', async () => {
   await open(hub + '/#captures');
   await until('the list', `return document.querySelector('.capture')`);
-  const result = await run(`const real = window.fetch, cursors = [];
+  const result = await run(`const real = window.fetch, cursors = []; let pending;
     const rows = Array.from({length: 2 * pageSize + 1}, (_, i) => ({
       id: 'linked-' + i, number: 200 - i, createdAt: new Date(1700000000000 - i * 1000).toISOString(),
       state: 'Completed', recordings: [], tasks: [], artifacts: []
@@ -1774,7 +1774,7 @@ await check('desk: links and the older button read each capture page once', asyn
       const before = address.searchParams.get('before');
       cursors.push(before);
       const offset = before ? rows.findIndex(c => c.createdAt === before) + 1 : 0;
-      return Promise.resolve(new Response(JSON.stringify(rows.slice(offset, offset + pageSize))));
+      return Promise.resolve(pending).then(() => Response.json(rows.slice(offset, offset + pageSize)));
     };
     const target = rows.at(-1).id;
     try {
@@ -1795,6 +1795,15 @@ await check('desk: links and the older button read each capture page once', asyn
       const linkReads = cursors.length;
       history.replaceState(null, '', '#captures'); toggled.delete(rows[0].id);
       if (linkReads !== 1) throw new Error('read ' + linkReads + ' pages for a first-page link after clearing a search');
+      cursors.length = 0;
+      let release;
+      pending = new Promise(resolve => { release = resolve; });
+      history.replaceState(null, '', '#capture=missing'); route();
+      const loading = loadCapturePage();
+      history.replaceState(null, '', '#watches'); window.onhashchange();
+      release(); await loading; pending = undefined;
+      if (cursors.length !== 1) throw new Error('continued reading pages after leaving the capture link: ' + cursors.length);
+      history.replaceState(null, '', '#captures'); route(); toggled.delete('missing');
       rows.pop(); pages = 1;
       await loadCapturePage();
       rows[0].reason = 'changed while browsing';

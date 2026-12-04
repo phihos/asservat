@@ -272,8 +272,8 @@ function route() {
   }
   const asked = narrowed ? 'audit' : views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'captures';
   const view = asked === 'audit' && me && !me.admin ? 'captures' : asked;
+  sought = named;
   if (named) {
-    sought = named;
     toggled.set(named, true);
     // Whatever narrows the list could hide it.
     if (captureFilter !== 'all' || $('captureFind').value) pages = 1;
@@ -1007,7 +1007,7 @@ async function loadCapturePage(older = false) {
     more = page.length === pageSize;
     if (!more) { pages = i + 1; break; }
     if (lookingFor && page.some(c => c.id === lookingFor)) lookingFor = '';
-    if (lookingFor && i + 1 === pages) pages++;
+    if (lookingFor && sought === lookingFor && i + 1 === pages) pages++;
   }
   capturePageEnd = more ? {read: mine, createdAt: last.createdAt, number: last.number} : null;
   $('olderLine').hidden = !more;
