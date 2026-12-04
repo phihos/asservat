@@ -229,7 +229,7 @@ install_hub() {
     --set hub.users[3].name=bob,hub.users[3].token=$BOB,hub.users[3].groups[0]=devs \
     --set hub.users[4].name=carol,hub.users[4].token=$CAROL,hub.users[4].groups[0]=shop-approvers \
     --set hub.alertToken=$ALERTS \
-    --set hub.clusters[0].name=edge,hub.clusters[0].token=$TOKEN >/dev/null
+    "$@" >/dev/null
 }
 # The hub is reached through a forwarded port, which ends with the hub's pod.
 forward_hub() {
@@ -238,7 +238,14 @@ forward_hub() {
   FORWARD=$!
   for _ in $(seq 50); do curl -s -o /dev/null "$URL/healthz" && break; sleep 0.2; done
 }
+edge_cluster="hub.clusters[0].name=edge,hub.clusters[0].token=$TOKEN"
 install_hub
+agent_generation() {
+  hub -n asservat get daemonset asservat-agent -o jsonpath='{.metadata.generation}'
+}
+before_join=$(agent_generation)
+install_hub --set "$edge_cluster"
+[ "$(agent_generation)" = "$before_join" ] || fail "registering the edge cluster rolled the hub cluster's agents"
 forward_hub
 
 log "join the edge cluster"
@@ -995,7 +1002,7 @@ master_key=$(base64 -d <"$WORK/master-key.b64") || fail "could not decode the sa
 hub -n asservat create secret generic asservat-hub --from-literal=master-key="$master_key" >/dev/null
 hub -n asservat label secret asservat-hub app.kubernetes.io/managed-by=Helm >/dev/null
 hub -n asservat annotate secret asservat-hub meta.helm.sh/release-name=asservat meta.helm.sh/release-namespace=asservat >/dev/null
-install_hub
+install_hub --set "$edge_cluster"
 hub -n asservat scale deploy/asservat-hub --replicas=0 >/dev/null
 hub -n asservat wait --for=delete pod -l app.kubernetes.io/component=hub --timeout=60s >/dev/null
 hub -n asservat exec asservat-postgres-0 -- psql -q -U asservat postgres -c 'DROP DATABASE asservat'

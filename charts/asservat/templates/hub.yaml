@@ -20,7 +20,7 @@ spec:
         {{- include "asservat.labels" . | nindent 8 }}
         app.kubernetes.io/component: hub
       annotations:
-        checksum/secrets: {{ include (print $.Template.BasePath "/secrets.yaml") . | sha256sum }}
+        checksum/secrets: {{ print (include (print $.Template.BasePath "/secrets.yaml") .) (include "asservat.agentSecretManifest" .) | sha256sum }}
     spec:
       automountServiceAccountToken: false
       securityContext:

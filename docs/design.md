@@ -16,6 +16,9 @@ what is deliberately left out. Change it together with the code.
 | PostgreSQL | Bundled or external | Captures, tasks, watches, artifact index, audit log |
 | Evidence store | Volume or S3 bucket | Encrypted artifact bytes |
 
+Registering another cluster or changing the hub's user list leaves the local
+agent pods running. Rotating their chart-managed token rolls the DaemonSet.
+
 The hub sends capture requests, recording status, watches and audit details to
 PostgreSQL as JSON, including when its connection uses unprepared queries.
 
