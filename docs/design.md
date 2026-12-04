@@ -409,6 +409,7 @@ time that repeats, only the last one that came. A sensitive time watch
 becomes eligible on final approval. If its time has already passed, the
 scheduler then records the most recent due occurrence. Repeat intervals are whole
 seconds and must fit the scheduler’s duration (at most 9,223,372,036 seconds).
+The console shows whole-minute intervals in minutes and all others in seconds.
 A time that cannot be
 recorded, as while no agent of the cluster is connected, is tried again
 every minute until it can or the watch's next time comes; one that is

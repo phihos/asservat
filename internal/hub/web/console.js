@@ -463,12 +463,13 @@ const conditions = {crash: 'when a container crashes', restart: 'when a containe
 // The thresholds a usage condition takes, as an example in its field.
 const thresholds = {memory: '80% of the limit, or 500Mi', cpu: '1.5 CPUs, or 90% of the limit', throttled: '25% of the time', 'memory-growth': '100Mi', pressure: '20% of the time',
   threads: '500', 'open-files': '1000', 'tcp-retransmits': '10 per second', 'tcp-failures': '1 per second'};
+const repeatInterval = seconds => seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`;
 // A watch's condition in full, with what it is given.
 function told(when) {
   const given = when?.params || {}, where = given.container ? ' in ' + given.container : '';
   return (conditions[when?.kind] || when?.kind || '') + (when?.kind === 'log' ? ` "${given.pattern || ''}"${where}`
     : when?.kind in thresholds ? ` ${given.above}${given.of ? ' for ' + given.of : ''}${given.seconds > 0 ? ` ${when.kind === 'memory-growth' ? 'within' : 'for'} ${given.seconds} s` : ''}${where}` : when?.kind === 'alert' ? ` ${given.name || ''}` : when?.kind === 'event' ? (given.reason ? ': ' + given.reason : '')
-    : when?.kind === 'time' ? ` ${new Date(given.at).toLocaleString()}${given.every ? `, again every ${Math.round(given.every / 60)} min` : ''}` : '');
+    : when?.kind === 'time' ? ` ${new Date(given.at).toLocaleString()}${given.every ? `, again every ${repeatInterval(given.every)}` : ''}` : '');
 }
 // The condition that the form's last step describes.
 // conditionFields is what the chosen condition asks for, if anything.
