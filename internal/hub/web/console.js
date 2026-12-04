@@ -790,6 +790,11 @@ function drawAudit(entries, prepend = false) {
   $('auditTable').hidden = !auditEntries.length; $('noAudit').hidden = !!auditEntries.length;
 }
 
+// Live lists replace their rows. A button is identified by its action or pod,
+// and a link by its destination.
+const controlKey = el => el.dataset.act || el.dataset.pod || el.getAttribute('href');
+const matchingControl = (row, key) => [...row.querySelectorAll('a[href], button')].find(el => controlKey(el) === key);
+
 // The watches first: a capture says whether its watch still waits.
 const loadLists = async (live = false) => { await loadWatches(false); await loadCaptures(live); };
 const followLists = onHints(() => loadLists(true)), followWatches = onHints(loadWatches);
@@ -808,11 +813,17 @@ async function loadWatches(redraw = true) {
   waiting = new Set(list.filter(w => !w.deniedBy).map(w => w.id));
   // A capture says whether its watch still waits: where that changed and the watches were loaded alone, the captures are written anew.
   if (redraw && before !== [...waiting].join()) guard(loadCaptures, 'capturesProblem')();
+  const active = document.activeElement, held = active?.closest('#watches [data-watch]');
   $('watchTable').hidden = !list.length; $('noWatches').hidden = !!list.length;
   $('watchCount').textContent = waiting.size || '';
   $('watches').innerHTML = list.map(w => `<tr class="${freshClass(w.id)}" data-watch="${w.id}"><td>${clock(w.createdAt)}<div class="muted">${esc(w.requester)}</div></td>
     <td>${esc(w.cluster)} / ${esc(w.namespace)}<br>${esc(w.workload)}${w.agents === 0 && !w.deniedBy ? `<div class="unarmed" title="The hub holds no connection to an agent of ${esc(w.cluster)}. The watch is kept and is taken up when an agent returns.">Not watching: no agent of this cluster is connected.</div>` : ''}</td><td>${esc(told(w.when))}</td><td>${describe(w)}</td><td>${w.remaining}${w.captures?.length ? `<div class="made muted">recorded ${w.captures.map(c => `<a href="#capture=${encodeURIComponent(c.id)}" title="Go to the capture">${String(c.number).padStart(4, '0')}</a>`).join(', ')}</div>` : ''}${w.sensitive ? `<div class="muted">${w.deniedBy ? `<span class="state Denied">denied by ${esc(w.deniedBy)}</span>${w.deniedReason ? `<br>“${esc(w.deniedReason)}”` : ''}` : w.approver ? 'approved by ' + esc(w.approver) : `<span class="state PendingApproval" title="${whoApproves(w.namespace)}">awaits approval</span>${approvalsOf(w) ? '<br>' + approvalsOf(w) : ''}`}</div>` : ''}</td>
     <td>${w.sensitive && !w.approver && !w.deniedBy && canGiveAdminApproval(w) ? `<button data-id="${w.id}" data-act="approve">Approve</button><button data-id="${w.id}" data-act="deny" title="Refuse the watch. It will not run, and who asked for it is told that you refused it.">Deny</button>` : ''}${!w.sensitive || w.approver ? `<button data-id="${w.id}" data-act="record" title="Record all pods of the workload now. This counts as one of the watch's recordings.">Record now</button>` : ''}<button data-id="${w.id}"${w.deniedBy ? ' title="Remove the refused watch from the list."' : ''}>${w.deniedBy ? 'Remove' : 'Delete'}</button></td></tr>`).join('');
+  if (held) {
+    const row = $('watches').querySelector(`[data-watch="${CSS.escape(held.dataset.watch)}"]`);
+    const target = row && matchingControl(row, controlKey(active));
+    (target || $('watchesHeading')).focus();
+  }
 }
 
 // How a recording gets on, as a mark before its name.
@@ -1018,8 +1029,8 @@ async function loadCapturePage(older = false) {
   // They stay on the same control of the same capture (a button by what it does, a link by where it leads), or,
   // when that capture has gone, at its place in the list.
   // A control is told by what it does, the pod it opens or where it leads.
-  const controls = 'a[href], button', control = c => c.dataset.act || c.dataset.pod || c.getAttribute('href'), held = !append && document.activeElement?.closest?.('#captures .capture');
-  const focused = held && {id: held.dataset.capture, control: control(document.activeElement), place: [...$('captures').children].indexOf(held)};
+  const held = !append && document.activeElement?.closest?.('#captures .capture');
+  const focused = held && {id: held.dataset.capture, control: controlKey(document.activeElement), place: [...$('captures').children].indexOf(held)};
   const cards = list.map(c => {
     const open = toggled.has(c.id) ? toggled.get(c.id) : inProgress(c);
     // Each pod's recordings, in the order they were asked for, and under
@@ -1127,7 +1138,7 @@ async function loadCapturePage(older = false) {
   standAtMade();
   if (focused) {
     const card = document.querySelector(`.capture[data-capture="${focused.id}"]`), near = $('captures').children[Math.min(focused.place, $('captures').children.length - 1)];
-    (card ? [...card.querySelectorAll(controls)].find(c => control(c) === focused.control) || card.querySelector('.chev') : near?.querySelector('.chev') || $('captureFind')).focus();
+    (card ? matchingControl(card, focused.control) || card.querySelector('.chev') : near?.querySelector('.chev') || $('captureFind')).focus();
   }
   countdown();
 }
