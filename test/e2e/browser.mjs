@@ -203,6 +203,17 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
         const page = await textPreview(stream, 4);
         if (page.text !== 'abcd' || page.truncated !== (tail.length > 1))
           throw new Error('preview of abc' + tail + ' was ' + JSON.stringify(page));
+      }
+      const bytes = new TextEncoder().encode('猫é');
+      for (const [limit, expected] of [[5, '猫é'], [4, '猫�']]) {
+        const stream = new ReadableStream({start(controller) {
+          controller.enqueue(bytes.subarray(0, 1));
+          controller.enqueue(bytes.subarray(1));
+          controller.close();
+        }});
+        const page = await textPreview(stream, limit);
+        if (page.text !== expected || page.truncated !== (limit < bytes.length))
+          throw new Error('UTF-8 preview at byte ' + limit + ' was ' + JSON.stringify(page));
       }`);
   });
   for (const view of ['captures', 'watches', 'clusters']) await check(`${size}: ${view}`, async () => {
