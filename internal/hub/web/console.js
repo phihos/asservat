@@ -1104,9 +1104,9 @@ async function loadCapturePage(older = false) {
     const empty = !inProgress(c) && !c.artifacts.length && !c.shared;
     const share = !mine || empty ? '' : `<button data-act="share" data-id="${c.id}" data-shared="${c.shared ? '' : '1'}" title="${c.shared ? 'Make it visible to you and administrators only again' : `Let everyone who may capture in ${esc(c.namespace)} look at this capture and download its files. They cannot change or delete it.`}">${c.shared ? 'Stop sharing' : 'Share with the namespace'}</button>`;
     // An administrator keeps a finished capture beyond the retention, or gives it back to it.
-    const keeping = !me.admin || !me.maxKeepDays || inProgress(c) || !c.artifacts.length ? ''
+    const keeping = !me.admin || inProgress(c) ? ''
       : c.keptBy ? `<button data-act="release" data-id="${c.id}" title="Give it back to the retention. If its time has passed, it is deleted at once.">Stop keeping it</button>`
-      : `<button data-act="keep" data-id="${c.id}" title="Keep this capture beyond the retention, for up to ${me.maxKeepDays} days, with a reason that the audit log records.">Keep longer</button>`;
+      : me.maxKeepDays && c.artifacts.length ? `<button data-act="keep" data-id="${c.id}" title="Keep this capture beyond the retention, for up to ${me.maxKeepDays} days, with a reason that the audit log records.">Keep longer</button>` : '';
     // For an administrator, the way to what was done with this capture.
     const audited = me.admin ? `<a class="audited" href="#audit=capture:${encodeURIComponent(c.id)}" title="Who requested, approved, opened and downloaded: the audit log, narrowed to this capture">Audit log of this capture</a>` : '';
     // Whom to ask about a request that waits: nobody is told of it but who looks here.
@@ -1123,8 +1123,9 @@ async function loadCapturePage(older = false) {
     // Evidence does not go unnoticed: within two days of its deletion the line says when, which is a working
     // day's notice to download it or have it kept; a kept capture says until when.
     const left = (new Date(c.expiresAt) - Date.now()) / 3600e3;
+    const holdAdvice = !me.maxKeepDays ? '' : me.admin ? ', or keep the capture longer' : ', or ask an administrator to keep the capture longer';
     const fate = inProgress(c) || !c.artifacts.length ? '' : c.keptBy ? `<div class="kept" title="Kept beyond the retention by ${esc(c.keptBy)}: ${esc(c.keptReason)}">kept until ${new Date(c.expiresAt).toLocaleDateString()}</div>`
-      : left < 48 ? `<div class="soon" title="Its files are deleted on ${new Date(c.expiresAt).toLocaleString()}, when the retention ends. Download them${me.admin && me.maxKeepDays ? ', or keep the capture longer' : ', or ask an administrator to keep the capture longer'}.">${left < 1 ? 'deleted within the hour' : left < 24 ? `deleted in ${Math.floor(left)} hours` : `deleted on ${new Date(c.expiresAt).toLocaleDateString('en', {weekday: 'long'})}`}</div>` : '';
+      : left < 48 ? `<div class="soon" title="Its files are deleted on ${new Date(c.expiresAt).toLocaleString()}, when the retention ends. Download them${holdAdvice}.">${left < 1 ? 'deleted within the hour' : left < 24 ? `deleted in ${Math.floor(left)} hours` : `deleted on ${new Date(c.expiresAt).toLocaleDateString('en', {weekday: 'long'})}`}</div>` : '';
     // What tells this capture from the others like it: why it was made.
     const why = c.reason || (c.watch ? 'recorded by a watch' : '');
     return `<div class="capture${open ? ' open' : ''}${freshClass(c.id)}" data-capture="${c.id}">

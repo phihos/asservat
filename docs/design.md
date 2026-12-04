@@ -160,7 +160,9 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
    An investigation can
    outlast it: an administrator keeps one capture longer
    (`POST /api/captures/{id}/keep` with `days` and a `reason`), for up to
-   `hub.maxKeep` from that day (90 days unless set; 0 turns it off). The
+   `hub.maxKeep` from that day (90 days by default). At zero, administrators can still release
+   existing holds in the console. New holds are disabled, and the expiry
+   notice directs users to download the files. The
    limit is the installation's, since what is kept takes room in the
    evidence store and is sensitive data held for longer. The capture says
    who keeps it, until when and why, and the audit log records it. Changing
