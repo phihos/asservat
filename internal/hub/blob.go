@@ -180,8 +180,8 @@ func decrypt(ctx context.Context, dst io.Writer, src io.Reader, key []byte) erro
 	if _, err := io.ReadFull(src, size[:]); err != nil {
 		return err
 	}
-	// One buffer serves every chunk, which is opened in place.
-	buf := make([]byte, chunkSize+aead.Overhead())
+	// Size the reusable buffer from the chunks in this file.
+	var buf []byte
 	for i := uint64(0); ; i++ {
 		// A viewer can close while its file is being prepared locally.
 		// Neither the volume nor the scratch file observes the request.
@@ -191,6 +191,9 @@ func decrypt(ctx context.Context, dst io.Writer, src io.Reader, key []byte) erro
 		n := binary.BigEndian.Uint32(size[:])
 		if n > chunkSize+uint32(aead.Overhead()) {
 			return errors.New("corrupt artifact")
+		}
+		if int(n) > len(buf) {
+			buf = make([]byte, n)
 		}
 		sealed := buf[:n]
 		if _, err := io.ReadFull(src, sealed); err != nil {

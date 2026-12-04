@@ -97,6 +97,22 @@ func TestEncryptionReusesItsBuffers(t *testing.T) {
 	}); got > 4*chunkSize {
 		t.Errorf("opening 64 chunks allocated %d bytes, more than 4 chunks", got)
 	}
+
+	// Small logs and pod snapshots share this path with multi-chunk recordings.
+	sealed.Reset()
+	if err := encrypt(&sealed, bytes.NewReader(plain[:960]), key); err != nil {
+		t.Fatal(err)
+	}
+	const reads = 8
+	if got := allocated(func() {
+		for range reads {
+			if err := decrypt(t.Context(), io.Discard, bytes.NewReader(sealed.Bytes()), key); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}); got >= reads*chunkSize {
+		t.Errorf("opening a 960-byte log allocated %d bytes per read, at least a full chunk", got/reads)
+	}
 }
 
 func TestChunkMetadataAllocations(t *testing.T) {

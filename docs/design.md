@@ -1406,6 +1406,8 @@ files asks first.
   and nothing else. Use HTTPS between clusters.
 - **Evidence at rest** is encrypted by the hub: AES-256-GCM in 64 KiB chunks
   with a random key per file, wrapped by the master key from the hub's Secret.
+  When reading evidence the hub sizes its decryption buffer to the largest
+  chunk encountered in that file and reuses it across chunks.
   Losing the master key loses the evidence.
 - **Evidence on its way.** What the hub answers about evidence, and the
   files themselves, carry `Cache-Control: no-store`: a browser's cache on
