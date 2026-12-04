@@ -1035,7 +1035,8 @@ kept stays as it was described, and the viewer says so. A trace of
 system calls, which is text and large, is with `summary` returned as the
 viewer's summary: what `strace -c` prints. A call with a long argument
 contributes its failure and duration even when the result spans two read
-buffers. For the binary
+buffers. The hub summarizes ordinary lines directly from the read buffer
+and reuses scratch space for longer lines. For the binary
 files that have a viewer in the hub, MCP's `read_artifact` returns what the
 viewer shows, as text: a core, by its own name or its description's, as
 why the process stopped, then the stacks of its program as its runtime

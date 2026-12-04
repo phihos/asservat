@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 
 	"asservat.local/asservat/internal/api"
 )
@@ -23,7 +22,7 @@ var straceLine = regexp.MustCompile(`^(?:\[pid\s+)?(\d+)?\]?\s*\d\d:\d\d:\d\d(?:
 var (
 	straceName    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	straceResumed = regexp.MustCompile(`^<\.\.\. ([A-Za-z_][A-Za-z0-9_]*) resumed>`)
-	straceTook    = regexp.MustCompile(` <(\d+\.\d+)>$`)
+	straceTook    = regexp.MustCompile(`^<\d+\.\d+>$`)
 	straceFailed  = regexp.MustCompile(`\)\s+= -1\b[^)]*(?:\([^)]*\))?$`)
 )
 
@@ -43,22 +42,24 @@ type straceCall struct {
 // line at a time: of a line longer than the buffer, as a write of a large
 // buffer, only its beginning and end are kept.
 func straceCalls(trace io.Reader) (rows []straceCall, all straceCall, err error) {
-	type sum = straceCall
-	per := map[string]*sum{}
-	of := func(name string) *sum {
-		if per[name] == nil {
-			per[name] = &sum{Name: name}
+	per := map[string]*straceCall{}
+	of := func(name []byte) *straceCall {
+		if s := per[string(name)]; s != nil {
+			return s
 		}
-		return per[name]
+		s := &straceCall{Name: string(name)}
+		per[s.Name] = s
+		return s
 	}
 	// end takes a call's result and duration from the end of its line.
-	end := func(s *sum, tail string) {
-		if took := straceTook.FindStringSubmatchIndex(tail); took != nil {
-			seconds, _ := strconv.ParseFloat(tail[took[2]:took[3]], 64)
+	end := func(s *straceCall, tail []byte) {
+		// The final space-delimited field holds the duration in angle brackets.
+		if i := bytes.LastIndexByte(tail, ' '); i >= 0 && straceTook.Match(tail[i+1:]) {
+			seconds, _ := strconv.ParseFloat(string(tail[i+2:len(tail)-1]), 64)
 			s.Seconds += seconds
-			tail = tail[:took[0]]
+			tail = tail[:i]
 		}
-		if straceFailed.MatchString(tail) {
+		if bytes.Contains(tail, []byte("= -1")) && straceFailed.Match(tail) {
 			s.Errors++
 		}
 	}
@@ -66,48 +67,52 @@ func straceCalls(trace io.Reader) (rows []straceCall, all straceCall, err error)
 	lines := bufio.NewReaderSize(trace, 64<<10)
 	// Keep the preceding full fragment: the duration or failure can straddle
 	// the boundary between that fragment and the last few bytes of the line.
-	var previous []byte
+	var first, previous []byte
 	for {
 		part, err := lines.ReadSlice('\n')
 		if len(part) == 0 && err == io.EOF {
 			break
 		}
-		line := strings.TrimRight(string(part), "\r\n")
+		line := bytes.TrimRight(part, "\r\n")
 		ending := line
 		if err == bufio.ErrBufferFull {
+			// ReadSlice reuses its buffer. Preserve the beginning of a long line.
+			first = append(first[:0], line...)
+			line = first
 			for err == bufio.ErrBufferFull {
 				previous = append(previous[:0], part...)
 				part, err = lines.ReadSlice('\n')
 			}
-			ending = strings.TrimRight(string(append(previous, part...)), "\r\n")
+			previous = append(previous, part...)
+			ending = bytes.TrimRight(previous, "\r\n")
 		}
 		if err != nil && err != io.EOF {
 			return nil, all, err
 		}
-		m := straceLine.FindStringSubmatch(line)
+		m := straceLine.FindSubmatch(line)
 		if m == nil {
 			continue
 		}
 		pid, rest := m[1], line[len(m[0]):]
-		if resumed := straceResumed.FindStringSubmatch(rest); resumed != nil {
+		if resumed := straceResumed.FindSubmatch(rest); resumed != nil {
 			s := of(resumed[1])
-			if open[pid] != s.Name {
+			if open[string(pid)] != s.Name {
 				// The recording window can begin inside this call.
 				s.Calls++
 			}
-			delete(open, pid)
+			delete(open, string(pid))
 			end(s, ending)
 			continue
 		}
-		paren := strings.IndexByte(rest, '(')
+		paren := bytes.IndexByte(rest, '(')
 		// A call has the name of a function: anything else before a bracket is no call, and would be a row of its own.
-		if strings.HasPrefix(rest, "---") || strings.HasPrefix(rest, "+++") || paren < 0 || !straceName.MatchString(rest[:paren]) {
+		if paren < 0 || !straceName.Match(rest[:paren]) {
 			continue
 		}
 		s := of(rest[:paren])
 		s.Calls++
-		if strings.HasSuffix(ending, " <unfinished ...>") {
-			open[pid] = s.Name
+		if bytes.HasSuffix(ending, []byte(" <unfinished ...>")) {
+			open[string(pid)] = s.Name
 		} else {
 			end(s, ending)
 		}
