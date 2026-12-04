@@ -1,4 +1,9 @@
 {{- if .Values.agent.enabled }}
+{{- $secret := include "asservat.agentSecretManifest" . }}
+{{- if $secret }}
+{{ $secret }}
+---
+{{- end }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -59,7 +64,7 @@ spec:
         {{- include "asservat.labels" . | nindent 8 }}
         app.kubernetes.io/component: agent
       annotations:
-        checksum/secrets: {{ include (print $.Template.BasePath "/secrets.yaml") . | sha256sum }}
+        checksum/secrets: {{ $secret | sha256sum }}
     spec:
       serviceAccountName: {{ .Release.Name }}-agent
       # The agent enters the network namespace of the node's pods and attaches
