@@ -16,6 +16,11 @@ what is deliberately left out. Change it together with the code.
 | PostgreSQL | Bundled or external | Captures, tasks, watches, artifact index, audit log |
 | Evidence store | Volume or S3 bucket | Encrypted artifact bytes |
 
+For S3 multipart uploads the hub allocates memory as encrypted evidence
+arrives. A long recording reuses the same blocks for successive parts.
+The hub opens the upload before reading the recording so a bucket can
+refuse it even when the source has produced no bytes.
+
 Registering another cluster or changing the hub's user list leaves the local
 agent pods running. Rotating their chart-managed token rolls the DaemonSet.
 

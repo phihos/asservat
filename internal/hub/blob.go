@@ -12,9 +12,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-
-	"github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
 )
 
 // Blobs stores encrypted artifact bytes under opaque keys.
@@ -50,44 +47,6 @@ func (d DirBlobs) Delete(_ context.Context, key string) error {
 		return nil
 	}
 	return err
-}
-
-// S3Blobs keeps blobs in a bucket of an S3-compatible object store.
-type S3Blobs struct {
-	client *minio.Client
-	bucket string
-}
-
-func NewS3Blobs(endpoint, bucket, accessKey, secretKey string, secure bool) (*S3Blobs, error) {
-	c, err := minio.New(endpoint, &minio.Options{Creds: credentials.NewStaticV4(accessKey, secretKey, ""), Secure: secure})
-	if err != nil {
-		return nil, err
-	}
-	return &S3Blobs{client: c, bucket: bucket}, nil
-}
-
-// Check asks the server whether the bucket is there, for a hub that starts
-// to say at once what every upload would otherwise fail on later.
-func (s *S3Blobs) Check(ctx context.Context) error {
-	exists, err := s.client.BucketExists(ctx, s.bucket)
-	if err == nil && !exists {
-		err = fmt.Errorf("the bucket %q does not exist", s.bucket)
-	}
-	return err
-}
-
-func (s *S3Blobs) Put(ctx context.Context, key string, r io.Reader) error {
-	// The size is unknown while an agent still records: -1 streams multipart.
-	_, err := s.client.PutObject(ctx, s.bucket, key, r, -1, minio.PutObjectOptions{})
-	return err
-}
-
-func (s *S3Blobs) Get(ctx context.Context, key string) (io.ReadCloser, error) {
-	return s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
-}
-
-func (s *S3Blobs) Delete(ctx context.Context, key string) error {
-	return s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
 }
 
 // Artifacts are encrypted before they reach the blob store: each one with its
