@@ -104,7 +104,9 @@ Restore the SQL dump into a disposable database. For the tar produced above,
 run the following on the backup host with `PGDATABASE` pointing to that
 restored database. Each line in `missing-blobs` is an indexed file absent
 from the archive. If any are missing, take a fresh backup during a maintenance
-window. Extra files can belong to captures created after the dump.
+window. Keep `indexed-blobs` with its matching dump and archive for restore.
+An archive can contain files created after the dump. Those files have no
+capture or retention deadline in the recovered database.
 
 ```sh
 export LC_ALL=C
@@ -146,12 +148,18 @@ helm install <release> charts/asservat -n <namespace> -f values.yaml
 
    For a tar backup, wait for the fresh hub and extract the archive through
    its mounted volume **before loading the database dump**. Stop here if
-   extraction fails. When the recovered database first opens, retention can
+   extraction fails. Use the `indexed-blobs` list from the completeness check
+   on this dump (regenerate it from the dump if necessary). Only those files
+   belong to the recovery point. An empty list means there is no evidence
+   to extract. When the recovered database first opens, retention can
    immediately delete evidence that expired during downtime.
 
 ```sh
 kubectl -n <namespace> rollout status deploy/<release>-hub &&
-  kubectl -n <namespace> exec -i deploy/<release>-hub -- tar -C /data -xf - < evidence.tar
+  kubectl -n <namespace> exec -i deploy/<release>-hub -- sh -c 'cat > /work/restore-blobs' < indexed-blobs &&
+  if test -s indexed-blobs; then
+    kubectl -n <namespace> exec -i deploy/<release>-hub -- tar -C /data -xf - --verbatim-files-from -T /work/restore-blobs < evidence.tar
+  fi
 ```
 
 3. Stop the hub and load the dump into a database that is empty. The hub

@@ -153,6 +153,7 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
    evidence store and is sensitive data held for longer. The capture says
    who keeps it, until when and why, and the audit log records it. Changing
    a hold also updates the retention timer when the new deadline is earlier.
+   A tar restore extracts only the evidence referenced by the database dump.
    A restore puts the evidence in place before the hub opens the recovered
    database, so retention can remove files that expired during downtime.
    PostgreSQL measures retention from capture creation and holds from the time

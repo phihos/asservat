@@ -999,7 +999,18 @@ kept=$(ok "$ALICE" GET "/api/captures/$id" | jq -c '[.number, .artifacts[0].name
 file=$(jq -r '.[1]' <<<"$kept")
 hub -n asservat get secret asservat-hub -o jsonpath='{.data.master-key}' >"$WORK/master-key.b64"
 hub -n asservat exec asservat-postgres-0 -- pg_dump -U asservat asservat >"$WORK/asservat.sql"
+# A live archive can include evidence written after the SQL dump.
+hub -n asservat exec deploy/asservat-hub -- touch /data/post-dump-blob
 hub -n asservat exec deploy/asservat-hub -- bash -o pipefail -c 'cd /data && find . -maxdepth 1 -type f -printf "%f\0" | tar -cf - --null -T -' >"$WORK/evidence.tar"
+hub -n asservat exec asservat-postgres-0 -- createdb -U asservat restore_check
+hub -n asservat exec -i asservat-postgres-0 -- psql -Xq -U asservat restore_check -v ON_ERROR_STOP=1 -f - <"$WORK/asservat.sql" >/dev/null
+# Every blob in the dumped index must be in the backup, including files
+# outside the capture that is downloaded and checksummed below.
+hub -n asservat exec asservat-postgres-0 -- psql -XAt -U asservat restore_check -v ON_ERROR_STOP=1 -c 'SELECT DISTINCT blob FROM artifacts' >"$WORK/indexed-blobs"
+LC_ALL=C sort -u -o "$WORK/indexed-blobs" "$WORK/indexed-blobs"
+tar -tf "$WORK/evidence.tar" | LC_ALL=C sort -u >"$WORK/archived-blobs"
+LC_ALL=C comm -23 "$WORK/indexed-blobs" "$WORK/archived-blobs" >"$WORK/missing-blobs"
+[ ! -s "$WORK/missing-blobs" ] || fail "the evidence backup is missing $(wc -l <"$WORK/missing-blobs") indexed blobs"
 helm --kube-context "kind-$HUB" uninstall asservat -n asservat --wait >/dev/null
 # What the chart keeps through an uninstall goes too: a lost cluster keeps nothing.
 hub -n asservat delete secret/asservat-hub pvc/asservat-evidence pvc/data-asservat-postgres-0 --wait >/dev/null
@@ -1009,19 +1020,15 @@ hub -n asservat create secret generic asservat-hub --from-literal=master-key="$m
 hub -n asservat label secret asservat-hub app.kubernetes.io/managed-by=Helm >/dev/null
 hub -n asservat annotate secret asservat-hub meta.helm.sh/release-name=asservat meta.helm.sh/release-namespace=asservat >/dev/null
 install_hub --set "$edge_cluster"
-hub -n asservat exec -i deploy/asservat-hub -- tar -C /data -xf - <"$WORK/evidence.tar"
+hub -n asservat exec -i deploy/asservat-hub -- sh -c 'cat > /work/restore-blobs' <"$WORK/indexed-blobs"
+if [ -s "$WORK/indexed-blobs" ]; then
+  hub -n asservat exec -i deploy/asservat-hub -- tar -C /data -xf - --verbatim-files-from -T /work/restore-blobs <"$WORK/evidence.tar"
+fi
 hub -n asservat scale deploy/asservat-hub --replicas=0 >/dev/null
 hub -n asservat wait --for=delete pod -l app.kubernetes.io/component=hub --timeout=60s >/dev/null
 hub -n asservat exec asservat-postgres-0 -- psql -q -U asservat postgres -c 'DROP DATABASE asservat'
 hub -n asservat exec asservat-postgres-0 -- psql -q -U asservat postgres -c 'CREATE DATABASE asservat OWNER asservat'
 hub -n asservat exec -i asservat-postgres-0 -- psql -Xq -U asservat asservat -v ON_ERROR_STOP=1 --single-transaction -f - <"$WORK/asservat.sql" >/dev/null || fail "the dump does not load"
-# Every blob in the restored index must be in the backup, including files
-# outside the capture that is downloaded and checksummed below.
-hub -n asservat exec asservat-postgres-0 -- psql -XAt -U asservat asservat -v ON_ERROR_STOP=1 -c 'SELECT DISTINCT blob FROM artifacts' >"$WORK/indexed-blobs"
-LC_ALL=C sort -u -o "$WORK/indexed-blobs" "$WORK/indexed-blobs"
-tar -tf "$WORK/evidence.tar" | LC_ALL=C sort -u >"$WORK/archived-blobs"
-LC_ALL=C comm -23 "$WORK/indexed-blobs" "$WORK/archived-blobs" >"$WORK/missing-blobs"
-[ ! -s "$WORK/missing-blobs" ] || fail "the evidence backup is missing $(wc -l <"$WORK/missing-blobs") indexed blobs"
 # Model a second capture whose retention elapsed while the installation was offline.
 expired_blob=$(hub -n asservat exec asservat-postgres-0 -- psql -XAt -U asservat asservat -v ON_ERROR_STOP=1 -c "
   WITH expired AS (
@@ -1038,6 +1045,7 @@ forward_hub
 fetch "$ALICE" "$id" "$file" "$WORK/restored"
 [ "$(sha256sum <"$WORK/restored" | cut -d' ' -f1)" = "$(jq -r '.[2]' <<<"$kept")" ] || fail "the restored file is not the one that was recorded"
 
+hub -n asservat exec deploy/asservat-hub -- test ! -e /data/post-dump-blob || fail "the restore extracted evidence outside its recovery point"
 hub -n asservat exec deploy/asservat-hub -- test ! -e "/data/$expired_blob" || fail "the restore left expired evidence on the volume"
 
 log "PASS"
