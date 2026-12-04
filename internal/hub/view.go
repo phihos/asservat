@@ -328,8 +328,21 @@ func (h *Hub) inMemory(ctx context.Context, a storedArtifact) (*bytes.Buffer, er
 	if a.Size > inMemory {
 		return nil, errStatus{http.StatusUnprocessableEntity, fmt.Sprintf("the file is larger than the %d MiB that the hub reads of such a file; download it instead", inMemory>>20)}
 	}
+	blob, key, err := h.openArtifact(ctx, a, false)
+	if err != nil {
+		return nil, fmt.Errorf("open artifact: %w", err)
+	}
+	defer blob.Close()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var plain bytes.Buffer
-	if err := h.plain(ctx, a, &plain); err != nil {
+	// Opening a profile can require tens of MiB. Its recorded size is
+	// known before decryption, so the buffer need not grow and copy it.
+	if a.Size > 0 {
+		plain.Grow(int(a.Size))
+	}
+	if err := unpacked(ctx, &plain, blob, key, a.Packed); err != nil {
 		return nil, fmt.Errorf("open artifact: %w", err)
 	}
 	return &plain, nil
