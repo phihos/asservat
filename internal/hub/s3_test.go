@@ -45,8 +45,13 @@ func TestS3Blobs(t *testing.T) {
 	}
 	if missing, err := NewS3Blobs(parts[0], "asservat-no-such-bucket", parts[1], parts[2], false); err != nil || missing.Check(t.Context()) == nil {
 		t.Fatal("a bucket that is not there is taken for one that is", err)
+	} else {
+		source := strings.NewReader("unread")
+		if err := missing.Put(t.Context(), "object", source); err == nil || source.Len() != len("unread") {
+			t.Fatalf("bucket refusal must precede reading the source: %v, %d bytes left", err, source.Len())
+		}
 	}
-	data := make([]byte, 20<<20) // more than one multipart part
+	data := make([]byte, 20<<20) // spans many upload buffer blocks
 	rand.Read(data)
 	// The S3 client accepts a short final multipart part. A recording
 	// that reports a transfer error must still fail at the hub.
@@ -83,5 +88,32 @@ func TestS3Blobs(t *testing.T) {
 	}
 	if err := blobs.Delete(t.Context(), "object"); err != nil {
 		t.Fatal("deleting an absent object", err)
+	}
+}
+
+// A small recording needs one block. Larger parts can be replayed and the
+// last short part must expose only its own bytes when it reuses those blocks.
+func TestS3PartBuffer(t *testing.T) {
+	var part s3Part
+	data := make([]byte, chunkSize+109)
+	rand.Read(data)
+	for _, want := range [][]byte{data[:1024], data, data[:17]} {
+		n, err := part.fill(bytes.NewReader(want), 528<<20)
+		if err != io.EOF || n != int64(len(want)) {
+			t.Fatalf("fill returned %d, %v", n, err)
+		}
+		if len(want) == 1024 && len(part) != 1 {
+			t.Fatalf("1 KiB of evidence allocated %d blocks", len(part))
+		}
+		reader := io.NewSectionReader(part, 0, n)
+		for range 2 {
+			got, err := io.ReadAll(reader)
+			if err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("part replay: %d bytes, %v", len(got), err)
+			}
+			if _, err := reader.Seek(0, io.SeekStart); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
