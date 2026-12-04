@@ -1811,6 +1811,42 @@ await check('desk: an unavailable approvals list reports the failure and recover
   if (!result.offered || !result.failed.hidden || !/approvals/i.test(result.failed.message) ||
       !result.failed.message.includes('fixture unavailable') || !result.recovered) throw new Error(JSON.stringify(result));
 });
+await check('desk: refreshing namespace approvals preserves the focused decision', async () => {
+  await open(hub + '/?synthetic-approval-focus#captures');
+  await until('the console', `return formRestored && $('loading').hidden`);
+  const result = await run(`const user = me, real = window.fetch;
+    try {
+      me = {...me, admin:false, name:'fixture-approver', approvalsNeeded:2};
+      const ask = {id:'shared', number:1, requester:'fixture-owner', when:{kind:'crash'}, recordings:[]};
+      const other = {...ask, id:'other', number:2};
+      let data;
+      window.fetch = async () => Response.json(data);
+      for (const path of ['captures', 'watches']) {
+        for (const action of ['approve', 'deny']) {
+          data = {captures:[ask], watches:[ask]};
+          await loadApprovals();
+          const control = () => $('approvals').querySelector('button[data-path=' + path + '][data-id=shared][data-act=' + action + ']');
+          control().focus();
+          data[path].unshift(other);
+          await loadApprovals();
+          if (document.activeElement !== control()) return path + ' ' + action + ' lost focus after another request arrived';
+          data[path] = [other];
+          await loadApprovals();
+          if (document.activeElement !== $('captureFind')) return path + ' ' + action + ' lost its fallback after removal';
+        }
+      }
+      const filter = $('states').querySelector('[data-filter=active]');
+      $('approvals').querySelector('button').focus();
+      let finish;
+      window.fetch = () => new Promise(resolve => { finish = resolve; });
+      const pending = loadApprovals();
+      filter.focus();
+      finish(Response.json(data));
+      await pending;
+      return document.activeElement === filter ? '' : 'pending refresh took focus from the capture filter';
+    } finally { me = user; window.fetch = real; }`);
+  if (result) throw new Error(result);
+});
 await check('desk: a delayed approval list cannot bring back a withdrawn request', async () => {
   await open(hub + '/?synthetic-approval-list#captures');
   await until('the form has loaded', `return formRestored && document.getElementById('loading').hidden`);
