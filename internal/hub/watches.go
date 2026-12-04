@@ -113,9 +113,8 @@ func (h *Hub) Unwatch(ctx context.Context, u User, id string) error {
 	if err != nil {
 		return err
 	}
-	ctx = context.WithoutCancel(ctx)
-	defer h.pushWatches(ctx, cluster)
-	return h.Store.Audit(ctx, u.Name, "watch.delete", "", map[string]string{"id": id})
+	h.pushWatches(context.WithoutCancel(ctx), cluster)
+	return nil
 }
 
 // ApproveWatch lets a sensitive watch start. The approval precedes the crash,

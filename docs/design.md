@@ -295,10 +295,10 @@ Creating a watch returns its ID, creation time and initial count even if
 the first trigger uses up its count before the response reaches the caller.
 The watch and its creation and automatic approval audit entries commit together.
 If either audit write fails, a retry can create the watch once. Once
-a watch change is committed, the hub finishes its audit and notifies the
+a watch change is committed, the hub notifies the
 scheduler, consoles and connected agents even if the caller disconnects.
-A watch approval or denial commits with its audit entry. If the audit insert
-fails, the watch stays as it was and the administrator can retry. Agents and
+Watch approval, denial and user-requested deletion each commit with their audit
+entry. If the audit write fails, the watch stays as it was and the caller can retry. Agents and
 the scheduler receive the change after commit.
 A failed agent refresh leaves the scheduler and console notifications intact.
 If two callers remove the same watch, the hub audits the caller who removed
