@@ -276,6 +276,7 @@ function route() {
     sought = named;
     toggled.set(named, true);
     // Whatever narrows the list could hide it.
+    if (captureFilter !== 'all' || $('captureFind').value) pages = 1;
     setCaptureFilter('all'); $('captureFind').value = '';
   }
   for (const v of document.querySelectorAll('[data-view]')) v.hidden = v.dataset.view !== view;

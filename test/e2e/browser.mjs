@@ -1788,6 +1788,13 @@ await check('desk: links and the older button read each capture page once', asyn
       await $('older').onclick();
       const manual = {reads: cursors.length, sameRow: first === $('captures').firstElementChild,
         count: $('captures').children.length, last: $('captures').lastElementChild.dataset.capture, end: $('olderLine').hidden};
+      // A link clears the active search. Its old page count belongs to different results.
+      $('captureFind').value = 'linked'; cursors.length = 0;
+      history.replaceState(null, '', '#capture=' + rows[0].id);
+      route(); await loadCapturePage();
+      const linkReads = cursors.length;
+      history.replaceState(null, '', '#captures'); toggled.delete(rows[0].id);
+      if (linkReads !== 1) throw new Error('read ' + linkReads + ' pages for a first-page link after clearing a search');
       rows.pop(); pages = 1;
       await loadCapturePage();
       rows[0].reason = 'changed while browsing';
