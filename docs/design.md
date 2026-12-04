@@ -1169,7 +1169,9 @@ directory that names the capture, with the list of their checksums
 recorded once in the audit log. The hub reads the file metadata together,
 then streams the evidence in filename order. It reads a core description’s
 metadata again on reaching it, since a viewer can replace it while the core streams. A `HEAD` request for either download returns
-the headers without decrypting the evidence or building a tar. For a single
+the headers without decrypting the evidence or building a tar. The audit log
+records an authorized header request as `artifact.headers` or `capture.headers`.
+Earlier entries do not distinguish header requests from downloads. For a single
 file the hub checks that the store can open it before returning download
 headers. If a restored bucket is missing the object, the client receives an
 HTTP error and the hub logs the storage error. If a capture or audit link has an invalid
