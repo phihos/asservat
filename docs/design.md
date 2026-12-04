@@ -1381,7 +1381,8 @@ files asks first.
   this capture" and from a name in the log), and says what it is narrowed
   to. Changing the filter clears the old rows and their pagination cursor
   before loading the new results. When loading older entries, the console appends them only if they
-  continue from the oldest entry still displayed. The page follows what happens:
+  continue from the oldest entry still displayed. A delayed refresh cannot
+  replace newer audit entries already shown by a live update. The page follows what happens:
   the hub hints at every entry on the console's stream of events, and the
   new entries go on top, until **Pause** holds the list still to be read;
   it then says how many wait. When the entire newest page is new, it

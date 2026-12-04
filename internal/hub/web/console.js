@@ -692,15 +692,26 @@ let auditEntries = [];
 let auditOf = {};
 const auditNarrow = () => (auditOf.capture ? `&capture=${encodeURIComponent(auditOf.capture)}` : '') + (auditOf.actor ? `&actor=${encodeURIComponent(auditOf.actor)}` : '');
 let auditLive = true, auditHeld = 0, auditNew = new Set();
-const readLiveAudit = onHints(takeAudit);
+const readLiveAudit = onHints(() => loadAudit(false));
 function followAudit() {
   if (me?.admin && !$('auditTable').closest('[data-view]').hidden) return readLiveAudit();
 }
-async function takeAudit() {
-  // An answer belongs to the narrowing it was asked for: one that comes after that changed is dropped.
-  const of = auditNarrow();
-  const page = await call('GET', `/api/audit?limit=${auditPage}${of}`);
-  if (of !== auditNarrow()) return;
+// Navigation, reconnects and live hints can all request the newest page.
+let auditRead = 0, auditApplied = 0;
+async function loadAudit(fresh) {
+  const read = ++auditRead, of = auditNarrow();
+  const current = () => of === auditNarrow() && read > auditApplied;
+  let page;
+  try {
+    page = await call('GET', `/api/audit?limit=${auditPage}${of}`);
+  } catch (err) {
+    if (current()) throw err;
+    return;
+  }
+  if (!current()) return;
+  // A paused hint only counts entries. It cannot replace a pending initial page.
+  if (fresh || auditLive) auditApplied = read;
+  if (fresh || (auditLive && !auditEntries.length)) return showAuditPage(page, true);
   const known = new Set(auditEntries.map(e => e.id));
   const news = page.filter(e => !known.has(e.id));
   // A whole page of new entries reaches none that is shown: more may lie between.
@@ -720,12 +731,12 @@ function showAuditLive() {
   $('auditState').textContent = auditLive ? 'Live: new entries appear as they happen.' : 'Paused.';
   $('auditState').classList.toggle('live', auditLive);
 }
-async function loadAudit(fresh) {
+async function loadOlderAudit() {
   // A page begins where the last one ended: at its moment, below its entry.
-  const last = auditEntries.at(-1), before = fresh || !last ? '' : `&before=${encodeURIComponent(last.at)}&beforeId=${last.id}`;
+  const last = auditEntries.at(-1), before = !last ? '' : `&before=${encodeURIComponent(last.at)}&beforeId=${last.id}`;
   const of = auditNarrow();
   // A filter change or a live burst can replace the page while an older read is in flight.
-  const current = () => of === auditNarrow() && (fresh || last?.id === auditEntries.at(-1)?.id);
+  const current = () => of === auditNarrow() && last?.id === auditEntries.at(-1)?.id;
   let page;
   try {
     page = await call('GET', `/api/audit?limit=${auditPage}${of}${before}`);
@@ -733,7 +744,7 @@ async function loadAudit(fresh) {
     if (current()) throw err;
     return;
   }
-  if (current()) showAuditPage(page, fresh);
+  if (current()) showAuditPage(page, false);
 }
 function showAuditPage(page, fresh) {
   auditEntries = fresh ? page : auditEntries.concat(page);
@@ -1357,7 +1368,7 @@ $('watches').onclick = guard(async e => {
 }, 'watchesProblem');
 // A search begins with its newest page.
 $('captureFind').oninput = guard(() => { pages = 1; return loadCapturePage(); }, 'capturesProblem');
-$('auditOlder').onclick = guard(() => loadAudit(false), 'auditProblem');
+$('auditOlder').onclick = guard(loadOlderAudit, 'auditProblem');
 $('auditLive').onclick = guard(async () => {
   auditLive = !auditLive;
   auditHeld = 0;
