@@ -1314,7 +1314,9 @@ func (h *Hub) Drain(ctx context.Context) error {
 		if err == nil && c.StoppedAt == nil {
 			err = h.stop(ctx, c)
 			if err == nil {
-				err = h.Store.Audit(ctx, "hub", "capture.stop", c.ID, map[string]string{"why": "the hub was stopped"})
+				if auditErr := h.Store.Audit(ctx, "hub", "capture.stop", c.ID, map[string]string{"why": "the hub was stopped"}); auditErr != nil {
+					slog.Error("could not audit capture stop during shutdown", "capture", id, "error", auditErr)
+				}
 			}
 		}
 		if err != nil {
