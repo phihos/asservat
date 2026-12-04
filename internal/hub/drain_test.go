@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -63,5 +64,27 @@ func TestDrainFinishesWhenOnlyDisconnectedTasksRemain(t *testing.T) {
 				t.Fatalf("only unreachable tasks remain: %v", err)
 			}
 		})
+	}
+}
+
+func TestDrainWaitsForStoppedTaskAfterAuditFailure(t *testing.T) {
+	store := storeAcceptingOnlyAudit(t, "capture.request")
+	cluster := uuid.NewString()
+	h := Hub{Config: Config{Store: store}, agents: newAgents(), watchers: make(map[eventHints]struct{}), quiet: make(chan struct{})}
+	commands := h.agents.connect(cluster, "node", "")
+	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", CaptureRequest: api.CaptureRequest{Cluster: cluster}, State: api.StateRunning,
+		Tasks: []api.Task{{Pod: "pod", Node: "node", State: api.StateRunning}}}
+	if err := store.CreateCapture(t.Context(), c, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	defer store.DeleteCapture(t.Context(), c.ID)
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	err := h.Drain(ctx)
+	if len(commands) != 1 || (<-commands).Type != "stop" {
+		t.Fatal("missing stop command")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("drain returned %v while the connected task still had its final files to send", err)
 	}
 }

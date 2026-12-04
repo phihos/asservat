@@ -1519,7 +1519,9 @@ files asks first.
   tool and reports the upload error, even if the tool has gone quiet. A hub that is told to
   stop therefore ends the running captures as a user's stop does and waits
   for connected agents to finish sending their files, including when a user
-  already asked the capture to stop. Once only tasks on disconnected nodes
+  already asked the capture to stop. If the shutdown stop was sent but its
+  audit entry could not be saved, the hub logs the error and still waits
+  for those agents. Once only tasks on disconnected nodes
   remain, shutdown can finish as soon as the active uploads are done. It waits up to 20 seconds of the 30 that
   Kubernetes gives it, so that they keep what they recorded. Only a hub
   that is killed cuts such an upload off; it is then lost, and its
