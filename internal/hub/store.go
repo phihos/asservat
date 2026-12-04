@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"asservat.local/asservat/internal/api"
@@ -66,22 +67,41 @@ func (s *Store) auditCommitted(ctx context.Context, actor, action, capture strin
 }
 
 func (s *Store) Audit(ctx context.Context, actor, action, capture string, detail any) error {
+	entry, err := insertAudit(ctx, s.db, actor, action, capture, detail)
+	if err == nil {
+		s.publishAudit(entry)
+	}
+	return err
+}
+
+type captureDB interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func insertAudit(ctx context.Context, db captureDB, actor, action, capture string, detail any) (AuditEntry, error) {
 	b, err := postgresJSON(detail)
 	if err != nil {
-		return err
+		return AuditEntry{}, err
 	}
 	e := AuditEntry{Actor: actor, Action: action, Detail: b}
 	if capture != "" {
 		e.Capture = &capture
 	}
 	// With the capture's number, as the log shows the entry while the capture exists.
-	err = s.db.QueryRow(ctx, `WITH a AS (INSERT INTO audit(actor, action, capture_id, detail) VALUES ($1,$2,nullif($3,'')::uuid,$4) RETURNING id, at, capture_id)
+	err = db.QueryRow(ctx, `WITH a AS (INSERT INTO audit(actor, action, capture_id, detail) VALUES ($1,$2,nullif($3,'')::uuid,$4) RETURNING id, at, capture_id)
  SELECT a.id, a.at, c.number FROM a LEFT JOIN captures c ON c.id = a.capture_id`, actor, action, capture, b).Scan(&e.ID, &e.At, &e.Number)
-	if err == nil && s.audited != nil {
+	return e, err
+}
+
+// Publish only committed entries to the live audit view and the output log.
+func (s *Store) publishAudit(e AuditEntry) {
+	if s.audited != nil {
 		s.audited()
 	}
-	if err != nil || s.audit == nil {
-		return err
+	if s.audit == nil {
+		return
 	}
 	// The entry as the API returns it, marked as what it is among the other lines of a log.
 	line, _ := json.Marshal(struct {
@@ -95,7 +115,6 @@ func (s *Store) Audit(ctx context.Context, actor, action, capture string, detail
 	if _, err := s.audit.Write(append(line, '\n')); err != nil {
 		slog.Error("audit line not written", "id", e.ID, "error", err)
 	}
-	return nil
 }
 
 type AuditEntry struct {
@@ -135,6 +154,10 @@ func (s *Store) KeepWatches(ctx context.Context, clusters []string) error {
 }
 
 func (s *Store) CreateCapture(ctx context.Context, c api.Capture, retention time.Duration) error {
+	return insertCapture(ctx, s.db, c, retention)
+}
+
+func insertCapture(ctx context.Context, db captureDB, c api.Capture, retention time.Duration) error {
 	spec, _ := postgresJSON(c.CaptureRequest)
 	pods := make([]string, len(c.Tasks))
 	nodes := make([]string, len(c.Tasks))
@@ -142,7 +165,7 @@ func (s *Store) CreateCapture(ctx context.Context, c api.Capture, retention time
 	for i, t := range c.Tasks {
 		pods[i], nodes[i], states[i] = t.Pod, t.Node, t.State
 	}
-	_, err := s.db.Exec(ctx, `WITH capture AS (
+	_, err := db.Exec(ctx, `WITH capture AS (
  INSERT INTO captures(id, requester, cluster, request, sensitive, state, approver, expires_at, approvals)
  VALUES ($1,$2,$3,$4,$5,$6,$7,now()+$8::interval,$9) RETURNING id
 ) INSERT INTO tasks(capture_id, pod, node, state)
@@ -150,6 +173,42 @@ func (s *Store) CreateCapture(ctx context.Context, c api.Capture, retention time
  CROSS JOIN unnest($10::text[], $11::text[], $12::text[]) AS task(pod, node, state)`,
 		c.ID, c.Requester, c.Cluster, spec, c.Sensitive, c.State, c.Approver, retention, names(c.Approvals), pods, nodes, states)
 	return err
+}
+
+// A failed creation can be retried, including by a watch that refunds its
+// slot. Commit the tasks and their audit together before agents can see them.
+func (s *Store) recordCapture(ctx context.Context, c api.Capture, retention time.Duration, action string, ownApproval bool) (api.Capture, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return api.Capture{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err := insertCapture(ctx, tx, c, retention); err != nil {
+		return api.Capture{}, err
+	}
+	entry, err := insertAudit(ctx, tx, c.Requester, action, c.ID, c.CaptureRequest)
+	if err != nil {
+		return api.Capture{}, err
+	}
+	var approval AuditEntry
+	if ownApproval {
+		approval, err = insertAudit(ctx, tx, c.Requester, "capture.approve", c.ID, map[string]bool{"own": true})
+		if err != nil {
+			return api.Capture{}, err
+		}
+	}
+	created, err := readCapture(ctx, tx, c.ID)
+	if err != nil {
+		return api.Capture{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return api.Capture{}, err
+	}
+	s.publishAudit(entry)
+	if ownApproval {
+		s.publishAudit(approval)
+	}
+	return created, nil
 }
 
 const captureColumns = `c.id::text, c.number, c.requester, c.request, c.sensitive, c.state, c.message, c.approver, c.created_at, c.finished_at, c.expires_at, c.stopped_at, c.shared, c.approvals, c.kept_by, c.kept_reason,
@@ -214,7 +273,11 @@ type reported struct {
 }
 
 func (s *Store) Capture(ctx context.Context, id string) (api.Capture, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+captureColumns+` FROM captures c WHERE c.id = $1::uuid`, id)
+	return readCapture(ctx, s.db, id)
+}
+
+func readCapture(ctx context.Context, db captureDB, id string) (api.Capture, error) {
+	rows, err := db.Query(ctx, `SELECT `+captureColumns+` FROM captures c WHERE c.id = $1::uuid`, id)
 	if err != nil {
 		return api.Capture{}, err
 	}

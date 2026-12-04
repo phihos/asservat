@@ -123,6 +123,9 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
    administrator approves or denies it, as a whole. Any other capture is
    `Queued` at once. Once the hub starts saving the capture, it finishes
    auditing the request and dispatching any queued tasks even if the requester disconnects.
+   The capture, its tasks, the request or trigger audit, and any automatic
+   approval audit commit together. If an audit insert fails, a retry can
+   create the capture once. Agents receive tasks only after commit.
 4. The hub pushes each task over the node agent's stream. Every stream starts
    with the node's open tasks: the agent starts those it missed, stops those
    that were cancelled or deleted meanwhile, and reports a task as failed
