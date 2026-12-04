@@ -94,7 +94,13 @@ if [ -z "${SKIP_BUILD:-}" ]; then
   docker build -t "$IMAGE" .
 fi
 rm -f "$WORK/image.tar"
-docker save "$IMAGE" "$IMAGE-agent" -o "$WORK/image.tar"
+# Podman treats additional names as tags for the first image unless asked
+# for a multi-image archive. Docker already exports each named image.
+save_flags=()
+if [[ $(docker save --help) == *--multi-image-archive* ]]; then
+  save_flags+=(--multi-image-archive)
+fi
+docker save "${save_flags[@]}" -o "$WORK/image.tar" "$IMAGE" "$IMAGE-agent"
 
 # The kernel runs the core handler from the machine's own file system, so
 # the spool is one directory at the same path there, in the kind node and in
