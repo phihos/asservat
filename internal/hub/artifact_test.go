@@ -16,11 +16,11 @@ func TestOneFileDoesNotLoadTheCapturesTasksAndFileList(t *testing.T) {
 	ctx := t.Context()
 	store := OpenTestStore(t)
 	c := api.Capture{
-		ID: uuid.NewString(), Requester: "owner", State: api.StateRunning, ExpiresAt: time.Now().Add(time.Hour),
+		ID: uuid.NewString(), Requester: "owner", State: api.StateRunning,
 		CaptureRequest: api.CaptureRequest{Cluster: "edge", Namespace: "fixture", Kind: api.KindPcap, Params: map[string]string{"payload": "true"}},
 		Tasks:          []api.Task{{Pod: "pod", Node: "node", State: api.StateCompleted}},
 	}
-	if err := store.CreateCapture(ctx, c); err != nil {
+	if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	defer store.DeleteCapture(ctx, c.ID)

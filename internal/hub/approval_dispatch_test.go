@@ -15,8 +15,8 @@ func TestFinalApprovalDispatchesItsTasksOnce(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			ctx := t.Context()
 			store := OpenTestStore(t)
-			c := api.Capture{ID: uuid.NewString(), Requester: "requester", Sensitive: true, State: api.StatePendingApproval, ExpiresAt: time.Now().Add(time.Hour), CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString()}, Tasks: []api.Task{{Pod: "pod", Node: "node", State: api.StateQueued}}}
-			if err := store.CreateCapture(ctx, c); err != nil {
+			c := api.Capture{ID: uuid.NewString(), Requester: "requester", Sensitive: true, State: api.StatePendingApproval, CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString()}, Tasks: []api.Task{{Pod: "pod", Node: "node", State: api.StateQueued}}}
+			if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
 				t.Fatal(err)
 			}
 			defer store.DeleteCapture(ctx, c.ID)
@@ -53,9 +53,9 @@ func TestFinalApprovalDispatchesItsTasksOnce(t *testing.T) {
 func TestApprovalDispatchesRemainingPodsAfterOneStartedOnReconnect(t *testing.T) {
 	ctx := t.Context()
 	store := OpenTestStore(t)
-	c := api.Capture{ID: uuid.NewString(), Requester: "requester", Sensitive: true, State: api.StatePendingApproval, ExpiresAt: time.Now().Add(time.Hour), CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString()},
+	c := api.Capture{ID: uuid.NewString(), Requester: "requester", Sensitive: true, State: api.StatePendingApproval, CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString()},
 		Tasks: []api.Task{{Pod: "first", Node: "a", State: api.StateQueued}, {Pod: "next", Node: "b", State: api.StateQueued}}}
-	if err := store.CreateCapture(ctx, c); err != nil {
+	if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	defer store.DeleteCapture(ctx, c.ID)

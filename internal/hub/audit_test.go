@@ -101,9 +101,9 @@ func TestAuditEntriesAreAlsoWrittenAsLines(t *testing.T) {
 		t.Fatalf("the line: %s", lines[0])
 	}
 	// An entry about a capture names it by its ID and its number.
-	c := api.Capture{ID: uuid.NewString(), Requester: actor, State: api.StateRunning, ExpiresAt: time.Now().Add(time.Hour)}
+	c := api.Capture{ID: uuid.NewString(), Requester: actor, State: api.StateRunning}
 	c.Cluster, c.Namespace, c.Workload = "a"+c.ID[:8], "payments", "Deployment/api"
-	if err := store.CreateCapture(ctx, c); err != nil {
+	if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	defer store.DeleteCapture(ctx, c.ID)

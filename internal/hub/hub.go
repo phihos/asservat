@@ -710,7 +710,7 @@ func recordingPods(in api.CaptureRequest, resolved []api.Pod) ([]api.Pod, error)
 // starts it unless it needs approval. The capture of an approved watch
 // carries the watch's approver and needs none.
 func (h *Hub) record(ctx context.Context, u User, in api.CaptureRequest, pods []api.Pod, action, approver string) (api.Capture, error) {
-	c := api.Capture{ID: uuid.NewString(), CaptureRequest: in, Requester: u.Name, Sensitive: in.Sensitive(), State: api.StateQueued, Approver: approver, ExpiresAt: time.Now().Add(h.Retention)}
+	c := api.Capture{ID: uuid.NewString(), CaptureRequest: in, Requester: u.Name, Sensitive: in.Sensitive(), State: api.StateQueued, Approver: approver}
 	if approver != "" {
 		// The capture of an approved watch has the watch's approvers.
 		c.Approvals = strings.Split(approver, ", ")
@@ -736,7 +736,7 @@ func (h *Hub) record(ctx context.Context, u User, in api.CaptureRequest, pods []
 	// Once insertion starts, a disconnect must let the hub learn the outcome,
 	// audit the capture and send its tasks to already connected agents.
 	ctx = context.WithoutCancel(ctx)
-	if err := h.Store.CreateCapture(ctx, c); err != nil {
+	if err := h.Store.CreateCapture(ctx, c, h.Retention); err != nil {
 		return api.Capture{}, err
 	}
 	if err := h.Store.Audit(ctx, u.Name, action, c.ID, in); err != nil {
@@ -868,13 +868,12 @@ func (h *Hub) keepCapture(w http.ResponseWriter, r *http.Request, u User) error 
 	case reason == "":
 		return errStatus{http.StatusBadRequest, "give a reason: the audit log keeps why evidence is held for longer"}
 	}
-	until := time.Now().Add(time.Duration(in.Days) * 24 * time.Hour)
-	kept, err := h.Store.Keep(r.Context(), c.ID, until, u.Name, reason)
+	until, err := h.Store.Keep(r.Context(), c.ID, time.Duration(in.Days)*24*time.Hour, u.Name, reason)
+	if errors.Is(err, ErrNotFound) {
+		return errStatus{http.StatusConflict, "a capture is kept once it has ended"}
+	}
 	if err != nil {
 		return err
-	}
-	if !kept {
-		return errStatus{http.StatusConflict, "a capture is kept once it has ended"}
 	}
 	err = h.Store.auditCommitted(r.Context(), u.Name, "capture.keep", c.ID, map[string]any{"reason": reason, "until": until.UTC().Format(time.RFC3339)})
 	h.Wake() // an administrator may shorten an existing hold

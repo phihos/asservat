@@ -21,8 +21,8 @@ func TestSharingDoesNotSucceedAfterDeletion(t *testing.T) {
 			ctx := t.Context()
 			store := OpenTestStore(t)
 			user := StaticUser{Name: "owner", Token: "synthetic-owner-token"}
-			c := api.Capture{ID: uuid.NewString(), Requester: user.Name, State: api.StateCompleted, ExpiresAt: time.Now().Add(time.Hour)}
-			if err := store.CreateCapture(ctx, c); err != nil {
+			c := api.Capture{ID: uuid.NewString(), Requester: user.Name, State: api.StateCompleted}
+			if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
 				t.Fatal(err)
 			}
 			defer store.DeleteCapture(ctx, c.ID)
