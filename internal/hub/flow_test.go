@@ -310,8 +310,23 @@ func TestCaptureFlow(t *testing.T) {
 	if res, part := ranged("Range", "bytes=100-", "If-Range", etag); res.StatusCode != 206 || !bytes.Equal(part, entire[100:]) {
 		t.Fatalf("the rest of the same file: %d, %d bytes", res.StatusCode, len(part))
 	}
-	if res, _ := ranged("Range", fmt.Sprintf("bytes=%d-", len(entire))); res.StatusCode != 416 || res.Header.Get("Content-Range") != fmt.Sprintf("bytes */%d", len(entire)) {
-		t.Fatalf("a range behind the file's end: %d %v", res.StatusCode, res.Header)
+	downloadAudit := func() []byte {
+		code, body := f.call("root-token", "GET", "/api/audit?capture="+c.ID, nil)
+		if code != http.StatusOK {
+			t.Fatalf("capture audit: %d %s", code, body)
+		}
+		return body
+	}
+	beforeRejectedRange := downloadAudit()
+	res, problem := ranged("Range", fmt.Sprintf("bytes=%d-", len(entire)))
+	if res.StatusCode != 416 || res.Header.Get("Content-Range") != fmt.Sprintf("bytes */%d", len(entire)) || !bytes.Contains(problem, []byte(`"error"`)) {
+		t.Fatalf("a range behind the file's end: %d %v %s", res.StatusCode, res.Header, problem)
+	}
+	if res.Header.Get("Content-Disposition") != "" || res.Header.Get("X-Checksum-Sha256") != "" {
+		t.Errorf("error response identified as the downloaded evidence: %v", res.Header)
+	}
+	if after := downloadAudit(); !bytes.Equal(beforeRejectedRange, after) {
+		t.Errorf("a rejected range added a download to the capture audit")
 	}
 	// What is no single range of bytes is answered with the entire file.
 	if res, part := ranged("Range", "bytes=0-1,5-6"); res.StatusCode != 200 || !bytes.Equal(part, entire) {
