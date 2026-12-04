@@ -58,3 +58,62 @@ func TestWatchCreationReturnsTheInsertedWatchAfterItEnds(t *testing.T) {
 		t.Fatalf("creation response: %d, %+v", res.Code, got)
 	}
 }
+
+func TestFailedWatchCreationAuditLeavesNothingArmed(t *testing.T) {
+	for _, failOn := range []string{"watch.create", "watch.approve"} {
+		t.Run(failOn, func(t *testing.T) {
+			ctx := t.Context()
+			allowed := ""
+			if failOn == "watch.approve" {
+				allowed = "watch.create"
+			}
+			store := storeAcceptingOnlyAudit(t, allowed)
+			cluster := uuid.NewString()
+			wake := make(chan struct{}, 1)
+			h := Hub{Config: Config{Store: store, AllowSelfApproval: true}, agents: newAgents(), scheduled: map[string]chan struct{}{cluster: wake}}
+			node := h.agents.connect(cluster, "node", "")
+			actor := User{Name: uuid.NewString(), Admin: true}
+			defer store.db.Exec(ctx, "DELETE FROM watches WHERE requester=$1", actor.Name)
+			kind := api.KindLogs
+			if failOn == "watch.approve" {
+				kind = api.KindCoredump
+			}
+			in := api.WatchRequest{CaptureRequest: api.CaptureRequest{Cluster: cluster, Namespace: "test", Workload: "Deployment/example", Kind: kind}, When: api.Condition{Kind: api.OnCrash}}
+			create := func() (api.Watch, error) {
+				go func() {
+					select {
+					case cmd := <-node:
+						h.agents.answer(cluster, cmd.ID, api.Reply{Selector: "app=example"})
+					case <-ctx.Done():
+					}
+				}()
+				return h.Watch(ctx, actor, in)
+			}
+			if _, err := create(); err == nil {
+				t.Fatal("expected watch audit failure")
+			}
+			list, err := store.ActiveWatches(ctx, cluster)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries, err := store.AuditLog(ctx, nil, 0, 3, "", actor.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(list) != 0 || len(entries) != 0 || len(node) != 0 || len(wake) != 0 {
+				t.Fatalf("failed creation left %d active watches, %d audits, %d agent updates and %d scheduler notifications", len(list), len(entries), len(node), len(wake))
+			}
+			if _, err := store.db.Exec(ctx, "DROP TABLE pg_temp.audit"); err != nil {
+				t.Fatal(err)
+			}
+			watch, err := create()
+			if err != nil {
+				t.Fatal("retry:", err)
+			}
+			list, err = store.ActiveWatches(ctx, cluster)
+			if err != nil || len(list) != 1 || list[0].ID != watch.ID || len(node) != 1 || len(wake) != 1 {
+				t.Fatal("retry", list, err)
+			}
+		})
+	}
+}

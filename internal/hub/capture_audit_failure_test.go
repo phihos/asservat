@@ -11,7 +11,7 @@ import (
 	"asservat.local/asservat/internal/api"
 )
 
-func storeAcceptingOnlyRequestAudits(t *testing.T) *Store {
+func storeAcceptingOnlyAudit(t *testing.T, action string) *Store {
 	t.Helper()
 	ctx := t.Context()
 	store := OpenTestStore(t)
@@ -23,7 +23,10 @@ func storeAcceptingOnlyRequestAudits(t *testing.T) *Store {
 	}
 	t.Cleanup(pool.Close)
 	// Reject just this connection's audit insert. All other tables are the installation's.
-	if _, err := pool.Exec(ctx, `CREATE TEMP TABLE audit (LIKE audit INCLUDING DEFAULTS, CHECK (action = 'capture.request'))`); err != nil {
+	if _, err := pool.Exec(ctx, "SELECT set_config('fixture.allowed_audit', $1, false)", action); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `CREATE TEMP TABLE audit (LIKE audit INCLUDING DEFAULTS, CHECK (action = current_setting('fixture.allowed_audit')))`); err != nil {
 		t.Fatal(err)
 	}
 	return &Store{db: pool}
@@ -31,7 +34,7 @@ func storeAcceptingOnlyRequestAudits(t *testing.T) *Store {
 
 func TestTriggerCanRetryAfterItsCaptureAuditFails(t *testing.T) {
 	ctx := t.Context()
-	store := storeAcceptingOnlyRequestAudits(t)
+	store := storeAcceptingOnlyAudit(t, "capture.request")
 	var lines bytes.Buffer
 	store.AuditTo(&lines)
 	h := Hub{Config: Config{Store: store, Retention: time.Hour}, agents: newAgents()}
@@ -80,7 +83,7 @@ func TestTriggerCanRetryAfterItsCaptureAuditFails(t *testing.T) {
 
 func TestFailedAutomaticApprovalRollsBackCaptureAndRequestAudit(t *testing.T) {
 	ctx := t.Context()
-	store := storeAcceptingOnlyRequestAudits(t)
+	store := storeAcceptingOnlyAudit(t, "capture.request")
 	var lines bytes.Buffer
 	store.AuditTo(&lines)
 	hints := 0
@@ -113,7 +116,7 @@ func TestCaptureDecisionCanRetryAfterAuditFailure(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
-			store := storeAcceptingOnlyRequestAudits(t)
+			store := storeAcceptingOnlyAudit(t, "capture.request")
 			h := Hub{Config: Config{Store: store, Approvals: tc.needed}, agents: newAgents()}
 			c := api.Capture{ID: uuid.NewString(), Requester: "requester", Sensitive: true, State: api.StatePendingApproval, CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString()}, Tasks: []api.Task{{Pod: "pod", Node: "node", State: api.StateQueued}}}
 			if err := store.CreateCapture(ctx, c, time.Hour); err != nil {

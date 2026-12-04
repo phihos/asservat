@@ -16,7 +16,7 @@ func TestWatchDecisionCanRetryAfterAuditFailure(t *testing.T) {
 	}{{"partial approval", 2, false}, {"final approval", 1, false}, {"denial", 1, true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
-			store := storeAcceptingOnlyRequestAudits(t)
+			store := storeAcceptingOnlyAudit(t, "capture.request")
 			h := Hub{Config: Config{Store: store, Approvals: tc.needed}, agents: newAgents()}
 			w := api.Watch{ID: uuid.NewString(), Requester: "requester", Sensitive: true, Remaining: 1, When: api.Condition{Kind: api.OnCrash}, CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString(), Namespace: "test", Workload: "Deployment/example", Kind: api.KindCoredump}}
 			if err := store.CreateWatch(ctx, &w, nil); err != nil {
