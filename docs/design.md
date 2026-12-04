@@ -1005,7 +1005,8 @@ packets carry finds nothing in headers alone. The viewers that read in
 the browser fetch the file like a download and read at most 64 MiB of it,
 because the text and an index of its lines stay in the browser's memory.
 A file of exactly 64 MiB is shown in full. For larger files, the text
-preview ends at that byte boundary.
+preview ends at that byte boundary. Scrolling viewers draw rows for the browser
+viewport even while their stylesheet is loading.
 
 What the pages show of a capture comes from workloads and from the
 clusters' agents and is not trusted: every value is written into a page

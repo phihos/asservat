@@ -159,7 +159,9 @@ export const truncatedNote = 'This file is larger than the viewer loads (64 MiB)
 export function virtual(scroller, rows, rowHeight, row) {
   let count = 0;
   const draw = () => {
-    const from = Math.max(0, Math.floor(scroller.scrollTop / rowHeight) - 10), to = Math.min(count, from + Math.ceil(scroller.clientHeight / rowHeight) + 20);
+    // Before the viewer stylesheet arrives, the container can be as tall as the whole file.
+    const height = Math.min(scroller.clientHeight, window.innerHeight);
+    const from = Math.max(0, Math.floor(scroller.scrollTop / rowHeight) - 10), to = Math.min(count, from + Math.ceil(height / rowHeight) + 20);
     let html = '';
     for (let i = from; i < to; i++) html += row(i);
     rows.innerHTML = html;
