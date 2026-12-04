@@ -136,7 +136,7 @@ func TestCaptureDeletionFinishesWhenTheRequesterDisconnects(t *testing.T) {
 	if len(blobs.deleted) != 2 {
 		t.Errorf("deleted %d of 2 blobs", len(blobs.deleted))
 	}
-	entries, err := store.AuditLog(t.Context(), time.Now().Add(time.Hour), 0, 10, c.ID, c.Requester)
+	entries, err := store.AuditLog(t.Context(), nil, 0, 10, c.ID, c.Requester)
 	if err != nil || len(entries) != 1 || entries[0].Action != "capture.delete" {
 		t.Fatalf("deletion audit: %+v, %v", entries, err)
 	}
@@ -205,7 +205,7 @@ func TestRetentionPreservesCaptureKeptAfterExpiryScan(t *testing.T) {
 	if got, err := store.Capture(ctx, c.ID); err != nil || got.KeptBy != "admin" {
 		t.Errorf("capture after retention processed the stale candidate: kept by %q, error %v", got.KeptBy, err)
 	}
-	entries, err := store.AuditLog(ctx, time.Now().Add(time.Hour), 0, 10, c.ID, "retention")
+	entries, err := store.AuditLog(ctx, nil, 0, 10, c.ID, "retention")
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("expiry audit for a kept capture: %+v, %v", entries, err)
 	}
@@ -220,7 +220,7 @@ func TestRetentionPreservesCaptureKeptAfterExpiryScan(t *testing.T) {
 	if _, err := store.Capture(ctx, c.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("released capture after expiry: %v", err)
 	}
-	entries, err = store.AuditLog(ctx, time.Now().Add(time.Hour), 0, 10, c.ID, "retention")
+	entries, err = store.AuditLog(ctx, nil, 0, 10, c.ID, "retention")
 	if err != nil || len(entries) != 1 || entries[0].Action != expireAction {
 		t.Errorf("expiry audit after release: %+v, %v", entries, err)
 	}
@@ -346,7 +346,7 @@ func TestCommittedCaptureChangesAuditedAfterDisconnect(t *testing.T) {
 			if request.Err() == nil {
 				t.Fatal("fixture did not disconnect after commit")
 			}
-			entries, err := store.AuditLog(ctx, time.Now().Add(time.Hour), 0, 10, c.ID, user.Name)
+			entries, err := store.AuditLog(ctx, nil, 0, 10, c.ID, user.Name)
 			if err != nil || len(entries) != 1 || entries[0].Action != "capture."+change.action {
 				t.Fatalf("committed %s audit: %+v, %v", change.action, entries, err)
 			}

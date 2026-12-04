@@ -3,10 +3,12 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -81,7 +83,7 @@ func TestActiveCaptureListAndCountUsePairedSharedPlaces(t *testing.T) {
 	}
 	shared := []Place{{Cluster: east, Namespace: "one"}, {Cluster: west, Namespace: "two"}}
 	active := true
-	captures, err := store.Captures(ctx, reader, shared, time.Now().Add(time.Hour), 0, 10, nil, &active)
+	captures, err := store.Captures(ctx, reader, shared, nil, 0, 10, nil, &active)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,12 +111,12 @@ func TestASearchFindsACaptureInTheShortForm(t *testing.T) {
 	}
 	defer store.db.Exec(ctx, `DELETE FROM captures WHERE id = $1`, id)
 	for _, words := range [][]string{{"pcap"}, {"network", "traffic", "payments"}} {
-		found, err := store.Captures(ctx, who, nil, time.Now().Add(time.Hour), 0, 10, words, nil)
+		found, err := store.Captures(ctx, who, nil, nil, 0, 10, words, nil)
 		if err != nil || len(found) != 1 || found[0].ID != id {
 			t.Errorf("looking for %v: %v, %d captures", words, err, len(found))
 		}
 	}
-	if found, _ := store.Captures(ctx, who, nil, time.Now().Add(time.Hour), 0, 10, []string{"strace"}, nil); len(found) != 0 {
+	if found, _ := store.Captures(ctx, who, nil, nil, 0, 10, []string{"strace"}, nil); len(found) != 0 {
 		t.Errorf("it is found by a kind that it is not: %d", len(found))
 	}
 }
@@ -184,9 +186,44 @@ func TestCaptureSearchFindsDisplayedApprovalState(t *testing.T) {
 		}
 	}
 	for _, words := range [][]string{{"Awaiting", "approval"}, {"PendingApproval"}} {
-		found, err := store.Captures(ctx, requester, nil, time.Now().Add(time.Hour), 0, 10, words, nil)
+		found, err := store.Captures(ctx, requester, nil, nil, 0, 10, words, nil)
 		if err != nil || len(found) != 1 || found[0].ID != pending.ID {
 			t.Errorf("search %v returned %d captures, want just the one awaiting approval: %v", words, len(found), err)
 		}
 	}
+}
+
+func TestFirstPageIncludesRecordsAheadOfTheHubClock(t *testing.T) {
+	store := OpenTestStore(t)
+	ctx := t.Context()
+	id := uuid.NewString()
+	c := api.Capture{ID: id, Requester: id, State: api.StateCompleted}
+	if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	defer store.DeleteCapture(ctx, id)
+	if err := store.Audit(ctx, id, "capture.create", id, nil); err != nil {
+		t.Fatal(err)
+	}
+	c, err := store.Capture(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := Hub{Config: Config{Store: store}}
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(time.Until(c.CreatedAt.Add(-2 * time.Hour)))
+		for _, page := range []struct {
+			path string
+			list func(http.ResponseWriter, *http.Request, User) error
+		}{{"/api/captures?q=" + id, h.listCaptures}, {"/api/audit?actor=" + id, h.auditLog}} {
+			res := httptest.NewRecorder()
+			if err := page.list(res, httptest.NewRequestWithContext(t.Context(), "GET", page.path, nil), User{Admin: true}); err != nil {
+				t.Fatal(err)
+			}
+			var rows []json.RawMessage
+			if err := json.Unmarshal(res.Body.Bytes(), &rows); err != nil || len(rows) != 1 {
+				t.Errorf("%s returned %d rows, want the newly stored record: %v", page.path, len(rows), err)
+			}
+		}
+	})
 }
