@@ -1104,20 +1104,13 @@ func TestCaptureFlow(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	slices.SortFunc(atTimes, func(a, b api.Capture) int { return a.CreatedAt.Compare(b.CreatedAt) })
-	// What was counted and then not recorded can be counted again.
-	if n, err := store.FireWatchOnce(t.Context(), timedOnce.ID, "a key"); err != nil || n != 0 {
-		t.Fatal("counting a watch's event", n, err)
+	// Recording the future watch manually consumes its only slot.
+	if code, b := f.call("alice-token", "POST", "/api/watches/"+timedOnce.ID+"/record", nil); code != 201 {
+		t.Fatal("record the future watch", code, string(b))
 	}
-	if _, err := store.FireWatchOnce(t.Context(), timedOnce.ID, "a key"); err != hub.ErrNotFound {
-		t.Fatal("counting it twice", err)
+	if code, _ := f.call("alice-token", "POST", "/api/watches/"+timedOnce.ID+"/record", nil); code != 404 {
+		t.Fatal("record the exhausted watch", code)
 	}
-	if err := store.RefundWatch(t.Context(), timedOnce.ID, "a key"); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := store.FireWatchOnce(t.Context(), timedOnce.ID, "a key"); err != nil || n != 0 {
-		t.Fatal("counting it again after it was given back", n, err)
-	}
-	f.call("alice-token", "DELETE", "/api/watches/"+timedOnce.ID, nil)
 	// A time that cannot be recorded when it comes is tried again: here the
 	// cluster does not answer for a while.
 	code, later := watch("alice-token", api.WatchRequest{CaptureRequest: onCrash.CaptureRequest, When: api.Condition{Kind: api.OnTime, Params: map[string]string{"at": time.Now().Add(200 * time.Millisecond).UTC().Format(time.RFC3339Nano)}}})

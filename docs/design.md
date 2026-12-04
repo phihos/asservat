@@ -328,6 +328,8 @@ it. The other caller receives the usual response for a watch that has ended.
    it commits the count, the recording slot remains available for a retry.
    Once the hub has read the count, it finishes committing and recording
    even if the caller disconnects or the scheduling deadline expires.
+   The count, capture, tasks and audit entry commit together. Even when
+   triggers overlap, a failed recording leaves its slot available.
    The watch ends after it has recorded as often as asked, or when its
    creator or an administrator deletes it.
 

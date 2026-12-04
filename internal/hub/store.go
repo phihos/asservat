@@ -175,37 +175,54 @@ func insertCapture(ctx context.Context, db storeQueries, c api.Capture, retentio
 	return err
 }
 
-// A failed creation can be retried, including by a watch that refunds its
-// slot. Commit the tasks and their audit together before agents can see them.
-func (s *Store) recordCapture(ctx context.Context, c api.Capture, retention time.Duration, action string, ownApproval bool) (api.Capture, error) {
+// Commit the watch slot, capture, tasks and audit together before dispatch.
+func (s *Store) recordCapture(ctx context.Context, c api.Capture, retention time.Duration, eventKey string, ownApproval bool) (api.Capture, bool, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return api.Capture{}, err
+		return api.Capture{}, false, err
 	}
-	defer tx.Rollback(ctx)
+	finish := context.WithoutCancel(ctx)
+	defer tx.Rollback(finish)
+	action := "capture.request"
+	endedWatch := false
+	if c.Watch != "" {
+		action = "capture.trigger"
+		endedWatch, err = countTrigger(ctx, tx, c.Watch, eventKey)
+		if err != nil {
+			return api.Capture{}, false, err
+		}
+	}
+	// Once insertion starts, a disconnect must let the hub learn the outcome
+	// and deliver any committed work to agents.
+	ctx = finish
+	if endedWatch {
+		if _, err := tx.Exec(ctx, `DELETE FROM watches WHERE id = $1`, c.Watch); err != nil {
+			return api.Capture{}, false, err
+		}
+	}
 	if err := insertCapture(ctx, tx, c, retention); err != nil {
-		return api.Capture{}, err
+		return api.Capture{}, false, err
 	}
 	entry, err := insertAudit(ctx, tx, c.Requester, action, c.ID, c.CaptureRequest)
 	if err != nil {
-		return api.Capture{}, err
+		return api.Capture{}, false, err
 	}
 	entries := []AuditEntry{entry}
 	if ownApproval {
 		approval, err := insertAudit(ctx, tx, c.Requester, "capture.approve", c.ID, map[string]bool{"own": true})
 		if err != nil {
-			return api.Capture{}, err
+			return api.Capture{}, false, err
 		}
 		entries = append(entries, approval)
 	}
 	created, err := readCapture(ctx, tx, c.ID)
 	if err != nil {
-		return api.Capture{}, err
+		return api.Capture{}, false, err
 	}
 	if err := s.commitAudits(ctx, tx, entries...); err != nil {
-		return api.Capture{}, err
+		return api.Capture{}, false, err
 	}
-	return created, nil
+	return created, endedWatch, nil
 }
 
 const captureColumns = `c.id::text, c.number, c.requester, c.request, c.sensitive, c.state, c.message, c.approver, c.created_at, c.finished_at, c.expires_at, c.stopped_at, c.shared, c.approvals, c.kept_by, c.kept_reason,
@@ -997,46 +1014,22 @@ func (s *Store) Watch(ctx context.Context, id string) (api.Watch, []string, erro
 	return w, groups, err
 }
 
-// FireWatch counts one crash against the watch and reports how many remain,
-// or ErrNotFound if none did. The caller deletes the watch after its last
-// crash is recorded, or gives the crash back with RefundWatch.
-func (s *Store) FireWatch(ctx context.Context, id string) (int, error) {
-	return s.countWatch(ctx, `UPDATE watches SET remaining = remaining - 1 WHERE id = $1::uuid AND remaining > 0 RETURNING remaining`, id)
-}
-
-// FireWatchOnce is FireWatch for an event that can be told several times:
-// it counts the event, named by key, only the first time.
-func (s *Store) FireWatchOnce(ctx context.Context, id, key string) (int, error) {
-	return s.countWatch(ctx, `UPDATE watches SET remaining = remaining - 1, fired = fired || to_jsonb($2::text)
- WHERE id = $1::uuid AND remaining > 0 AND NOT fired ? $2 RETURNING remaining`, id, key)
-}
-
-// Read the new count before committing it. If the UPDATE reply is lost,
-// the transaction rolls back and the recording slot is still available.
-func (s *Store) countWatch(ctx context.Context, query string, args ...any) (int, error) {
-	tx, err := s.db.Begin(ctx)
-	if err != nil {
-		return 0, err
-	}
-	finish := context.WithoutCancel(ctx)
-	defer tx.Rollback(finish)
+// countTrigger runs in the capture transaction. An event with a key can
+// arrive more than once, but consumes a slot only on its first recording.
+func countTrigger(ctx context.Context, tx pgx.Tx, id, key string) (bool, error) {
 	var remaining int
-	err = tx.QueryRow(ctx, query, args...).Scan(&remaining)
+	var row pgx.Row
+	if key == "" {
+		row = tx.QueryRow(ctx, `UPDATE watches SET remaining = remaining - 1 WHERE id = $1 AND remaining > 0 RETURNING remaining`, id)
+	} else {
+		row = tx.QueryRow(ctx, `UPDATE watches SET remaining = remaining - 1, fired = fired || to_jsonb($2::text)
+ WHERE id = $1 AND remaining > 0 AND NOT fired ? $2 RETURNING remaining`, id, key)
+	}
+	err := row.Scan(&remaining)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, ErrNotFound
+		return false, ErrNotFound
 	}
-	if err != nil {
-		return 0, err
-	}
-	return remaining, tx.Commit(finish)
-}
-
-// RefundWatch gives a watch's count back for something that was counted
-// and then not recorded, and forgets its key, if it had one, so that it
-// can be counted again.
-func (s *Store) RefundWatch(ctx context.Context, id, key string) error {
-	_, err := s.db.Exec(ctx, `UPDATE watches SET remaining = remaining + 1, fired = fired - $2::text WHERE id = $1::uuid`, id, key)
-	return err
+	return remaining == 0, err
 }
 
 // A nil denial reason means approval. An empty reason is a valid denial.
