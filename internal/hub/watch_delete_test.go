@@ -60,3 +60,38 @@ func TestOnlyTheCallerThatDeletesAWatchIsAudited(t *testing.T) {
 		t.Fatalf("deletion audit actors %v, want only %s: %v", actors, owner.Name, err)
 	}
 }
+
+func TestWatchDeletionCanRetryAfterAuditFailure(t *testing.T) {
+	ctx := t.Context()
+	store := storeAcceptingOnlyAudit(t, "watch.create")
+	owner := User{Name: uuid.NewString()}
+	w := api.Watch{ID: uuid.NewString(), Requester: owner.Name, Remaining: 1, CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString(), Kind: api.KindLogs}, When: api.Condition{Kind: api.OnCrash}}
+	if err := store.CreateWatch(ctx, &w, nil); err != nil {
+		t.Fatal(err)
+	}
+	defer store.DeleteWatch(ctx, w.ID)
+	wake := make(chan struct{}, 1)
+	h := Hub{Config: Config{Store: store}, agents: newAgents(), scheduled: map[string]chan struct{}{w.Cluster: wake}}
+	node := h.agents.connect(w.Cluster, "node", "")
+	if err := h.Unwatch(ctx, owner, w.ID); err == nil {
+		t.Fatal("expected a deletion audit error")
+	}
+	active, err := store.ActiveWatches(ctx, w.Cluster)
+	if err != nil || len(active) != 1 || active[0].ID != w.ID || len(node) != 0 || len(wake) != 0 {
+		t.Fatalf("failed deletion left %d active watches, %d agent updates and %d scheduler updates: %v", len(active), len(node), len(wake), err)
+	}
+	if _, err := store.db.Exec(ctx, "DROP TABLE pg_temp.audit"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Unwatch(ctx, owner, w.ID); err != nil {
+		t.Fatal("retry:", err)
+	}
+	active, err = store.ActiveWatches(ctx, w.Cluster)
+	if err != nil || len(active) != 0 || len(node) != 1 || len(wake) != 1 {
+		t.Fatalf("retry left %d active watches, %d agent updates and %d scheduler updates: %v", len(active), len(node), len(wake), err)
+	}
+	var deletions int
+	if err := store.db.QueryRow(ctx, "SELECT count(*) FROM audit WHERE actor=$1 AND action='watch.delete' AND detail->>'id'=$2", owner.Name, w.ID).Scan(&deletions); err != nil || deletions != 1 {
+		t.Fatalf("deletion audits for the owner: %d, %v", deletions, err)
+	}
+}

@@ -1066,15 +1066,26 @@ func (s *Store) decideWatch(ctx context.Context, w *api.Watch, actor string, nee
 	return true, nil
 }
 
-// deleteUserWatch removes a watch its caller may end and identifies the cluster
-// to notify. Only the caller whose DELETE removed the row can audit its removal.
+// deleteUserWatch commits the authorized deletion and its audit together,
+// then returns the cluster whose agents need the updated watch list.
 func (s *Store) deleteUserWatch(ctx context.Context, id string, u User) (string, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	var cluster string
-	err := s.db.QueryRow(ctx, `DELETE FROM watches WHERE id = $1::uuid AND (requester = $2 OR $3) RETURNING cluster`, id, u.Name, u.Admin).Scan(&cluster)
+	err = tx.QueryRow(ctx, `DELETE FROM watches WHERE id = $1::uuid AND (requester = $2 OR $3) RETURNING cluster`, id, u.Name, u.Admin).Scan(&cluster)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrNotFound
 	}
-	return cluster, err
+	if err != nil {
+		return "", err
+	}
+	if err := s.commitAudited(ctx, tx, u.Name, "watch.delete", "", map[string]string{"id": id}); err != nil {
+		return "", err
+	}
+	return cluster, nil
 }
 
 func (s *Store) DeleteWatch(ctx context.Context, id string) error {
