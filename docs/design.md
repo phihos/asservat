@@ -370,7 +370,10 @@ its labels `namespace` and `cluster`, where it has them, must be the
 watch's. Its label `pod` names the pod to record; without it all pods of
 the workload are recorded. Alertmanager repeats a notification while the
 alert fires: one start of one alert (its fingerprint) is recorded once per
-watch. The capture's reason is the alert's `summary` or `description`. Who
+watch. If the hub or a cluster temporarily fails to record a firing, the hub
+continues handling the other alerts and returns HTTP 503. Alertmanager can
+retry the batch, and each watch skips firings it already recorded.
+The capture's reason is the alert's `summary` or `description`. Who
 holds the alert token can make these watches record, as their creators and
 only what they asked for.
 

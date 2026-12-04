@@ -50,6 +50,7 @@ func (h *Hub) alerts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	created := 0
+	retry := false
 	for _, alert := range notice.Alerts {
 		if alert.Status != "firing" {
 			continue
@@ -60,20 +61,28 @@ func (h *Hub) alerts(w http.ResponseWriter, r *http.Request) {
 				differs(alert.Labels["namespace"], watch.Namespace) || differs(alert.Labels["cluster"], watch.Cluster) {
 				continue
 			}
-			told := alert.Annotations["summary"]
-			if told == "" {
-				told = alert.Annotations["description"]
+			summary := alert.Annotations["summary"]
+			if summary == "" {
+				summary = alert.Annotations["description"]
 			}
 			// One firing of an alert is one start time of one fingerprint:
 			// Alertmanager repeats its notifications while the alert fires.
-			_, err := h.fire(r.Context(), watch.ID, alert.Fingerprint+"@"+alert.StartsAt, alert.Labels["pod"], api.OnAlert, "alert "+alert.Labels["alertname"]+" fires"+separated(": ", told))
+			_, err := h.fire(r.Context(), watch.ID, alert.Fingerprint+"@"+alert.StartsAt, alert.Labels["pod"], api.OnAlert, "alert "+alert.Labels["alertname"]+" fires"+separated(": ", summary))
 			switch {
 			case err == nil:
 				created++
 			case err != ErrNotFound: // not found: recorded before, or the watch has ended
+				if told(err).code >= 500 {
+					retry = true
+				}
 				slog.Warn("alert not recorded", "watch", watch.ID, "alert", alert.Labels["alertname"], "error", err)
 			}
 		}
+	}
+	if retry {
+		// Alertmanager can resend the batch. Each watch counts its firing only once.
+		fail(w, errStatus{http.StatusServiceUnavailable, "some alert captures could not be recorded"})
+		return
 	}
 	reply(w, map[string]int{"captures": created})
 }
