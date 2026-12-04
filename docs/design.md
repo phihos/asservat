@@ -1134,7 +1134,8 @@ namespace, workload, requester, reason, state (including the displayed
 “Awaiting approval”), a kind of evidence by its
 ID or by the name the console shows it under, or a pod. That is a scan of
 the table, which holds what the retention leaves: 5,000 captures are
-searched in under a tenth of a second. The console shows results and errors
+searched in under a tenth of a second in a local test with three pods per capture.
+The hub assembles each capture’s searchable text once and matches all the words literally against it. The console shows results and errors
 for the latest search. The same holds for those in
 progress and those that have ended (`state=active`, `state=done`): the hub
 tells them apart, among all captures. How many are in progress, the number

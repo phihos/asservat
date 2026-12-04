@@ -106,18 +106,21 @@ func TestASearchFindsACaptureInTheShortForm(t *testing.T) {
 	store := OpenTestStore(t)
 	id, who := uuid.NewString(), "finder-"+uuid.NewString()[:8]
 	if _, err := store.db.Exec(ctx, `INSERT INTO captures(id, requester, cluster, request, sensitive, state, expires_at) VALUES ($1, $2, 'c', $3, false, 'Completed', now() + interval '1 hour')`,
-		id, who, `{"cluster":"c","namespace":"payments","workload":"Deployment/api","kind":"pcap"}`); err != nil {
+		id, who, `{"cluster":"c","namespace":"payments","workload":"Deployment/api","kind":"pcap","reason":"50% api_worker C:\\temp"}`); err != nil {
 		t.Fatal(err)
 	}
 	defer store.db.Exec(ctx, `DELETE FROM captures WHERE id = $1`, id)
-	for _, words := range [][]string{{"pcap"}, {"network", "traffic", "payments"}} {
+	for _, words := range [][]string{{"pcap"}, {"network", "traffic", "payments"}, {"50%", "api_worker", `C:\temp`}} {
 		found, err := store.Captures(ctx, who, nil, nil, 0, 10, words, nil)
 		if err != nil || len(found) != 1 || found[0].ID != id {
 			t.Errorf("looking for %v: %v, %d captures", words, err, len(found))
 		}
 	}
-	if found, _ := store.Captures(ctx, who, nil, nil, 0, 10, []string{"strace"}, nil); len(found) != 0 {
-		t.Errorf("it is found by a kind that it is not: %d", len(found))
+	for _, word := range []string{"strace", "pay%ts", "pa_ments", `net\work`} {
+		found, err := store.Captures(ctx, who, nil, nil, 0, 10, []string{word}, nil)
+		if err != nil || len(found) != 0 {
+			t.Errorf("looking for absent literal %q: %v, %d captures", word, err, len(found))
+		}
 	}
 }
 
