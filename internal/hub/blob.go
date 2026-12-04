@@ -123,7 +123,6 @@ func encrypted(src io.Reader, key []byte) (*sealedReader, error) {
 	return &sealedReader{
 		source: bufio.NewReaderSize(src, chunkSize+1),
 		aead:   aead,
-		frame:  make([]byte, 4, 4+chunkSize+aead.Overhead()),
 	}, nil
 }
 
@@ -160,6 +159,10 @@ func (r *sealedReader) Read(p []byte) (int, error) {
 		}
 		r.auth.set(r.index, err == io.EOF)
 		r.index++
+		// The first chunk is full or final, so its frame serves the whole file.
+		if r.frame == nil {
+			r.frame = make([]byte, 4, 4+len(plain)+r.aead.Overhead())
+		}
 		r.pending = r.aead.Seal(r.frame, r.auth.nonce[:], plain, r.auth.final[:])
 		binary.BigEndian.PutUint32(r.pending[:4], uint32(len(r.pending)-4))
 		r.source.Discard(len(plain))

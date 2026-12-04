@@ -99,19 +99,25 @@ func TestEncryptionReusesItsBuffers(t *testing.T) {
 	}
 
 	// Small logs and pod snapshots share this path with multi-chunk recordings.
-	sealed.Reset()
-	if err := encrypt(&sealed, bytes.NewReader(plain[:960]), key); err != nil {
-		t.Fatal(err)
-	}
-	const reads = 8
+	const files = 8
 	if got := allocated(func() {
-		for range reads {
+		for range files {
+			sealed.Reset()
+			if err := encrypt(&sealed, bytes.NewReader(plain[:960]), key); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}); got >= files*2*chunkSize {
+		t.Errorf("sealing a 960-byte log allocated %d bytes per file, at least two full chunks", got/files)
+	}
+	if got := allocated(func() {
+		for range files {
 			if err := decrypt(t.Context(), io.Discard, bytes.NewReader(sealed.Bytes()), key); err != nil {
 				t.Fatal(err)
 			}
 		}
-	}); got >= reads*chunkSize {
-		t.Errorf("opening a 960-byte log allocated %d bytes per read, at least a full chunk", got/reads)
+	}); got >= files*chunkSize {
+		t.Errorf("opening a 960-byte log allocated %d bytes per read, at least a full chunk", got/files)
 	}
 }
 
