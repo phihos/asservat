@@ -681,6 +681,7 @@ const describe = c => (c.recordings || []).map(r => `<div>${esc(kindNames[r.kind
 const auditActions = {'capture.request': 'requested a capture', 'capture.approve': 'approved a capture', 'capture.deny': 'denied a capture', 'capture.cancel': 'withdrew a capture',
   'capture.stop': 'stopped a capture', 'capture.share': 'shared a capture', 'capture.unshare': 'stopped sharing a capture', 'capture.delete': 'deleted a capture', 'capture.expire': 'capture expired', 'capture.trigger': 'a watch recorded',
   'watch.create': 'created a watch', 'watch.approve': 'approved a watch', 'watch.delete': 'deleted a watch', 'watch.deny': 'refused a watch',
+  'artifact.headers': 'requested file headers', 'capture.headers': 'requested archive headers',
   'artifact.download': 'downloaded a file', 'capture.download': 'downloaded all files of a capture', 'capture.keep': 'kept a capture beyond the retention', 'capture.release': 'stopped keeping a capture', 'artifact.view': 'opened a file in a viewer', 'artifact.read': 'read a file over MCP', 'artifact.describe': 'had a core dump described again',
   'profile.discover': 'looked for profile endpoints', 'traffic.sample': 'sampled live traffic'};
 const auditPage = 100;

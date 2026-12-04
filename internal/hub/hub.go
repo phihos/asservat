@@ -1458,7 +1458,11 @@ func (h *Hub) download(w http.ResponseWriter, r *http.Request, u User) error {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", a.Size))
 		return errStatus{http.StatusRequestedRangeNotSatisfiable, "the file ends before this range"}
 	}
-	if err := h.Store.Audit(r.Context(), u.Name, "artifact.download", c.ID, map[string]string{"name": a.Name}); err != nil {
+	action := "artifact.download"
+	if r.Method == http.MethodHead {
+		action = "artifact.headers"
+	}
+	if err := h.Store.Audit(r.Context(), u.Name, action, c.ID, map[string]string{"name": a.Name}); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -1533,7 +1537,11 @@ func (h *Hub) downloadAll(w http.ResponseWriter, r *http.Request, u User) error 
 	if len(artifacts) == 0 {
 		return errStatus{http.StatusNotFound, "the capture has no files"}
 	}
-	if err := h.Store.Audit(r.Context(), u.Name, "capture.download", c.ID, map[string]int{"files": len(artifacts)}); err != nil {
+	action := "capture.download"
+	if r.Method == http.MethodHead {
+		action = "capture.headers"
+	}
+	if err := h.Store.Audit(r.Context(), u.Name, action, c.ID, map[string]int{"files": len(artifacts)}); err != nil {
 		return err
 	}
 	dir := fmt.Sprintf("capture-%04d", c.Number)

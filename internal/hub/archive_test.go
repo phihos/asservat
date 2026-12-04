@@ -126,6 +126,18 @@ func TestDownloadHeaders(t *testing.T) {
 			t.Errorf("another user received headers for %s: %d", path, res.StatusCode)
 		}
 	}
+	code, audit := f.call("root-token", "GET", "/api/audit?capture="+capture, nil)
+	if code != http.StatusOK {
+		t.Fatalf("capture audit: %d %s", code, audit)
+	}
+	for _, action := range []string{"artifact.headers", "capture.headers"} {
+		if bytes.Count(audit, []byte(`"action":"`+action+`"`)) != 1 {
+			t.Errorf("want one authorized %s entry in %s", action, audit)
+		}
+	}
+	if bytes.Contains(audit, []byte(`.download"`)) {
+		t.Error("header-only requests were recorded as evidence downloads")
+	}
 }
 
 type beforeArchiveRead struct {

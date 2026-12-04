@@ -1372,6 +1372,10 @@ if (adminToken) {
     if (!file) throw new Error('no small file to download for an entry');
     const download = `await (await fetch(${JSON.stringify(file)}, {headers: {Authorization: 'Bearer ' + sessionStorage.getItem('token')}})).arrayBuffer()`;
     const top = () => run(`return document.querySelector('#auditRows tr')?.dataset.entry || ''`);
+    for (const [url, label] of [[file, 'requested file headers'], [file.split('/artifacts/')[0] + '/archive', 'requested archive headers']]) {
+      await run(`await fetch(${JSON.stringify(url)}, {method: 'HEAD', headers: {Authorization: 'Bearer ' + sessionStorage.getItem('token')}})`);
+      await until(label, `return document.querySelector('#auditRows tr td:nth-child(3)')?.textContent === ${JSON.stringify(label)}`, 10);
+    }
     const first = await top();
     await run(download);
     await until('the new entry on top', `return (document.querySelector('#auditRows tr')?.dataset.entry || '') !== ${JSON.stringify(first)}`, 10);
