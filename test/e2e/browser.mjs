@@ -1374,6 +1374,28 @@ if (adminToken) {
       } finally { window.fetch = real; auditLive = true; }`);
     if (result !== JSON.stringify(['Resume · at least 100 new entries', 2, 100, 101, false])) throw new Error('audit burst: ' + result);
   });
+  await check('desk: changing the audit filter removes rows from the previous filter', async () => {
+    await open(hub + '/?synthetic-audit-filter#audit');
+    await until('the console', `return formRestored && $('loading').hidden`);
+    await run(`const old = Array.from({length:auditPage}, (_, i) => ({id:auditPage-i, actor:i ? 'bob' : 'alice', action:'capture.stop'}));
+      showAuditPage(old, true);
+      const real = window.fetch;
+      window.fetch = (url, ...args) => {
+        if (!String(url).startsWith('/api/audit?') || !String(url).includes('actor=alice')) return real(url, ...args);
+        window.fetch = real;
+        return Promise.resolve(Response.json({error:'fixture unavailable'}, {status:503}));
+      };
+      document.querySelector('#auditRows .who').click();`);
+    await until('the audit error', `return $('auditProblem').textContent === 'fixture unavailable'`);
+    const result = await run(`const afterError = [$('auditRows').children.length, $('auditOlderLine').hidden];
+      const real = window.fetch;
+      try {
+        window.fetch = async () => Response.json([{id:101, actor:'alice', action:'capture.stop'}]);
+        await takeAudit();
+        return [afterError, [...$('auditRows').children].map(row => row.dataset.entry)];
+      } finally { window.fetch = real; }`);
+    if (JSON.stringify(result) !== JSON.stringify([[0,true], ['101']])) throw new Error('audit rows after a filter change: ' + JSON.stringify(result));
+  });
   await check('desk: older audit entries follow the page still on screen', async () => {
     await open(hub + '/?synthetic-audit-cursor#audit');
     await until('the console', `return formRestored && $('loading').hidden`);

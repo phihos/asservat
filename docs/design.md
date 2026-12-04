@@ -1379,7 +1379,8 @@ files asks first.
   one capture or one person: the log is narrowed to either (`capture` and
   `actor` of the request; on the page from an open capture's "Audit log of
   this capture" and from a name in the log), and says what it is narrowed
-  to. When loading older entries, the console appends them only if they
+  to. Changing the filter clears the old rows and their pagination cursor
+  before loading the new results. When loading older entries, the console appends them only if they
   continue from the oldest entry still displayed. The page follows what happens:
   the hub hints at every entry on the console's stream of events, and the
   new entries go on top, until **Pause** holds the list still to be read;
