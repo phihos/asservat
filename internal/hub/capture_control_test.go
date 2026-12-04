@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -139,6 +140,87 @@ func TestCaptureDeletionFinishesWhenTheRequesterDisconnects(t *testing.T) {
 	entries, err := store.AuditLog(t.Context(), nil, 0, 10, c.ID, c.Requester)
 	if err != nil || len(entries) != 1 || entries[0].Action != "capture.delete" {
 		t.Fatalf("deletion audit: %+v, %v", entries, err)
+	}
+}
+
+func TestFailedCaptureDeletionKeepsRecordedEvidence(t *testing.T) {
+	for _, action := range []string{"capture.delete", expireAction} {
+		t.Run(action, func(t *testing.T) {
+			ctx := t.Context()
+			store := storeAcceptingOnlyAudit(t, "capture.request")
+			blobs := DirBlobs(t.TempDir())
+			h := Hub{Config: Config{Store: store, Blobs: blobs, MasterKey: make([]byte, 32)}, agents: newAgents()}
+			c := api.Capture{ID: uuid.NewString(), Requester: uuid.NewString(), State: api.StateRunning,
+				CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString()}, Tasks: []api.Task{{Pod: "pod", Node: "node", State: api.StateRunning}}}
+			if err := store.CreateCapture(ctx, c, -time.Hour); err != nil {
+				t.Fatal(err)
+			}
+			defer store.DeleteCapture(ctx, c.ID)
+			node := h.agents.connect(c.Cluster, "node", "")
+			const content = "synthetic recording"
+			a, err := h.keep(ctx, "pod/fixture.log", strings.NewReader(content))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if added, err := store.AddArtifact(ctx, c.ID, a); !added || err != nil {
+				t.Fatalf("add evidence: %v, %v", added, err)
+			}
+			actor := c.Requester
+			if action == expireAction {
+				actor = "retention"
+			}
+			remove := func() error {
+				if action == expireAction {
+					return h.remove(ctx, c.ID, actor, action)
+				}
+				req := httptest.NewRequestWithContext(ctx, "DELETE", "/api/captures/"+c.ID, nil)
+				req.SetPathValue("id", c.ID)
+				return h.deleteCapture(httptest.NewRecorder(), req, User{Name: c.Requester})
+			}
+			if err := remove(); err == nil {
+				t.Fatal("expected a deletion audit error")
+			}
+			got, file, err := h.visibleArtifact(ctx, User{Name: c.Requester}, c.ID, a.Name)
+			if err != nil || got.State != api.StateRunning || len(node) != 0 {
+				t.Errorf("after failed deletion: state=%q, agent commands=%d, error=%v", got.State, len(node), err)
+			}
+			var data strings.Builder
+			if err == nil {
+				if err := h.plain(ctx, file, &data); err != nil || data.String() != content {
+					t.Errorf("read evidence after failed deletion: %q, %v", data.String(), err)
+				}
+			}
+			if err := blobs.Head(ctx, a.Blob); err != nil {
+				t.Errorf("encrypted evidence after failed deletion: %v", err)
+			}
+			if action == expireAction {
+				due, _, err := store.Expired(ctx)
+				if err != nil || !slices.Contains(due, c.ID) {
+					t.Fatalf("expiry retry candidate missing: %v, %v", due, err)
+				}
+			}
+			if _, err := store.db.Exec(ctx, "DROP TABLE pg_temp.audit"); err != nil {
+				t.Fatal(err)
+			}
+			if err := remove(); err != nil {
+				t.Fatal("retry:", err)
+			}
+			if _, err := store.Capture(ctx, c.ID); !errors.Is(err, ErrNotFound) {
+				t.Errorf("capture after retry: %v", err)
+			}
+			if err := blobs.Head(ctx, a.Blob); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("encrypted evidence after retry: %v", err)
+			}
+			if len(node) != 1 {
+				t.Errorf("agent commands: %d", len(node))
+			} else if cmd := <-node; cmd.Type != "cancel" || cmd.ID != c.ID {
+				t.Errorf("agent command: %+v", cmd)
+			}
+			entries, err := store.AuditLog(ctx, nil, 0, 10, c.ID, actor)
+			if err != nil || len(entries) != 1 || entries[0].Action != action {
+				t.Errorf("deletion audit: %+v, %v", entries, err)
+			}
+		})
 	}
 }
 

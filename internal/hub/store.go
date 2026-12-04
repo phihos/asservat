@@ -755,7 +755,7 @@ func (s *Store) archiveArtifacts(ctx context.Context, capture string) ([]storedA
 
 // DeleteCapture removes a capture and returns the blobs to delete.
 func (s *Store) DeleteCapture(ctx context.Context, id string) ([]string, error) {
-	deleted, err := s.deleteCapture(ctx, id, false)
+	deleted, err := s.deleteCapture(ctx, id, "", "")
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
 	}
@@ -767,20 +767,20 @@ type deletedCapture struct {
 	nodes, blobs []string
 }
 
-func (s *Store) deleteCapture(ctx context.Context, id string, onlyExpired bool) (deletedCapture, error) {
+func (s *Store) deleteCapture(ctx context.Context, id, actor, action string) (deletedCapture, error) {
 	var deleted deletedCapture
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return deletedCapture{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	// The row lock waits for uploads that are recording an artifact, so the
 	// list below is complete; later ones find no capture and delete their blob.
 	// Expiry normally removes finished captures. Only an expiry with open work
 	// needs node names; a user deletion cancels on all of the capture's nodes.
 	err = tx.QueryRow(ctx, `SELECT cluster, CASE WHEN NOT $2 OR state IN ('Queued','Running') THEN
  ARRAY(SELECT DISTINCT node FROM tasks WHERE capture_id = c.id AND (NOT $2 OR state IN ('Queued','Running'))) END
- FROM captures c WHERE id = $1::uuid AND (NOT $2::boolean OR expires_at <= now()) FOR UPDATE`, id, onlyExpired).Scan(&deleted.cluster, &deleted.nodes)
+ FROM captures c WHERE id = $1::uuid AND (NOT $2::boolean OR expires_at <= now()) FOR UPDATE`, id, action == expireAction).Scan(&deleted.cluster, &deleted.nodes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return deletedCapture{}, ErrNotFound
 	}
@@ -800,7 +800,12 @@ func (s *Store) deleteCapture(ctx context.Context, id string, onlyExpired bool) 
 	}
 	// Once the delete is ready, learn whether it committed so the caller
 	// can remove its blobs even if the client disconnects during commit.
-	return deleted, tx.Commit(context.WithoutCancel(ctx))
+	if action != "" {
+		err = s.commitAudited(ctx, tx, actor, action, id, nil)
+	} else {
+		err = tx.Commit(context.WithoutCancel(ctx))
+	}
+	return deleted, err
 }
 
 // Expired returns the captures due by the database's clock and the local
