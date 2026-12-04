@@ -1755,9 +1755,9 @@ await check('desk: the search of the captures asks the hub', async () => {
   if (!asked.names) throw new Error('the console and the hub name the kinds of evidence differently');
   // The console says times as the reader's clock has them; the files say them in UTC. A time in the list says
   // on request what it is in UTC, so that a capture is found in its files without reckoning.
-  const times = JSON.parse(await run(`const t = document.querySelector('.capture .when time'); return JSON.stringify(t ? {title: t.title, iso: t.dateTime, text: t.innerText} : {})`));
-  if (times.iso !== undefined && (!/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC/.test(times.title) || !times.title.startsWith(times.iso.slice(0, 10)) || !times.text)) throw new Error('the time of a capture: ' + JSON.stringify(times));
-  if (times.iso === undefined && await run(`return document.querySelectorAll('.capture').length`)) throw new Error('the time of a capture does not say what it is in UTC');
+  await until('unfiltered captures', `return !!document.querySelector('#captures .capture')`);
+  const times = await run(`const t = document.querySelector('#captures .capture .when time'); return t && {title: t.title, iso: t.dateTime, text: t.innerText}`);
+  if (!times || !/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC/.test(times.title) || !times.title.startsWith(times.iso.slice(0, 10)) || !times.text) throw new Error('the time of a capture: ' + JSON.stringify(times));
   // The three lists say their times through one function: what it makes of a time, and of what is none.
   const made = JSON.parse(await run(`const of = t => { const e = document.createElement('div'); e.innerHTML = clock(t); const time = e.querySelector('time'); return time ? [time.dateTime, time.title, time.innerText] : [e.innerHTML]; };
     return JSON.stringify({is: of('2026-11-29T13:02:22.5Z'), none: of(undefined), odd: of('yesterday'), lists: ['#auditRows td.when time, #auditRows td.when:empty', '#watches td time'].map(q => document.querySelectorAll(q).length)})`));

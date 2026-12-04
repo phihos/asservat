@@ -706,14 +706,21 @@ func (s *Store) deleteCapture(ctx context.Context, id string, onlyExpired bool) 
 	return deleted, tx.Commit(context.WithoutCancel(ctx))
 }
 
-// Expired returns the captures whose retention has ended and the next expiry
-// after now, if any.
+// Expired returns the captures due by the database's clock and the local
+// wakeup for the next expiry, if any.
 func (s *Store) Expired(ctx context.Context) (ids []string, next *time.Time, err error) {
 	// Schedule the wakeup first. A capture coming due between these reads
 	// will be selected below or already have a wakeup scheduled for it.
-	err = s.db.QueryRow(ctx, `SELECT min(expires_at) FROM captures WHERE expires_at > now()`).Scan(&next)
+	scanStart := time.Now()
+	var databaseNow time.Time
+	err = s.db.QueryRow(ctx, `SELECT now(), min(expires_at) FROM captures WHERE expires_at > now()`).Scan(&databaseNow, &next)
 	if err != nil {
 		return nil, nil, err
+	}
+	if next != nil {
+		// Expiry is checked by PostgreSQL. Carry its remaining interval onto
+		// the hub's monotonic clock so clock skew does not delay or spin the timer.
+		*next = scanStart.Add(next.Sub(databaseNow))
 	}
 	rows, err := s.db.Query(ctx, `SELECT id::text FROM captures WHERE expires_at <= now()`)
 	if err != nil {
