@@ -2118,6 +2118,11 @@ await check('desk: trouble on the way to the hub is said in plain words', async 
   const said = async answer => run(`const real = window.fetch; window.fetch = ${answer};
     try { await guard(loadCaptures, 'capturesProblem')(); } finally { window.fetch = real; }
     return JSON.stringify({problem: document.getElementById('capturesProblem').innerText, login: !document.getElementById('login').hidden, at: document.getElementById('loginProblem')?.innerText || ''})`).then(JSON.parse);
+  const interrupted = await said(`() => Promise.resolve(new Response(new ReadableStream({
+    start(controller) { controller.error(new TypeError('response stream interrupted')); }
+  })))`);
+  if (!/cannot be reached/.test(interrupted.problem) || !await run(`return !$('away').hidden`))
+    throw new Error('an interrupted response body showed ' + JSON.stringify(interrupted));
   const away = await said(`() => Promise.reject(new TypeError('Failed to fetch'))`);
   if (!/cannot be reached/.test(away.problem) || /Failed to fetch/.test(away.problem)) throw new Error(`with the hub out of reach the console says "${away.problem}"`);
   const gateway = await said(`() => Promise.resolve(new Response('<html><body><h1>503 Service Unavailable</h1></body></html>', {status: 503, headers: {'Content-Type': 'text/html'}}))`);

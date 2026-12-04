@@ -10,15 +10,15 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '
 const unreachable = 'The hub cannot be reached. Check your connection; the page follows again when it is back.';
 async function call(method, path, body) {
   // Without a token the browser's single sign-on session applies.
-  let res;
+  let res, text;
   try {
     res = await fetch(path, {method, headers: {...(token() ? {Authorization: 'Bearer ' + token()} : {}), ...(body ? {'Content-Type': 'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});
+    text = await res.text();
   } catch {
     // The browser's own words for this differ and say little ("Failed to fetch").
     lost();
     throw new Error(unreachable);
   }
-  const text = await res.text();
   // What is no JSON is not the hub's answer but that of something before it, as a gateway's page while the hub restarts.
   let data = null, foreign = false;
   try { data = text ? JSON.parse(text) : null; } catch { foreign = true; }

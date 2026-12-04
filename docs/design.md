@@ -195,7 +195,8 @@ capture. A start of the page that takes longer than a moment says that it
 loads, and a quick one says nothing. When the hub cannot be reached, because
 the line dropped or the hub restarts, the page says so by itself: it learns
 of it from the stream of events that breaks, from the browser, and from a
-request that does not get through. No event tells when the hub is back, so
+request that does not get through, including a response interrupted after
+its headers arrive. No event tells when the hub is back, so
 the page asks every three seconds until it is answered; then it follows
 the events again and has anew what it missed. Leaving the console releases
 its event stream, even if the browser caches the page for Back. Returning
