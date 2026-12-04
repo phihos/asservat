@@ -70,3 +70,19 @@ func TestClosingViewStopsDecryptingVolumeArtifact(t *testing.T) {
 		t.Fatalf("after closing the view: decrypted %d bytes, error %v; want one chunk and cancellation", view.written, err)
 	}
 }
+
+func TestViewerBufferUsesTheRecordedFileSize(t *testing.T) {
+	h := Hub{Config: Config{Blobs: DirBlobs(t.TempDir()), MasterKey: make([]byte, 32)}}
+	content := bytes.Repeat([]byte("x"), 4<<20+1)
+	a, err := h.keep(t.Context(), "pod/cpu.pprof", bytes.NewReader(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := h.inMemory(t.Context(), a)
+	if err != nil || !bytes.Equal(plain.Bytes(), content) {
+		t.Fatalf("read stored profile: %v", err)
+	}
+	if spare := plain.Cap() - plain.Len(); spare > chunkSize {
+		t.Fatalf("buffer for %d recorded bytes kept %d additional bytes", plain.Len(), spare)
+	}
+}

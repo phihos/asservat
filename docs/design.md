@@ -1014,7 +1014,9 @@ it. The tools the hub starts take no code from its work directory.
 A file's own word of its sizes is not taken for memory: the hub reads a
 heap dump's records as their bytes arrive, holds at most 256 MiB of a
 profile or a core's description in memory (also of a compressed profile
-as it unpacks) and tells the reader to download what is larger. What it
+as it unpacks) and tells the reader to download what is larger. When reading
+a profile or core description into memory, the hub sizes the decryption
+destination from the byte count it recorded at upload. What it
 had decrypted into its work directory goes when it starts, in case it was
 killed with files open.
 
