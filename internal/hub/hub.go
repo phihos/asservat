@@ -736,23 +736,17 @@ func (h *Hub) record(ctx context.Context, u User, in api.CaptureRequest, pods []
 	// Once insertion starts, a disconnect must let the hub learn the outcome,
 	// audit the capture and send its tasks to already connected agents.
 	ctx = context.WithoutCancel(ctx)
-	if err := h.Store.CreateCapture(ctx, c, h.Retention); err != nil {
+	ownApproval := c.Sensitive && len(c.Approvals) > 0 && approver == ""
+	created, err := h.Store.recordCapture(ctx, c, h.Retention, action, ownApproval)
+	if err != nil {
 		return api.Capture{}, err
-	}
-	if err := h.Store.Audit(ctx, u.Name, action, c.ID, in); err != nil {
-		return api.Capture{}, err
-	}
-	if c.Sensitive && len(c.Approvals) > 0 && approver == "" {
-		if err := h.Store.Audit(ctx, u.Name, "capture.approve", c.ID, map[string]bool{"own": true}); err != nil {
-			return api.Capture{}, err
-		}
 	}
 	if c.State == api.StateQueued {
 		h.dispatch(c)
 	}
 	h.notify(c.ID)
 	h.Wake()
-	return h.Store.Capture(ctx, c.ID)
+	return created, nil
 }
 
 // Wake makes the retention loop look for the next expiry again.
