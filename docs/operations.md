@@ -52,6 +52,19 @@ that backup. If retention, an operator, or a new core description removes a
 blob between the dump and the evidence copy, the restored database can list
 a file that the backup cannot supply.
 
+Start each backup attempt in a new directory on the backup host. Retain the
+saved master key for restore along with the
+previous verified dump and its matching evidence snapshot or archive until
+you have checked the new set. If a command fails, discard the incomplete
+set and retry in a fresh directory.
+
+```sh
+backup_dir=$(mktemp -d ./asservat-backup.XXXXXXXX) && cd "$backup_dir"
+```
+
+Continue in that directory only if the command succeeded. The export
+commands below refuse to overwrite an existing dump or archive.
+
 For a consistent recovery point, schedule a maintenance window, finish active
 recordings, then stop the hub and wait for its pod to exit:
 
@@ -63,7 +76,9 @@ kubectl -n <namespace> wait --for=delete pod -l app.kubernetes.io/instance=<rele
 With the hub stopped, dump PostgreSQL. For the chart's database:
 
 ```sh
-kubectl -n <namespace> exec <release>-postgres-0 -- pg_dump -U asservat asservat > asservat.sql
+(set -C
+  kubectl -n <namespace> exec <release>-postgres-0 -- pg_dump -U asservat asservat > asservat.sql
+)
 ```
 
 Take a backup of PVC `<release>-evidence` with your volume backup tool, or
@@ -80,7 +95,9 @@ If taking a **live** volume backup, run the dump first, then copy the files
 from the running hub. This method needs the completeness check below:
 
 ```sh
-kubectl -n <namespace> exec deploy/<release>-hub -- bash -o pipefail -c 'cd /data && find . -maxdepth 1 -type f -printf "%f\0" | tar -cf - --null -T -' > evidence.tar
+(set -C
+  kubectl -n <namespace> exec deploy/<release>-hub -- bash -o pipefail -c 'cd /data && find . -maxdepth 1 -type f -printf "%f\0" | tar -cf - --null -T -' > evidence.tar
+)
 ```
 
 Restore the SQL dump into a disposable database. For the tar produced above,
