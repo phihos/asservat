@@ -138,10 +138,20 @@ master_key=$(base64 -d < master-key.b64) &&
     meta.helm.sh/release-name=<release> meta.helm.sh/release-namespace=<namespace>
 ```
 
-2. Install the chart with your values:
+2. Keep user traffic off the new installation until recovery finishes. Install the chart with your values:
 
 ```sh
 helm install <release> charts/asservat -n <namespace> -f values.yaml
+```
+
+   For a tar backup, wait for the fresh hub and extract the archive through
+   its mounted volume **before loading the database dump**. Stop here if
+   extraction fails. When the recovered database first opens, retention can
+   immediately delete evidence that expired during downtime.
+
+```sh
+kubectl -n <namespace> rollout status deploy/<release>-hub &&
+  kubectl -n <namespace> exec -i deploy/<release>-hub -- tar -C /data -xf - < evidence.tar
 ```
 
 3. Stop the hub and load the dump into a database that is empty. The hub
@@ -160,14 +170,13 @@ kubectl -n <namespace> scale deploy/<release>-hub --replicas=0 &&
    rolls back the import. Keep the hub stopped while correcting the error.
 
 4. For a volume snapshot or bucket backup, restore the evidence to the
-   configured storage before starting the hub. For a tar backup, start the hub
-   and extract it through the mounted volume as shown below. Wait for extraction
-   to finish before allowing users to download evidence:
+   configured storage while the hub is stopped. Once both the evidence
+   and the database are in place, start the hub and resume traffic after
+   the rollout succeeds:
 
 ```sh
-kubectl -n <namespace> scale deploy/<release>-hub --replicas=1
-kubectl -n <namespace> rollout status deploy/<release>-hub
-kubectl -n <namespace> exec -i deploy/<release>-hub -- tar -C /data -xf - < evidence.tar  # tar backups only
+kubectl -n <namespace> scale deploy/<release>-hub --replicas=1 &&
+  kubectl -n <namespace> rollout status deploy/<release>-hub
 ```
 
 Evidence is deleted when its retention ends (`hub.retention`, 7 days by

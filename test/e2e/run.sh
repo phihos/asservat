@@ -1009,6 +1009,7 @@ hub -n asservat create secret generic asservat-hub --from-literal=master-key="$m
 hub -n asservat label secret asservat-hub app.kubernetes.io/managed-by=Helm >/dev/null
 hub -n asservat annotate secret asservat-hub meta.helm.sh/release-name=asservat meta.helm.sh/release-namespace=asservat >/dev/null
 install_hub --set "$edge_cluster"
+hub -n asservat exec -i deploy/asservat-hub -- tar -C /data -xf - <"$WORK/evidence.tar"
 hub -n asservat scale deploy/asservat-hub --replicas=0 >/dev/null
 hub -n asservat wait --for=delete pod -l app.kubernetes.io/component=hub --timeout=60s >/dev/null
 hub -n asservat exec asservat-postgres-0 -- psql -q -U asservat postgres -c 'DROP DATABASE asservat'
@@ -1021,13 +1022,23 @@ LC_ALL=C sort -u -o "$WORK/indexed-blobs" "$WORK/indexed-blobs"
 tar -tf "$WORK/evidence.tar" | LC_ALL=C sort -u >"$WORK/archived-blobs"
 LC_ALL=C comm -23 "$WORK/indexed-blobs" "$WORK/archived-blobs" >"$WORK/missing-blobs"
 [ ! -s "$WORK/missing-blobs" ] || fail "the evidence backup is missing $(wc -l <"$WORK/missing-blobs") indexed blobs"
+# Model a second capture whose retention elapsed while the installation was offline.
+expired_blob=$(hub -n asservat exec asservat-postgres-0 -- psql -XAt -U asservat asservat -v ON_ERROR_STOP=1 -c "
+  WITH expired AS (
+    UPDATE captures SET expires_at = now() WHERE id = (
+      SELECT capture_id FROM artifacts WHERE capture_id <> '$id' LIMIT 1
+    ) RETURNING id
+  )
+  SELECT blob FROM artifacts JOIN expired ON capture_id = expired.id LIMIT 1")
+[ -n "$expired_blob" ] || fail "the restore drill needs a second capture with evidence"
 hub -n asservat scale deploy/asservat-hub --replicas=1 >/dev/null
 hub -n asservat rollout status deploy/asservat-hub --timeout=120s >/dev/null
-hub -n asservat exec -i deploy/asservat-hub -- tar -C /data -xf - <"$WORK/evidence.tar"
 forward_hub
 [ "$(ok "$ALICE" GET "/api/captures/$id" | jq -c '[.number, .artifacts[0].name, .artifacts[0].sha256]')" = "$kept" ] || fail "the restored hub does not know the capture"
 fetch "$ALICE" "$id" "$file" "$WORK/restored"
 [ "$(sha256sum <"$WORK/restored" | cut -d' ' -f1)" = "$(jq -r '.[2]' <<<"$kept")" ] || fail "the restored file is not the one that was recorded"
+
+hub -n asservat exec deploy/asservat-hub -- test ! -e "/data/$expired_blob" || fail "the restore left expired evidence on the volume"
 
 log "PASS"
 ls -l "$WORK"/pod.json "$WORK"/web.log "$WORK"/capture.pcap "$WORK"/web.strace "$WORK"/core.web "$WORK"/crash.pcap "$WORK"/crash.log
