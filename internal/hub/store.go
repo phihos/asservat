@@ -876,24 +876,34 @@ func (s *Store) Watch(ctx context.Context, id string) (api.Watch, []string, erro
 // or ErrNotFound if none did. The caller deletes the watch after its last
 // crash is recorded, or gives the crash back with RefundWatch.
 func (s *Store) FireWatch(ctx context.Context, id string) (int, error) {
-	var remaining int
-	err := s.db.QueryRow(ctx, `UPDATE watches SET remaining = remaining - 1 WHERE id = $1::uuid AND remaining > 0 RETURNING remaining`, id).Scan(&remaining)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, ErrNotFound
-	}
-	return remaining, err
+	return s.countWatch(ctx, `UPDATE watches SET remaining = remaining - 1 WHERE id = $1::uuid AND remaining > 0 RETURNING remaining`, id)
 }
 
 // FireWatchOnce is FireWatch for an event that can be told several times:
 // it counts the event, named by key, only the first time.
 func (s *Store) FireWatchOnce(ctx context.Context, id, key string) (int, error) {
+	return s.countWatch(ctx, `UPDATE watches SET remaining = remaining - 1, fired = fired || to_jsonb($2::text)
+ WHERE id = $1::uuid AND remaining > 0 AND NOT fired ? $2 RETURNING remaining`, id, key)
+}
+
+// Read the new count before committing it. If the UPDATE reply is lost,
+// the transaction rolls back and the recording slot is still available.
+func (s *Store) countWatch(ctx context.Context, query string, args ...any) (int, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	finish := context.WithoutCancel(ctx)
+	defer tx.Rollback(finish)
 	var remaining int
-	err := s.db.QueryRow(ctx, `UPDATE watches SET remaining = remaining - 1, fired = fired || to_jsonb($2::text)
- WHERE id = $1::uuid AND remaining > 0 AND NOT fired ? $2 RETURNING remaining`, id, key).Scan(&remaining)
+	err = tx.QueryRow(ctx, query, args...).Scan(&remaining)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrNotFound
 	}
-	return remaining, err
+	if err != nil {
+		return 0, err
+	}
+	return remaining, tx.Commit(finish)
 }
 
 // RefundWatch gives a watch's count back for something that was counted
