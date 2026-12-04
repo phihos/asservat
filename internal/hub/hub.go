@@ -1447,15 +1447,23 @@ func (h *Hub) download(w http.ResponseWriter, r *http.Request, u User) error {
 	if blob != nil {
 		defer blob.Close()
 	}
+	// A download that broke off is taken up where it stopped: a core has
+	// gigabytes. The file's checksum tells a client that it is the same file.
+	etag := `"` + a.SHA256 + `"`
+	from, to, ranged := byteRange(r.Header.Get("Range"), a.Size)
+	if match := r.Header.Get("If-Range"); match != "" && match != etag {
+		ranged = false
+	}
+	if r.Method == http.MethodGet && ranged && from >= a.Size {
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", a.Size))
+		return errStatus{http.StatusRequestedRangeNotSatisfiable, "the file ends before this range"}
+	}
 	if err := h.Store.Audit(r.Context(), u.Name, "artifact.download", c.ID, map[string]string{"name": a.Name}); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", path.Base(a.Name)))
 	w.Header().Set("X-Checksum-Sha256", a.SHA256)
-	// A download that broke off is taken up where it stopped: a core has
-	// gigabytes. The file's checksum tells a client that it is the same file.
-	etag := `"` + a.SHA256 + `"`
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("ETag", etag)
 	// Range applies to GET. HEAD reports the complete file's metadata.
@@ -1463,17 +1471,9 @@ func (h *Hub) download(w http.ResponseWriter, r *http.Request, u User) error {
 		w.Header().Set("Content-Length", strconv.FormatInt(a.Size, 10))
 		return nil
 	}
-	from, to, ranged := byteRange(r.Header.Get("Range"), a.Size)
-	if match := r.Header.Get("If-Range"); match != "" && match != etag {
-		ranged = false
-	}
 	var out io.Writer = w
 	var asked *window
-	switch {
-	case ranged && from >= a.Size:
-		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", a.Size))
-		return errStatus{http.StatusRequestedRangeNotSatisfiable, "the file ends before this range"}
-	case ranged:
+	if ranged {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", from, to, a.Size))
 		w.Header().Set("Content-Length", strconv.FormatInt(to-from+1, 10))
 		w.WriteHeader(http.StatusPartialContent)
@@ -1483,7 +1483,7 @@ func (h *Hub) download(w http.ResponseWriter, r *http.Request, u User) error {
 		// and a core's holes are passed over at once.
 		asked = &window{w: w, skip: from, max: to - from + 1}
 		out = asked
-	default:
+	} else {
 		w.Header().Set("Content-Length", strconv.FormatInt(a.Size, 10))
 	}
 	// The reading ends with the part: by then all of it is written, whatever the reader makes of being stopped.

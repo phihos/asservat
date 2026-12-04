@@ -1157,7 +1157,9 @@ so that among a hundred they are not looked for. A
 download that broke off is taken up where it stopped: the hub sends the
 rest of a file from the byte a client names (`Range: bytes=<n>-`, as
 `curl -C -` and browsers send it) and names the file's checksum as its
-`ETag`, so that a client knows it is the same file. A stored file is read
+`ETag`, so that a client knows it is the same file. If the requested range starts at or beyond the end,
+the hub returns HTTP 416 with the current size. The error carries no attachment
+filename or evidence checksum and creates no download audit entry. A stored file is read
 from its beginning for that, since it is encrypted piece after piece; what
 is left out costs the hub time and the connection nothing. A
 capture with several files also goes home in one piece
