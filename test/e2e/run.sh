@@ -140,6 +140,7 @@ for c in "$HUB" "$EDGE"; do
   kind get clusters 2>/dev/null | grep -qx "$c" || kind create cluster --name "$c" --wait 120s $([ -f "$WORK/$c.yaml" ] && echo "--config $WORK/$c.yaml") >/dev/null
   kind load image-archive "$WORK/image.tar" --name "$c" >/dev/null
 done
+rm -f "$WORK/image.tar"
 hub() { kubectl --context "kind-$HUB" "$@"; }
 edge() { kubectl --context "kind-$EDGE" "$@"; }
 
