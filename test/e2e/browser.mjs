@@ -1185,13 +1185,18 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
   await check('desk: a capture is kept beyond the retention, and says so', async () => {
     await send('Emulation.setDeviceMetricsOverride', {width: 1400, height: 900, deviceScaleFactor: 1, mobile: false});
     const done = captureOf(podsOf(1));
-    const said = async (capture, admin) => { hostile = [[/^\/api\/captures(\?.*)?$/, [capture]]];
-      return run(`const was = [me.admin, me.maxKeepDays]; me.admin = ${admin}; me.maxKeepDays = 90; toggled.set(${JSON.stringify(made)}, true);
+    const said = async (capture, admin, maxDays = 90) => { hostile = [[/^\/api\/captures(\?.*)?$/, [capture]]];
+      return run(`const was = [me.admin, me.maxKeepDays]; me.admin = ${admin}; me.maxKeepDays = ${maxDays}; toggled.set(${JSON.stringify(made)}, true);
         try { await loadCaptures(); return document.querySelector('.capture.open').innerText + ' || ' + [...document.querySelectorAll('.capture.open [data-act]')].map(b => b.dataset.act).join(); } finally { [me.admin, me.maxKeepDays] = was; }`); };
     const offered = await said(done, true);
     if (!/\|\| .*\bkeep\b/.test(offered) || !offered.includes('Keep longer')) throw new Error('an administrator is not offered to keep a capture: ' + offered.slice(-200));
     if (/\bkeep\b/.test((await said(done, false)).split('||')[1])) throw new Error('someone who is no administrator is offered to keep a capture');
     const kept = await said({...done, keptBy: 'root', keptReason: 'the vendor looks at it next week'}, true);
+    const previouslyHeld = await said({...done, keptBy:'root', keptReason:'investigating'}, true, 0);
+    if (!previouslyHeld.includes('Stop keeping it')) throw new Error('an existing hold cannot be released after maxKeep is disabled');
+    const expiring = await said({...done, expiresAt:new Date(Date.now()+3600e3).toISOString()}, true, 0);
+    const advice = await run(`return document.querySelector('.capture.open .soon').title`);
+    if (expiring.includes('Keep longer') || !advice.includes('Download') || advice.includes('keep the capture longer')) throw new Error('a disabled hold is offered: ' + advice);
     // Keeping asks in a dialog of the console's own, not in the browser's bare boxes: for how long, within what
     // the installation allows, and why, which it does not go on without. Called off, nothing is sent.
     hostile = [[/^\/api\/captures(\?.*)?$/, [done]]];
