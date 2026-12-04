@@ -91,9 +91,9 @@ export default async function (root, {capture, artifact}) {
   $('syscall').innerHTML = '<option value="">All</option>' + counts(c => c.name).map(([name, n]) => `<option value="${esc(name)}">${esc(name)} (${n})</option>`).join('');
   $('pid').innerHTML = '<option value="">All</option>' + counts(c => c.pid).map(([pid, n]) => `<option value="${esc(pid)}">${esc(pid)} (${n})</option>`).join('');
 
-  const list = virtual($('table'), $('trows'), rowHeight, i => {
+  const list = virtual($('table'), $('trows'), rowHeight, (i, top) => {
     const c = visible[i];
-    return `<div class="c ${c.kind}${c.failed ? ' failed' : ''}${c === selected ? ' selected' : ''}" data-i="${i}" style="top:${i * rowHeight}px"><span>${esc(c.time)}</span><span>${esc(c.pid)}</span><span class="name">${esc(c.name)}</span><span>${esc(c.args)}</span><span class="result">${esc(c.result)}</span><span class="dur">${duration(c.seconds)}</span></div>`;
+    return `<div class="c ${c.kind}${c.failed ? ' failed' : ''}${c === selected ? ' selected' : ''}" data-i="${i}" style="top:${top}px"><span>${esc(c.time)}</span><span>${esc(c.pid)}</span><span class="name">${esc(c.name)}</span><span>${esc(c.args)}</span><span class="result">${esc(c.result)}</span><span class="dur">${duration(c.seconds)}</span></div>`;
   });
   const narrow = () => {
     const words = $('text').value.toLowerCase(), name = $('syscall').value, pid = $('pid').value, failed = $('failed').checked, slower = Number($('slower').value) / 1000;

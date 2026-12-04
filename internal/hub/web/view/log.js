@@ -63,9 +63,9 @@ export default async function (root) {
     return out + esc(s.slice(last));
   };
   const index = i => visible ? visible[i] : i;
-  const list = virtual($('log'), $('lines'), rowHeight, i => {
+  const list = virtual($('log'), $('lines'), rowHeight, (i, top) => {
     const n = index(i), [time, message] = parts(n), level = leveled && levels.find(([re]) => re.test(message))?.[1] || '';
-    return `<div class="l ${level}${n === selected ? ' selected' : ''}${n === matches[at] ? ' current' : ''}" data-n="${n}" style="top:${i * rowHeight}px"><span class="no">${n + 1}</span>${time && $('stamps').checked ? `<span class="ts">${esc(time)}</span> ` : ''}${marked(message)}</div>`;
+    return `<div class="l ${level}${n === selected ? ' selected' : ''}${n === matches[at] ? ' current' : ''}" data-n="${n}" style="top:${top}px"><span class="no">${n + 1}</span>${time && $('stamps').checked ? `<span class="ts">${esc(time)}</span> ` : ''}${marked(message)}</div>`;
   });
   const count = () => list.count(visible ? visible.length : lines.length);
   const go = to => {
