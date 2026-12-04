@@ -134,22 +134,20 @@ export async function loadText(from = address) {
 }
 
 export async function textPreview(body, limit) {
-  const reader = body.getReader(), parts = [];
-  let size = 0, truncated = false;
+  const reader = body.getReader(), decoder = new TextDecoder(), parts = [];
+  let remaining = limit;
   for (;;) {
     const {done, value} = await reader.read();
     if (done) break;
-    const remaining = limit - size;
-    if (value.length > remaining) {
-      parts.push(value.slice(0, remaining));
-      truncated = true;
+    parts.push(decoder.decode(value.subarray(0, remaining), {stream: true}));
+    remaining -= value.length;
+    if (remaining < 0) {
       await reader.cancel();
       break;
     }
-    parts.push(value);
-    size += value.length;
   }
-  return {text: await new Blob(parts).text(), truncated};
+  parts.push(decoder.decode());
+  return {text: parts.join(''), truncated: remaining < 0};
 }
 export const truncatedNote = 'This file is larger than the viewer loads (64 MiB), so only its beginning is shown. Download it to see the rest.';
 

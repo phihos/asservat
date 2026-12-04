@@ -1016,6 +1016,7 @@ was recorded without payload, the answer says that a filter on what
 packets carry finds nothing in headers alone. The viewers that read in
 the browser fetch the file like a download and read at most 64 MiB of it,
 because the text and an index of its lines stay in the browser's memory.
+The viewer decodes UTF-8 as chunks arrive, including characters that span chunks.
 A file of exactly 64 MiB is shown in full. For larger files, the text
 preview ends at that byte boundary. Scrolling viewers draw rows for the browser
 viewport even while their stylesheet is loading. If a recording has more rows
