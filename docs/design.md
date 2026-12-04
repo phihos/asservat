@@ -292,7 +292,9 @@ that has ended" once it does not.
 | `alert` | The Prometheus alert `name` fires, as Alertmanager tells the hub | The pod that the alert names, or all pods of the workload, while the alert fires |
 
 Creating a watch returns its ID, creation time and initial count even if
-the first trigger uses up its count before the response reaches the caller. Once
+the first trigger uses up its count before the response reaches the caller.
+The watch and its creation and automatic approval audit entries commit together.
+If either audit write fails, a retry can create the watch once. Once
 a watch change is committed, the hub finishes its audit and notifies the
 scheduler, consoles and connected agents even if the caller disconnects.
 A watch approval or denial commits with its audit entry. If the audit insert

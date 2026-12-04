@@ -13,7 +13,7 @@ func TestCommittedWatchReachesAgentsAfterRequesterDisconnects(t *testing.T) {
 	store := OpenTestStore(t)
 	ctx, disconnect := context.WithCancel(t.Context())
 	defer disconnect()
-	store.audited = disconnect // after the creation audit, before the automatic approval audit
+	store.audited = disconnect // after commit, while publishing the audit entries
 	cluster := uuid.NewString()
 	h := Hub{Config: Config{Store: store, AllowSelfApproval: true}, agents: newAgents(), scheduled: map[string]chan struct{}{cluster: make(chan struct{}, 1)}}
 	stream := h.agents.connect(cluster, "node", "")

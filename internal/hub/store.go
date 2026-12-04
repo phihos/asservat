@@ -74,13 +74,13 @@ func (s *Store) Audit(ctx context.Context, actor, action, capture string, detail
 	return err
 }
 
-type captureDB interface {
+type storeQueries interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-func insertAudit(ctx context.Context, db captureDB, actor, action, capture string, detail any) (AuditEntry, error) {
+func insertAudit(ctx context.Context, db storeQueries, actor, action, capture string, detail any) (AuditEntry, error) {
 	b, err := postgresJSON(detail)
 	if err != nil {
 		return AuditEntry{}, err
@@ -157,7 +157,7 @@ func (s *Store) CreateCapture(ctx context.Context, c api.Capture, retention time
 	return insertCapture(ctx, s.db, c, retention)
 }
 
-func insertCapture(ctx context.Context, db captureDB, c api.Capture, retention time.Duration) error {
+func insertCapture(ctx context.Context, db storeQueries, c api.Capture, retention time.Duration) error {
 	spec, _ := postgresJSON(c.CaptureRequest)
 	pods := make([]string, len(c.Tasks))
 	nodes := make([]string, len(c.Tasks))
@@ -190,23 +190,20 @@ func (s *Store) recordCapture(ctx context.Context, c api.Capture, retention time
 	if err != nil {
 		return api.Capture{}, err
 	}
-	var approval AuditEntry
+	entries := []AuditEntry{entry}
 	if ownApproval {
-		approval, err = insertAudit(ctx, tx, c.Requester, "capture.approve", c.ID, map[string]bool{"own": true})
+		approval, err := insertAudit(ctx, tx, c.Requester, "capture.approve", c.ID, map[string]bool{"own": true})
 		if err != nil {
 			return api.Capture{}, err
 		}
+		entries = append(entries, approval)
 	}
 	created, err := readCapture(ctx, tx, c.ID)
 	if err != nil {
 		return api.Capture{}, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitAudits(ctx, tx, entries...); err != nil {
 		return api.Capture{}, err
-	}
-	s.publishAudit(entry)
-	if ownApproval {
-		s.publishAudit(approval)
 	}
 	return created, nil
 }
@@ -276,7 +273,7 @@ func (s *Store) Capture(ctx context.Context, id string) (api.Capture, error) {
 	return readCapture(ctx, s.db, id)
 }
 
-func readCapture(ctx context.Context, db captureDB, id string) (api.Capture, error) {
+func readCapture(ctx context.Context, db storeQueries, id string) (api.Capture, error) {
 	rows, err := db.Query(ctx, `SELECT `+captureColumns+` FROM captures c WHERE c.id = $1::uuid`, id)
 	if err != nil {
 		return api.Capture{}, err
@@ -486,10 +483,17 @@ func (s *Store) commitAudited(ctx context.Context, tx pgx.Tx, actor, action, cap
 	if err != nil {
 		return err
 	}
-	if err := tx.Commit(finish); err != nil {
+	return s.commitAudits(finish, tx, entry)
+}
+
+// Publish audit entries in insertion order, once their changes are durable.
+func (s *Store) commitAudits(ctx context.Context, tx pgx.Tx, entries ...AuditEntry) error {
+	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	s.publishAudit(entry)
+	for _, entry := range entries {
+		s.publishAudit(entry)
+	}
 	return nil
 }
 
@@ -825,11 +829,40 @@ func (s *Store) Expired(ctx context.Context) (ids []string, next *time.Time, err
 
 // CreateWatch inserts the watch and sets its database creation time.
 func (s *Store) CreateWatch(ctx context.Context, w *api.Watch, groups []string) error {
+	return insertWatch(ctx, s.db, w, groups)
+}
+
+func insertWatch(ctx context.Context, db storeQueries, w *api.Watch, groups []string) error {
 	request, _ := postgresJSON(w.CaptureRequest)
 	g, _ := postgresJSON(groups)
 	condition, _ := postgresJSON(w.When)
-	return s.db.QueryRow(ctx, `INSERT INTO watches(id, requester, groups, cluster, request, selector, remaining, sensitive, approver, condition, before_seconds, approvals) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING created_at`,
+	return db.QueryRow(ctx, `INSERT INTO watches(id, requester, groups, cluster, request, selector, remaining, sensitive, approver, condition, before_seconds, approvals) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING created_at`,
 		w.ID, w.Requester, g, w.Cluster, request, w.Selector, w.Remaining, w.Sensitive, w.Approver, condition, w.BeforeSeconds, names(w.Approvals)).Scan(&w.CreatedAt)
+}
+
+func (s *Store) createAuditedWatch(ctx context.Context, w *api.Watch, groups []string) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := insertWatch(ctx, tx, w, groups); err != nil {
+		return err
+	}
+	finish := context.WithoutCancel(ctx)
+	entry, err := insertAudit(finish, tx, w.Requester, "watch.create", "", w)
+	if err != nil {
+		return err
+	}
+	entries := []AuditEntry{entry}
+	if len(w.Approvals) > 0 {
+		approval, err := insertAudit(finish, tx, w.Requester, "watch.approve", "", map[string]any{"id": w.ID, "own": true})
+		if err != nil {
+			return err
+		}
+		entries = append(entries, approval)
+	}
+	return s.commitAudits(finish, tx, entries...)
 }
 
 const watchColumns = `id::text, requester, groups, request, selector, remaining, created_at, sensitive, approver, condition, before_seconds, approvals, denied_by, denied_reason`

@@ -61,21 +61,10 @@ func (h *Hub) Watch(ctx context.Context, u User, in api.WatchRequest) (api.Watch
 			w.Approver = u.Name
 		}
 	}
-	if err := h.Store.CreateWatch(ctx, &w, u.Groups); err != nil {
+	if err := h.Store.createAuditedWatch(ctx, &w, u.Groups); err != nil {
 		return w, err
 	}
-	// The watch is committed. Finish its audits and publish the change even
-	// if the caller disconnects during completion.
-	ctx = context.WithoutCancel(ctx)
-	defer h.pushWatches(ctx, w.Cluster)
-	if err := h.Store.Audit(ctx, u.Name, "watch.create", "", w); err != nil {
-		return w, err
-	}
-	if len(w.Approvals) > 0 {
-		if err := h.Store.Audit(ctx, u.Name, "watch.approve", "", map[string]any{"id": w.ID, "own": true}); err != nil {
-			return w, err
-		}
-	}
+	h.pushWatches(context.WithoutCancel(ctx), w.Cluster)
 	return w, nil
 }
 
