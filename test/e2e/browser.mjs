@@ -153,6 +153,16 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     await run(`sessionStorage.setItem('token', ${JSON.stringify(token)}); location.reload()`);
     await until('the list of captures', `return !document.getElementById('app').hidden && document.querySelector('.capture, #noCaptures:not([hidden])')`);
   });
+  if (size === 'desk') await check('an unstyled viewer draws rows for the viewport', async () => {
+    await run(`const {virtual} = await import('/view/common.js');
+      const pane = document.body.appendChild(document.createElement('div'));
+      const rows = pane.appendChild(document.createElement('div'));
+      try {
+        virtual(pane, rows, 20, () => '<div></div>').count(3000);
+        if (rows.childElementCount > Math.ceil(innerHeight / 20) + 20)
+          throw new Error('drew ' + rows.childElementCount + ' rows before layout');
+      } finally { pane.remove(); }`);
+  });
   if (size === 'desk') await check('text preview at the size limit', async () => {
     await run(`const {textPreview} = await import('/view/common.js');
       for (const tail of ['d', 'def']) {
