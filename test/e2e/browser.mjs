@@ -1305,6 +1305,19 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
     if (!row.said.includes('denied by carol') || !row.said.includes('“one pod is enough <b>”') || row.bold) throw new Error('a refused watch says: ' + row.said);
     if (/awaits approval|Not watching/.test(row.said) || row.buttons !== 'Remove' || row.count) throw new Error('a refused watch offers ' + row.buttons + ', counts as ' + row.count + ' and says: ' + row.said);
   });
+  await check('desk: a watch shows its exact repeat interval', async () => {
+    await open(hub + '/?synthetic-repeat#watches');
+    await until('the watches', `return !$('app').hidden && !document.querySelector('[data-view=watches]').hidden`);
+    const labels = await run(`const real = window.fetch;
+      const rows = ['15', '60', '90'].map(every => ({id:'interval-' + every, recordings:[], remaining:2,
+        when:{kind:'time', params:{at:'2030-01-01T10:00:00Z', every}}}));
+      window.fetch = (url, opts) => url === '/api/watches' ? Promise.resolve(Response.json(rows)) : real(url, opts);
+      try {
+        await loadWatches(false);
+        return [...$('watches').rows].map(row => row.cells[2].textContent.split('again every ').pop());
+      } finally { window.fetch = real; await loadWatches(false); }`);
+    if (JSON.stringify(labels) !== JSON.stringify(['15 s','1 min','90 s'])) throw new Error('repeat intervals: ' + labels);
+  });
   await check('desk: a live watch update keeps the focused action or capture link', async () => {
     await open(hub + '/#watches');
     await until('the watches', `return !document.getElementById('app').hidden && !document.querySelector('[data-view=watches]').hidden`);
