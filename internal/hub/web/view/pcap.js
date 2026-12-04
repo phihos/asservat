@@ -1,6 +1,6 @@
 // The packet viewer has the panes of Wireshark's main window. Wireshark's sharkd reads
 // the capture in the hub; this page asks it for what is in sight.
-import {$, esc, headers, moment, notice, openView, show, spot, virtual} from './common.js';
+import {$, esc, epochNanos, epochSeconds, headers, moment, notice, openView, show, spot, virtual} from './common.js';
 
 const markup = `
   <form class="narrow filter" id="filterForm">
@@ -87,8 +87,10 @@ async function restoreSelection() {
   const named = spot.read();
   try { await applyFilter(named.f || ''); } catch { await applyFilter(''); }
   if (named.p) await goTo(Number(named.p));
-  else if (named.at && Number.isFinite(Number(named.at))) {
-    const [first] = await ask('frames', {filter: (applied ? `(${applied}) and ` : '') + `frame.time_epoch >= ${Number(named.at)}`, limit: 1});
+  else {
+    const at = epochNanos(named.at);
+    if (at === null) return;
+    const [first] = await ask('frames', {filter: (applied ? `(${applied}) and ` : '') + `frame.time_epoch >= ${epochSeconds(at)}`, limit: 1});
     await (first ? goTo(first.num) : select(shown - 1));
   }
 }
@@ -173,7 +175,7 @@ function showFrame(f) {
   spot.write({f: applied, p: f ? number : ''});
   // The packet's arrival time, as the frame's own tree states it.
   const arrival = f?.tree[0]?.n?.find(n => n.fn === 'frame.time_epoch');
-  moment(arrival ? Number(/== ([\d.]+)/.exec(arrival.f)?.[1]) : null);
+  moment(epochNanos(/== (-?[\d.]+)/.exec(arrival?.f)?.[1]));
 }
 const decode = b64 => Uint8Array.from(atob(b64 || ''), c => c.charCodeAt(0));
 const kindOf = n => n.e ?? n.l.split(':')[0];
