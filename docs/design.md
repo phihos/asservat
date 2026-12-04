@@ -1332,7 +1332,9 @@ files asks first.
   keyboard goes on where a key press led to: at the form's heading after
   the button that opens it, at a step's name after "Next" and "Back", and
   at the new capture after the request is sent, which is also what a
-  screen reader then says. The
+  screen reader then says. A watch-list refresh keeps focus on the same action
+  or capture link of the same watch. If that control disappears, focus moves
+  to the Watches heading. The
   console's pages and the viewers pass axe-core's rules for WCAG 2.1 A and
   AA and its best practices, in both themes; that is a check by rule, not
   a reading with a screen reader.

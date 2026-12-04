@@ -1304,6 +1304,33 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) await chec
     if (!row.said.includes('denied by carol') || !row.said.includes('“one pod is enough <b>”') || row.bold) throw new Error('a refused watch says: ' + row.said);
     if (/awaits approval|Not watching/.test(row.said) || row.buttons !== 'Remove' || row.count) throw new Error('a refused watch offers ' + row.buttons + ', counts as ' + row.count + ' and says: ' + row.said);
   });
+  await check('desk: a live watch update keeps the focused action or capture link', async () => {
+    await open(hub + '/#watches');
+    await until('the watches', `return !document.getElementById('app').hidden && !document.querySelector('[data-view=watches]').hidden`);
+    const result = await run(`
+      const real = window.fetch;
+      const watch = {id: 'waiting', cluster: 'edge', namespace: 'test', workload: 'Deployment/example', createdAt: new Date().toISOString(),
+        remaining: 2, recordings: [{kind: 'logs'}], when: {kind: 'crash'}, captures: [{id: 'first', number: 1}, {id: 'second', number: 2}]};
+      let rows = [watch];
+      window.fetch = (url, opts) => url === '/api/watches' ? Promise.resolve(Response.json(rows)) : real(url, opts);
+      try {
+        for (const selector of ['button[data-act=record]', 'button:not([data-act])', 'a[href="#capture=second"]']) {
+          rows = [watch];
+          await loadWatches(false);
+          const target = () => document.querySelector('#watches [data-watch=waiting] ' + selector);
+          target().focus();
+          rows = [{...watch, id: 'newer'}, watch];
+          await loadWatches(false);
+          if (document.activeElement !== target()) return selector;
+        }
+        rows = [];
+        await loadWatches(false);
+        if (document.activeElement !== document.querySelector('[data-view=watches] h2')) return 'empty list';
+        return '';
+      } finally { window.fetch = real; await loadWatches(false); }
+    `);
+    if (result) throw new Error('focus lost on watch update: ' + result);
+  });
   // A watch is a line of the table at a desk: when it was made, its target
   // and how often it still records stand on one line each, and what is long,
   // the condition and the reason, takes the room that is left. The page
