@@ -362,3 +362,27 @@ func TestUploadReportsRefusalWhileSourceIsQuiet(t *testing.T) {
 		t.Fatal("agent waited for more input after the hub refused the upload")
 	}
 }
+
+func TestUploadRejectsTruncatedPodLog(t *testing.T) {
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "4096")
+		io.WriteString(w, "partial synthetic log")
+	}))
+	defer endpoint.Close()
+	res, err := endpoint.Client().Get(endpoint.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			http.Error(w, "incomplete upload", http.StatusBadRequest)
+		}
+	}))
+	defer hub.Close()
+	a := Agent{HubURL: hub.URL, HTTP: hub.Client()}
+	if err := a.upload(t.Context(), "capture", "pod", "web.log", untilDeadline{res.Body, t.Context()}); err == nil {
+		t.Fatal("agent reported a truncated pod log as a successful upload")
+	}
+}
