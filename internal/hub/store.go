@@ -472,16 +472,25 @@ func (s *Store) Decide(ctx context.Context, id, approver, state string, needed i
 			detail = map[string]string{"why": why}
 		}
 	}
-	finish := context.WithoutCancel(ctx)
-	entry, err := insertAudit(finish, tx, approver, action, id, detail)
-	if err != nil {
+	if err := s.commitAudited(ctx, tx, approver, action, id, detail); err != nil {
 		return "", err
+	}
+	return result, nil
+}
+
+// Once a decision has been written, finish its audit and commit even if the
+// caller disconnects. Live consumers can then read the committed decision.
+func (s *Store) commitAudited(ctx context.Context, tx pgx.Tx, actor, action, capture string, detail any) error {
+	finish := context.WithoutCancel(ctx)
+	entry, err := insertAudit(finish, tx, actor, action, capture, detail)
+	if err != nil {
+		return err
 	}
 	if err := tx.Commit(finish); err != nil {
-		return "", err
+		return err
 	}
 	s.publishAudit(entry)
-	return result, nil
+	return nil
 }
 
 // Cancel ends a capture that has not finished and returns whether it did.
@@ -992,24 +1001,36 @@ func (s *Store) RefundWatch(ctx context.Context, id, key string) error {
 	return err
 }
 
-// ApproveWatch records one person's approval of a sensitive watch that
-// awaits it, which is approved once it has as many as needed, and reports
-// whether it did: not for a watch that is approved, or by this person.
-func (s *Store) ApproveWatch(ctx context.Context, w *api.Watch, approver string, needed int) (bool, error) {
-	err := s.db.QueryRow(ctx, `UPDATE watches SET `+approved+` WHERE id = $1::uuid AND sensitive AND approver = '' AND denied_by = '' AND NOT ($2 = ANY(approvals))
- RETURNING approvals, approver`, w.ID, approver, needed).Scan(&w.Approvals, &w.Approver)
+// A nil denial reason means approval. An empty reason is a valid denial.
+func (s *Store) decideWatch(ctx context.Context, w *api.Watch, actor string, needed int, denialReason *string) (bool, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	updated := *w
+	action := "watch.approve"
+	detail := map[string]string{"id": w.ID}
+	if denialReason == nil {
+		err = tx.QueryRow(ctx, `UPDATE watches SET `+approved+` WHERE id = $1::uuid AND sensitive AND approver = '' AND denied_by = '' AND NOT ($2 = ANY(approvals))
+ RETURNING approvals, approver`, w.ID, actor, needed).Scan(&updated.Approvals, &updated.Approver)
+	} else {
+		action = "watch.deny"
+		detail = map[string]string{"id": w.ID, "requester": w.Requester, "cluster": w.Cluster, "namespace": w.Namespace, "workload": w.Workload, "reason": w.Reason, "why": *denialReason}
+		err = tx.QueryRow(ctx, `UPDATE watches SET denied_by = $2, denied_reason = $3 WHERE id = $1::uuid AND sensitive AND approver = '' AND denied_by = ''
+ RETURNING denied_by, denied_reason`, w.ID, actor, *denialReason).Scan(&updated.DeniedBy, &updated.DeniedReason)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
-	return err == nil, err
-}
-
-// DenyWatch refuses a watch that still awaits approval and says whether
-// it did: one that was approved in the same moment runs. The refused
-// watch stays, with who refused it and why, until it is deleted.
-func (s *Store) DenyWatch(ctx context.Context, id, by, why string) (bool, error) {
-	tag, err := s.db.Exec(ctx, `UPDATE watches SET denied_by = $2, denied_reason = $3 WHERE id = $1::uuid AND sensitive AND approver = '' AND denied_by = ''`, id, by, why)
-	return tag.RowsAffected() == 1, err
+	if err != nil {
+		return false, err
+	}
+	if err := s.commitAudited(ctx, tx, actor, action, "", detail); err != nil {
+		return false, err
+	}
+	*w = updated
+	return true, nil
 }
 
 // deleteUserWatch removes a watch its caller may end and identifies the cluster

@@ -132,6 +132,16 @@ func (h *Hub) Unwatch(ctx context.Context, u User, id string) error {
 // ApproveWatch lets a sensitive watch start. The approval precedes the crash,
 // so it covers the captures that the watch creates.
 func (h *Hub) ApproveWatch(ctx context.Context, u User, id string) (api.Watch, error) {
+	return h.decideWatch(ctx, u, id, nil)
+}
+
+// DenyWatch leaves the refusal and its reason in the requester's watch list.
+func (h *Hub) DenyWatch(ctx context.Context, u User, id, why string) error {
+	_, err := h.decideWatch(ctx, u, id, &why)
+	return err
+}
+
+func (h *Hub) decideWatch(ctx context.Context, u User, id string, denialReason *string) (api.Watch, error) {
 	if uuid.Validate(id) != nil {
 		return api.Watch{}, ErrNotFound
 	}
@@ -145,54 +155,18 @@ func (h *Hub) ApproveWatch(ctx context.Context, u User, id string) (api.Watch, e
 	if err := h.mayApprove(u, w.Requester); err != nil {
 		return w, err
 	}
-	if slices.Contains(w.Approvals, u.Name) && w.Approver == "" {
+	if denialReason == nil && slices.Contains(w.Approvals, u.Name) && w.Approver == "" {
 		return w, errStatus{http.StatusConflict, "you have approved this watch; it needs another person's approval"}
 	}
-	ok, err := h.Store.ApproveWatch(ctx, &w, u.Name, h.needed())
+	ok, err := h.Store.decideWatch(ctx, &w, u.Name, h.needed(), denialReason)
 	if err != nil {
 		return w, err
 	}
 	if !ok {
 		return w, errStatus{http.StatusConflict, "the watch is not awaiting approval"}
 	}
-	ctx = context.WithoutCancel(ctx)
-	defer h.pushWatches(ctx, w.Cluster)
-	if err := h.Store.Audit(ctx, u.Name, "watch.approve", "", map[string]string{"id": id}); err != nil {
-		return w, err
-	}
+	h.pushWatches(context.WithoutCancel(ctx), w.Cluster)
 	return w, nil
-}
-
-// DenyWatch refuses a sensitive watch that awaits approval: it watches
-// nothing and stays in its requester's list with who refused it and why,
-// until it is deleted, and the audit log says who refused it and what it
-// was. Who may approve it may refuse it; once it is approved it runs, and
-// ends by being deleted by its requester or an administrator.
-func (h *Hub) DenyWatch(ctx context.Context, u User, id, why string) error {
-	if uuid.Validate(id) != nil {
-		return ErrNotFound
-	}
-	w, _, err := h.Store.Watch(ctx, id)
-	if err != nil {
-		return err
-	}
-	if err := h.decides(ctx, u, w.Cluster, w.Namespace, w.Requester); err != nil {
-		return err
-	}
-	if err := h.mayApprove(u, w.Requester); err != nil {
-		return err
-	}
-	// Only while it awaits approval: one that is approved in this moment stays.
-	gone, err := h.Store.DenyWatch(ctx, id, u.Name, why)
-	if err != nil {
-		return err
-	}
-	if !gone {
-		return errStatus{http.StatusConflict, "the watch is not awaiting approval"}
-	}
-	ctx = context.WithoutCancel(ctx)
-	defer h.pushWatches(ctx, w.Cluster)
-	return h.Store.Audit(ctx, u.Name, "watch.deny", "", map[string]string{"id": id, "requester": w.Requester, "cluster": w.Cluster, "namespace": w.Namespace, "workload": w.Workload, "reason": w.Reason, "why": why})
 }
 
 // pushWatches sends the cluster's watches to its connected agents and tells
