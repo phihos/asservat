@@ -67,6 +67,8 @@ func (d DirBlobs) Delete(_ context.Context, key string) error {
 
 const chunkSize = 64 << 10
 
+var errCorruptArtifact = errors.New("corrupt artifact")
+
 // Each stream reuses the storage for its chunk counter and final-chunk marker.
 type chunkAuth struct {
 	nonce [12]byte
@@ -193,7 +195,7 @@ func decrypt(ctx context.Context, dst io.Writer, src io.Reader, key []byte) erro
 		}
 		n := binary.BigEndian.Uint32(size[:])
 		if n > chunkSize+uint32(aead.Overhead()) {
-			return errors.New("corrupt artifact")
+			return errCorruptArtifact
 		}
 		if int(n) > len(buf) {
 			buf = make([]byte, n)
@@ -210,7 +212,7 @@ func decrypt(ctx context.Context, dst io.Writer, src io.Reader, key []byte) erro
 		auth.set(i, last)
 		plain, err := aead.Open(sealed[:0], auth.nonce[:], sealed, auth.final[:])
 		if err != nil {
-			return errors.New("corrupt artifact")
+			return errCorruptArtifact
 		}
 		if _, err := dst.Write(plain); err != nil {
 			return err

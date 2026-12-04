@@ -354,7 +354,7 @@ func TestHubAddsTheRuntimeStacksThatTheAgentLeft(t *testing.T) {
 	}
 	before := runs()
 	os.WriteFile(h.pystack+".broken", nil, 0o600)
-	add := func(name string, content []byte) {
+	add := func(name string, content []byte) string {
 		a, err := h.keep(ctx, name, bytes.NewReader(content))
 		if err != nil {
 			t.Fatal(err)
@@ -362,6 +362,7 @@ func TestHubAddsTheRuntimeStacksThatTheAgentLeft(t *testing.T) {
 		if added, err := store.AddArtifact(ctx, c.ID, a); err != nil || !added {
 			t.Fatal(added, err)
 		}
+		return filepath.Join(string(h.Blobs.(DirBlobs)), a.Blob)
 	}
 	// The next caller can acquire the core as soon as describeAgain returns,
 	// before the first caller has done anything with its result.
@@ -373,16 +374,34 @@ func TestHubAddsTheRuntimeStacksThatTheAgentLeft(t *testing.T) {
 	if described, reason, err := h.describeAgain(ctx, c.ID, invalid); described || reason == "" || err != nil {
 		t.Fatalf("the next caller retried invalid core files: described %v, reason %q, error %v", described, reason, err)
 	}
-	add(later, []byte("synthetic core"))
-	add(later+coredesc.Suffix, begun)
-	add(later+coredesc.FilesSuffix, files.Bytes())
-	// Temporarily take the encrypted archive off the volume. A failed
-	// storage read leaves the same core eligible for the next attempt.
-	archive, err := store.Artifact(ctx, c.ID, later+coredesc.FilesSuffix)
+	// A stored archive that fails authentication is permanently unreadable.
+	// Reopening its core should skip the expensive description attempt.
+	const damaged = "api-1/core.damaged"
+	add(damaged, []byte("synthetic core"))
+	add(damaged+coredesc.Suffix, begun)
+	damagedPath := add(damaged+coredesc.FilesSuffix, files.Bytes())
+	frame, err := os.ReadFile(damagedPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(string(h.Blobs.(DirBlobs)), archive.Blob)
+	frame[len(frame)-1] ^= 1
+	if err := os.WriteFile(damagedPath, frame, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if described, reason, err := h.describeAgain(ctx, c.ID, damaged); described || reason != cannotDescribe || err != nil {
+		t.Fatalf("damaged archive: described %v, reason %q, error %v", described, reason, err)
+	}
+	if err := os.Remove(damagedPath); err != nil {
+		t.Fatal(err)
+	}
+	if described, reason, err := h.describeAgain(ctx, c.ID, damaged); described || reason != cannotDescribe || err != nil {
+		t.Fatalf("reopened damaged archive: described %v, reason %q, error %v", described, reason, err)
+	}
+	add(later, []byte("synthetic core"))
+	add(later+coredesc.Suffix, begun)
+	path := add(later+coredesc.FilesSuffix, files.Bytes())
+	// Temporarily take the encrypted archive off the volume. A failed
+	// storage read leaves the same core eligible for the next attempt.
 	if err := os.Rename(path, path+".offline"); err != nil {
 		t.Fatal(err)
 	}

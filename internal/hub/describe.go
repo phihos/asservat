@@ -243,6 +243,9 @@ func (h *Hub) describeAgain(ctx context.Context, capture, name string) (describe
 	// that the pipe delivered to the extractor.
 	archive.CloseWithError(errExtractionFinished)
 	if stored := <-read; stored != nil && !errors.Is(stored, errExtractionFinished) {
+		if errors.Is(stored, errCorruptArtifact) {
+			return false, "", undescribable{stored}
+		}
 		return false, "", stored
 	}
 	if err != nil {
