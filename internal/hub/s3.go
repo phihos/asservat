@@ -144,7 +144,14 @@ func (p s3Part) ReadAt(dst []byte, off int64) (int, error) {
 }
 
 func (s *S3Blobs) Get(ctx context.Context, key string) (io.ReadCloser, error) {
-	return s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	// The higher-level GetObject defers the request until the first read.
+	body, _, _, err := (minio.Core{Client: s.client}).GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	return body, err
+}
+
+func (s *S3Blobs) Head(ctx context.Context, key string) error {
+	_, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
+	return err
 }
 
 func (s *S3Blobs) Delete(ctx context.Context, key string) error {

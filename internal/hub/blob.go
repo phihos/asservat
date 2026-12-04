@@ -17,7 +17,9 @@ import (
 // Blobs stores encrypted artifact bytes under opaque keys.
 type Blobs interface {
 	Put(ctx context.Context, key string, r io.Reader) error
+	// Get opens the object before returning. Head checks access without fetching its bytes.
 	Get(ctx context.Context, key string) (io.ReadCloser, error)
+	Head(ctx context.Context, key string) error
 	Delete(ctx context.Context, key string) error
 }
 
@@ -39,6 +41,14 @@ func (d DirBlobs) Put(_ context.Context, key string, r io.Reader) error {
 
 func (d DirBlobs) Get(_ context.Context, key string) (io.ReadCloser, error) {
 	return os.Open(filepath.Join(string(d), key))
+}
+
+func (d DirBlobs) Head(ctx context.Context, key string) error {
+	f, err := d.Get(ctx, key)
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 func (d DirBlobs) Delete(_ context.Context, key string) error {

@@ -1440,11 +1440,13 @@ func (h *Hub) download(w http.ResponseWriter, r *http.Request, u User) error {
 	if err != nil {
 		return err
 	}
-	blob, key, err := h.openArtifact(r.Context(), a)
+	blob, key, err := h.openArtifact(r.Context(), a, r.Method == http.MethodHead)
 	if err != nil {
 		return err
 	}
-	defer blob.Close()
+	if blob != nil {
+		defer blob.Close()
+	}
 	if err := h.Store.Audit(r.Context(), u.Name, "artifact.download", c.ID, map[string]string{"name": a.Name}); err != nil {
 		return err
 	}
