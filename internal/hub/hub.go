@@ -945,14 +945,15 @@ func remaining(c api.Capture, now time.Time) *int {
 const defaultPage = 50
 
 // page reads the before and limit query parameters of a list request.
-func page(r *http.Request) (time.Time, int, error) {
-	before, limit := time.Now().Add(time.Hour), defaultPage
+func page(r *http.Request) (*time.Time, int, error) {
+	var before *time.Time
+	limit := defaultPage
 	if v := r.URL.Query().Get("before"); v != "" {
 		t, err := time.Parse(time.RFC3339Nano, v)
 		if err != nil {
 			return before, 0, errStatus{http.StatusBadRequest, "before must be an RFC 3339 time"}
 		}
-		before = t
+		before = &t
 	}
 	if v := r.URL.Query().Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -1064,7 +1065,7 @@ func (h *Hub) sees(ctx context.Context, u User) (requester string, shared []Plac
 }
 
 // captures lists the user's captures, or everyone's for an administrator.
-func (h *Hub) captures(ctx context.Context, u User, before time.Time, beforeNumber int64, limit int, words []string, active *bool) ([]api.Capture, error) {
+func (h *Hub) captures(ctx context.Context, u User, before *time.Time, beforeNumber int64, limit int, words []string, active *bool) ([]api.Capture, error) {
 	requester, shared, err := h.sees(ctx, u)
 	if err != nil {
 		return nil, err

@@ -116,9 +116,9 @@ type AuditEntry struct {
 //
 // capture and actor narrow it, each where it is not empty: to what was done
 // with one capture, to what one person did.
-func (s *Store) AuditLog(ctx context.Context, before time.Time, beforeID int64, limit int, capture, actor string) ([]AuditEntry, error) {
+func (s *Store) AuditLog(ctx context.Context, before *time.Time, beforeID int64, limit int, capture, actor string) ([]AuditEntry, error) {
 	rows, err := s.db.Query(ctx, `SELECT a.id, a.at, a.actor, a.action, a.capture_id::text, c.number, a.detail FROM audit a LEFT JOIN captures c ON c.id = a.capture_id
- WHERE (a.at, a.id) < ($1, $2) AND ($4 = '' OR a.capture_id = NULLIF($4, '')::uuid) AND ($5 = '' OR a.actor = $5) ORDER BY a.at DESC, a.id DESC LIMIT $3`, before, beforeID, limit, capture, actor)
+ WHERE (a.at, a.id) < (coalesce($1::timestamptz, 'infinity'), $2) AND ($4 = '' OR a.capture_id = NULLIF($4, '')::uuid) AND ($5 = '' OR a.actor = $5) ORDER BY a.at DESC, a.id DESC LIMIT $3`, before, beforeID, limit, capture, actor)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +251,7 @@ func placeColumns(shared []Place) ([]string, []string) {
 //
 // With active set, only those in progress (true) or those that have ended
 // (false).
-func (s *Store) Captures(ctx context.Context, requester string, shared []Place, before time.Time, beforeNumber int64, limit int, words []string, active *bool) ([]api.Capture, error) {
+func (s *Store) Captures(ctx context.Context, requester string, shared []Place, before *time.Time, beforeNumber int64, limit int, words []string, active *bool) ([]api.Capture, error) {
 	clusters, namespaces := placeColumns(shared)
 	var kinds, names []string
 	if len(words) > 0 {
@@ -266,7 +266,7 @@ func (s *Store) Captures(ctx context.Context, requester string, shared []Place, 
 		lower[i] = strings.ToLower(w)
 	}
 	rows, err := s.db.Query(ctx, `SELECT `+captureColumns+` FROM captures c WHERE `+visibleCaptures+`
- AND (c.created_at, c.number) < ($4, $10)
+ AND (c.created_at, c.number) < (coalesce($4::timestamptz, 'infinity'), $10)
  AND ($9::boolean IS NULL OR (`+activeCapture+`) = $9)
  AND NOT EXISTS (SELECT 1 FROM unnest($6::text[]) word WHERE position(word IN lower(concat_ws(' ',
    lpad(c.number::text, greatest(4, length(c.number::text)), '0'), c.cluster, c.request->>'namespace', c.request->>'workload', c.requester, c.request->>'reason', c.state,

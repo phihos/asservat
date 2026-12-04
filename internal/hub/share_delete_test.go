@@ -51,7 +51,7 @@ func TestSharingDoesNotSucceedAfterDeletion(t *testing.T) {
 			if res.Code != http.StatusNotFound {
 				t.Errorf("status after deletion: got %d, want 404", res.Code)
 			}
-			entries, err := store.AuditLog(ctx, time.Now().Add(time.Hour), 0, 10, c.ID, user.Name)
+			entries, err := store.AuditLog(ctx, nil, 0, 10, c.ID, user.Name)
 			if err != nil || len(entries) != 0 {
 				t.Fatalf("audit after deletion: %+v, %v", entries, err)
 			}

@@ -3,7 +3,6 @@ package hub
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -32,7 +31,7 @@ func TestCommittedWatchReachesAgentsAfterRequesterDisconnects(t *testing.T) {
 	if err != nil {
 		t.Errorf("complete watch creation: %v", err)
 	}
-	entries, err := store.AuditLog(t.Context(), time.Now().Add(time.Hour), 0, 3, "", user.Name)
+	entries, err := store.AuditLog(t.Context(), nil, 0, 3, "", user.Name)
 	if err != nil || len(entries) != 2 || entries[0].Action != "watch.approve" || entries[1].Action != "watch.create" {
 		t.Errorf("creation and approval audit: %+v, %v", entries, err)
 	}

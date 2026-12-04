@@ -37,7 +37,7 @@ func TestAuditDetailWithoutPreparedStatements(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Exec(ctx, "DELETE FROM audit WHERE actor = $1", actor)
-	entries, err := store.AuditLog(ctx, time.Now().Add(time.Hour), 0, 1, "", actor)
+	entries, err := store.AuditLog(ctx, nil, 0, 1, "", actor)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("audit entries: %v, %v", entries, err)
 	}
@@ -126,7 +126,7 @@ func TestAuditEntriesAreAlsoWrittenAsLines(t *testing.T) {
 	store.AuditTo(&out)
 
 	// The line is the entry of the log: the same number and moment.
-	log, err := store.AuditLog(ctx, time.Now().Add(time.Hour), math.MaxInt64, 200, "", "")
+	log, err := store.AuditLog(ctx, nil, math.MaxInt64, 200, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,10 +186,9 @@ func TestTheAuditLogIsNarrowedByCaptureAndByActor(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	all := time.Now().Add(time.Hour)
 	of := func(capture, actor string, limit int) []AuditEntry {
 		t.Helper()
-		list, err := store.AuditLog(ctx, all, math.MaxInt64, limit, capture, actor)
+		list, err := store.AuditLog(ctx, nil, math.MaxInt64, limit, capture, actor)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -209,7 +208,7 @@ func TestTheAuditLogIsNarrowedByCaptureAndByActor(t *testing.T) {
 	if len(first) != 2 {
 		t.Fatalf("a page of two: %+v", first)
 	}
-	rest, err := store.AuditLog(ctx, first[1].At, first[1].ID, 50, one, "")
+	rest, err := store.AuditLog(ctx, &first[1].At, first[1].ID, 50, one, "")
 	if err != nil || len(rest) != 1 || rest[0].Action != "capture.request" {
 		t.Fatalf("the next page: %+v %v", rest, err)
 	}

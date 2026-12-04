@@ -58,7 +58,7 @@ func TestRecordedRequestSurvivesDisconnect(t *testing.T) {
 	if cmd := <-node; cmd.ID != c.ID || cmd.Task == nil || cmd.Task.Pod != "pod" {
 		t.Fatal(cmd)
 	}
-	log, err := store.AuditLog(ctx, time.Now().Add(time.Hour), 0, 10, c.ID, owner)
+	log, err := store.AuditLog(ctx, nil, 0, 10, c.ID, owner)
 	if err != nil || len(log) != 1 || log[0].Action != "capture.request" {
 		t.Fatalf("request audit: %+v, %v", log, err)
 	}
