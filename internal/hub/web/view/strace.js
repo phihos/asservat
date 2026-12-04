@@ -1,7 +1,7 @@
 // The trace viewer shows strace's output as a table of calls that can be
 // narrowed, and the summary that "strace -c" prints: time, calls and errors
 // per system call.
-import {$, esc, filePath, headers, loadText, moment, spot, truncatedNote, show, virtual} from './common.js';
+import {$, esc, filePath, headers, loadText, moment, spot, timeNanos, truncatedNote, show, virtual} from './common.js';
 
 const markup = `
   <div class="tabs"><button data-tab="calls" class="on">Calls</button><button data-tab="summary">Summary</button><span id="shown" class="tally"></span></div>
@@ -79,8 +79,10 @@ export default async function (root, {capture, artifact}) {
   const started = Date.parse(task?.recordings?.find(r => r.kind === 'strace')?.startedAt || capture.createdAt) / 1000;
   const midnight = Math.floor(started / 86400) * 86400;
   const momentOf = c => {
-    const [h, m, s] = c.time.split(':').map(Number), at = midnight + h * 3600 + m * 60 + s;
-    return at < started - 43200 ? at + 86400 : at; // past midnight
+    if (!Number.isFinite(midnight)) return null;
+    const [clock, fraction] = c.time.split('.');
+    const [h, m, s] = clock.split(':').map(Number), at = midnight + h * 3600 + m * 60 + s;
+    return timeNanos(at < started - 43200 ? at + 86400 : at, fraction); // past midnight
   };
   root.innerHTML = markup;
   let visible = calls, selected = null;

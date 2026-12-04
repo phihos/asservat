@@ -1026,7 +1026,9 @@ copied link leads there. A log or system call trace ignores an invalid row
 number and uses the moment in the link if one is given. Logs, packets and system calls of a capture share
 a clock: for a selected line, packet, call or event, the page offers the
 capture's other such files at that moment, and each opens at the first
-entry from then on. A system call trace takes its date from the start of the pod's recording.
+entry from then on. Moment links preserve the recorded fractional second
+up to nanoseconds, including when several entries fall within one millisecond.
+A system call trace takes its date from the start of the pod's recording.
 Older captures without that field use the request date.
 The file's name in the viewer's bar is the choice among the capture's files
 that have a viewer. A JVM class histogram is available there only. Its rows

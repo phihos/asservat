@@ -22,18 +22,49 @@ export function notice(text, retry) {
 }
 export function show() { $('notice').hidden = true; $('root').hidden = false; }
 
+// Capture links use decimal Unix seconds. Compare integer nanoseconds so that
+// adjacent events in logs and packet captures keep their recorded order.
+const billion = 1000000000n;
+export function timeNanos(seconds, fraction = '') {
+  return BigInt(seconds) * billion + BigInt(fraction.slice(0, 9).padEnd(9, '0'));
+}
+export function timestampNanos(time) {
+  const ms = Date.parse(time);
+  if (!Number.isFinite(ms)) return null;
+  return timeNanos(Math.floor(ms / 1000), /\.(\d+)/.exec(time)?.[1]);
+}
+export function epochNanos(text) {
+  if (!text || !Number.isFinite(Number(text))) return null;
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
+  if (m) {
+    const n = timeNanos(m[2], m[3]);
+    return m[1] ? -n : n;
+  }
+  // Earlier links could spell small numbers in exponential notation.
+  const scaled = Number(text) * 1e9;
+  return Number.isFinite(scaled) ? BigInt(Math.round(scaled)) : null;
+}
+export function epochSeconds(nanos) {
+  const n = nanos < 0n ? -nanos : nanos;
+  const fraction = String(n % billion).padStart(9, '0').replace(/0+$/, '');
+  return (nanos < 0n ? '-' : '') + String(n / billion) + (fraction ? '.' + fraction : '');
+}
+
 // After "#", a viewer's address names the spot it shows, so that a copied
 // link leads to the same packet, line or call.
 export const spot = {
   read: () => Object.fromEntries(new URLSearchParams(location.hash.slice(1))),
   // Log and trace links name a one-based row, or the first row at or
   // after a moment. A moment after the recording leads to the last row.
-  row(key, rows, secondsOf) {
+  row(key, rows, nanosOf) {
     const named = spot.read(), number = Number(named[key]);
     if (Number.isInteger(number) && number >= 1 && number <= rows.length) return number - 1;
-    const at = Number(named.at);
-    if (!named.at || !Number.isFinite(at)) return -1;
-    const i = rows.findIndex(row => secondsOf(row) >= at);
+    const at = epochNanos(named.at);
+    if (at === null) return -1;
+    const i = rows.findIndex(row => {
+      const n = nanosOf(row);
+      return n !== null && n >= at;
+    });
     return i < 0 ? rows.length - 1 : i;
   },
   write(values) {
@@ -48,7 +79,7 @@ export const spot = {
 // viewer that is opened with "at" in its address shows what happened then.
 let told = () => {};
 export const onMoment = listener => { told = listener; };
-export const moment = seconds => told(Number.isFinite(seconds) ? seconds : null);
+export const moment = nanos => told(nanos === null ? null : epochSeconds(nanos));
 
 // signIn is what a viewer says whose session has ended, or that never had one.
 export const signIn = 'Your session has ended, or you are not signed in. Sign in to the console, then open the file again.';

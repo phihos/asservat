@@ -1,7 +1,7 @@
 // The log viewer follows the log panels of Lens and the Kubernetes
 // dashboard: lines with their timestamps, search and a wrapped view of the
 // selected line.
-import {$, esc, loadText, moment, spot, truncatedNote, show, virtual} from './common.js';
+import {$, esc, loadText, moment, spot, timestampNanos, truncatedNote, show, virtual} from './common.js';
 
 const markup = `
   <div class="narrow">
@@ -98,7 +98,7 @@ export default async function (root) {
     $('line').hidden = false;
     $('line').textContent = (time ? time + '\n' : '') + logDetail(message);
     spot.write({l: n + 1});
-    moment(time ? Date.parse(time) / 1000 : null);
+    moment(timestampNanos(time));
     list.reveal(visible ? visible.indexOf(n) : n);
     list.draw();
   };
@@ -128,6 +128,6 @@ export default async function (root) {
   if (!lines.length) { $('note').hidden = false; $('note').textContent = 'This log is empty.'; }
   show();
   count();
-  const to = spot.row('l', lines, line => Date.parse(stamp.exec(line)?.[1]) / 1000);
+  const to = spot.row('l', lines, line => timestampNanos(stamp.exec(line)?.[1]));
   if (to >= 0) select(to);
 }

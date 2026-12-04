@@ -469,6 +469,19 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
             return !document.getElementById('stamps').closest('label').hidden;
           } finally { window.fetch = fetchFile; }`);
         if (!late) throw new Error('a log with a timestamp after its preamble hides the timestamp switch');
+        const linked = await run(`const view = (await import('/view/log.js')).default;
+          const {onMoment} = await import('/view/common.js'), real = window.fetch;
+          const second = Date.parse('2026-01-03T01:02:03Z') / 1000;
+          let selected;
+          try {
+            onMoment(at => { selected = String(at); });
+            history.replaceState(null, '', '#at=' + second + '.123700002');
+            window.fetch = async () => new Response('2026-01-03T01:02:03.123700001Z before\\n2026-01-03T02:02:03.123700002+01:00 here\\n2026-01-03T01:02:04Z later');
+            await view(document.getElementById('root'));
+            return {line: document.getElementById('line').textContent, selected, expected: second + '.123700002'};
+          } finally { window.fetch = real; }`);
+        if (!linked.line.endsWith('here') || linked.selected !== linked.expected)
+          throw new Error('subsecond moment across viewers: ' + JSON.stringify(linked));
       }
     }
     // A viewer whose session has ended says that, and not that the file could not be opened: the file is fine.

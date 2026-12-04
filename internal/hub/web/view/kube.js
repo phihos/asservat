@@ -2,7 +2,7 @@
 // Kubernetes dashboard: a pod's properties, conditions, containers and
 // volumes, or the table of its events; and the object itself as a tree that
 // folds, like a browser's JSON viewer.
-import {$, esc, file, loadText, moment, show} from './common.js';
+import {$, esc, file, loadText, moment, timestampNanos, show} from './common.js';
 
 const markup = `
   <div class="tabs"><button data-tab="overview" class="on">Overview</button><button data-tab="json">JSON</button></div>
@@ -134,7 +134,7 @@ export default async function (root) {
     if (!row) return;
     for (const r of $('overview').querySelectorAll('tr.selected')) r.classList.remove('selected');
     row.classList.add('selected');
-    moment(Date.parse(row.dataset.at) / 1000);
+    moment(timestampNanos(row.dataset.at));
   };
   $('filter').oninput = () => draw(false);
   $('expand').onclick = () => draw(true);
