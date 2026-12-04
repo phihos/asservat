@@ -309,7 +309,11 @@ it. The other caller receives the usual response for a watch that has ended.
    capture for that pod, as the user who created the watch, after checking
    that user's permission again. Containers of a pod that is being deleted
    do not count.
-4. The watch ends after it has recorded as often as asked, or when its
+4. If the hub loses the database reply while counting a trigger, before
+   it commits the count, the recording slot remains available for a retry.
+   Once the hub has read the count, it finishes committing and recording
+   even if the caller disconnects or the scheduling deadline expires.
+   The watch ends after it has recorded as often as asked, or when its
    creator or an administrator deletes it.
 
 For a log condition the agent follows the logs of the watched pods on its
