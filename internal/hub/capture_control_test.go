@@ -278,7 +278,7 @@ func TestRetentionPreservesCaptureKeptAfterExpiryScan(t *testing.T) {
 	if err != nil || !slices.Contains(due, c.ID) {
 		t.Fatalf("expiry scan missed the capture: %v", err)
 	}
-	if _, err := store.Keep(ctx, c.ID, time.Hour, "admin", "investigating"); err != nil {
+	if _, err := store.SetHold(ctx, c.ID, time.Hour, "admin", "investigating"); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.remove(ctx, c.ID, "retention", expireAction); err != nil {
@@ -291,7 +291,7 @@ func TestRetentionPreservesCaptureKeptAfterExpiryScan(t *testing.T) {
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("expiry audit for a kept capture: %+v, %v", entries, err)
 	}
-	if expires, err := store.Release(ctx, c.ID); err != nil || !expires.Equal(c.ExpiresAt) {
+	if expires, err := store.SetHold(ctx, c.ID, 0, "admin", ""); err != nil || !expires.Equal(c.ExpiresAt) {
 		t.Fatalf("restored expiry: %v, %v", expires, err)
 	}
 	for range 2 {
@@ -317,7 +317,7 @@ func TestShorteningAHoldReschedulesRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.DeleteCapture(ctx, c.ID)
-	original, err := store.Keep(ctx, c.ID, 60*24*time.Hour, "admin", "investigating")
+	original, err := store.SetHold(ctx, c.ID, 60*24*time.Hour, "admin", "investigating")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +351,7 @@ func TestReleaseReturnsRestoredExpiryAfterRetentionDeletesCapture(t *testing.T) 
 		t.Fatal(err)
 	}
 	expired := stored.ExpiresAt
-	if _, err := store.Keep(ctx, c.ID, 24*time.Hour, "admin", "investigating"); err != nil {
+	if _, err := store.SetHold(ctx, c.ID, 24*time.Hour, "admin", "investigating"); err != nil {
 		t.Fatal(err)
 	}
 	h := Hub{Config: Config{Store: store}}
@@ -404,7 +404,7 @@ func TestCommittedCaptureChangesAuditedAfterDisconnect(t *testing.T) {
 				}
 			}
 			if change.action == "release" {
-				if _, err := store.Keep(ctx, c.ID, 48*time.Hour, user.Name, "fixture"); err != nil {
+				if _, err := store.SetHold(ctx, c.ID, 48*time.Hour, "holder", "fixture"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -510,4 +510,50 @@ func TestHoldGetsFullRequestedDuration(t *testing.T) {
 			t.Fatalf("one-day hold starting between %s and %s persisted %s and returned %s", before, after, deadline, reply.ExpiresAt)
 		}
 	})
+}
+
+func TestFailedHoldAuditPreservesPriorDeadline(t *testing.T) {
+	for _, change := range []struct{ action, body string }{
+		{"capture.keep", `{"days":1,"reason":"finishing tomorrow"}`},
+		{"capture.release", `{"days":0}`},
+	} {
+		t.Run(change.action, func(t *testing.T) {
+			ctx := t.Context()
+			store := OpenTestStore(t)
+			c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateCompleted}
+			if err := store.CreateCapture(ctx, c, -time.Hour); err != nil {
+				t.Fatal(err)
+			}
+			defer store.DeleteCapture(ctx, c.ID)
+			deadline, err := store.SetHold(ctx, c.ID, 72*time.Hour, "holder", "investigating")
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := Hub{Config: Config{Store: storeAcceptingOnlyAudit(t, "capture.request"), MaxKeep: 90 * 24 * time.Hour}}
+			submit := func() error {
+				req := httptest.NewRequestWithContext(ctx, "POST", "/", strings.NewReader(change.body))
+				req.SetPathValue("id", c.ID)
+				return h.keepCapture(httptest.NewRecorder(), req, User{Name: "admin", Admin: true})
+			}
+			if err := submit(); err == nil {
+				t.Fatal("expected an audit error")
+			}
+			h.Store = store
+			// A restored deadline would already be due. Run the real expiry check.
+			if err := h.remove(ctx, c.ID, "retention", expireAction); err != nil {
+				t.Fatal(err)
+			}
+			got, err := store.Capture(ctx, c.ID)
+			if err != nil || got.KeptBy != "holder" || got.KeptReason != "investigating" || !got.ExpiresAt.Equal(deadline) {
+				t.Errorf("after failed audit: held by %q for %q until %s, expected %s: %v", got.KeptBy, got.KeptReason, got.ExpiresAt, deadline, err)
+			}
+			if err := submit(); err != nil {
+				t.Fatal("retry:", err)
+			}
+			entries, err := store.AuditLog(ctx, nil, 0, 10, c.ID, "admin")
+			if err != nil || len(entries) != 1 || entries[0].Action != change.action {
+				t.Fatalf("audit after retry: %v, %v", entries, err)
+			}
+		})
+	}
 }

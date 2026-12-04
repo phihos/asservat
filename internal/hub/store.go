@@ -418,25 +418,32 @@ func (s *Store) Share(ctx context.Context, id string, shared bool) error {
 	return err
 }
 
-// Keep sets the hold and returns its database deadline. Release restores the original expiry.
-func (s *Store) Keep(ctx context.Context, id string, duration time.Duration, by, reason string) (time.Time, error) {
+// SetHold changes the retention deadline and records who changed it. A zero
+// duration releases the hold and restores the capture's original deadline.
+func (s *Store) SetHold(ctx context.Context, id string, duration time.Duration, by, reason string) (time.Time, error) {
 	var expires time.Time
-	err := s.db.QueryRow(ctx, `UPDATE captures SET kept_from = coalesce(kept_from, expires_at), expires_at = now() + $2::interval, kept_by = $3, kept_reason = $4
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return expires, err
+	}
+	defer tx.Rollback(ctx)
+	action := "capture.release"
+	var detail any
+	if duration == 0 {
+		err = tx.QueryRow(ctx, `UPDATE captures SET expires_at = kept_from, kept_from = NULL, kept_by = '', kept_reason = '' WHERE id = $1::uuid AND kept_from IS NOT NULL RETURNING expires_at`, id).Scan(&expires)
+	} else {
+		action = "capture.keep"
+		err = tx.QueryRow(ctx, `UPDATE captures SET kept_from = coalesce(kept_from, expires_at), expires_at = now() + $2::interval, kept_by = $3, kept_reason = $4
  WHERE id = $1::uuid AND state NOT IN ('PendingApproval','Queued','Running') RETURNING expires_at`, id, duration, by, reason).Scan(&expires)
+		detail = map[string]any{"reason": reason, "until": expires.UTC().Format(time.RFC3339)}
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return expires, ErrNotFound
 	}
-	return expires, err
-}
-
-// Release restores a held capture's previous expiry and returns that deadline.
-func (s *Store) Release(ctx context.Context, id string) (time.Time, error) {
-	var expires time.Time
-	err := s.db.QueryRow(ctx, `UPDATE captures SET expires_at = kept_from, kept_from = NULL, kept_by = '', kept_reason = '' WHERE id = $1::uuid AND kept_from IS NOT NULL RETURNING expires_at`, id).Scan(&expires)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return expires, ErrNotFound
+	if err != nil {
+		return expires, err
 	}
-	return expires, err
+	return expires, s.commitAudited(ctx, tx, by, action, id, detail)
 }
 
 // names is a list of names as the database takes it: never NULL.
