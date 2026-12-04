@@ -2,7 +2,6 @@ package hub
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	"io"
 	"net/http"
@@ -81,10 +80,12 @@ func TestS3Blobs(t *testing.T) {
 	if err := blobs.Delete(t.Context(), "object"); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := blobs.Get(context.Background(), "object"); err == nil {
-		if _, err := io.ReadAll(r); err == nil {
-			t.Fatal("a deleted object is still served")
-		}
+	if r, err := blobs.Get(t.Context(), "object"); err == nil {
+		r.Close()
+		t.Fatal("opening a deleted object succeeded")
+	}
+	if err := blobs.Head(t.Context(), "object"); err == nil {
+		t.Fatal("a deleted object was reported available")
 	}
 	if err := blobs.Delete(t.Context(), "object"); err != nil {
 		t.Fatal("deleting an absent object", err)

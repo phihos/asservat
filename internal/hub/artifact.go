@@ -22,7 +22,7 @@ func (h *Hub) visibleArtifact(ctx context.Context, u User, id, name string) (api
 
 // plain writes an artifact, decrypted, to w.
 func (h *Hub) plain(ctx context.Context, a storedArtifact, w io.Writer) error {
-	blob, key, err := h.openArtifact(ctx, a)
+	blob, key, err := h.openArtifact(ctx, a, false)
 	if err != nil {
 		return err
 	}
@@ -41,11 +41,15 @@ func (h *Hub) plainFile(ctx context.Context, a storedArtifact, file *os.File) (e
 	return h.plain(ctx, a, file)
 }
 
-// openArtifact opens the encrypted bytes before a download commits its HTTP headers.
-func (h *Hub) openArtifact(ctx context.Context, a storedArtifact) (io.ReadCloser, []byte, error) {
+// openArtifact checks the key and storage before a download commits its headers.
+// A metadata-only request leaves the object body unopened.
+func (h *Hub) openArtifact(ctx context.Context, a storedArtifact, metadataOnly bool) (io.ReadCloser, []byte, error) {
 	key, err := unwrapKey(h.MasterKey, a.Key)
 	if err != nil {
 		return nil, nil, err
+	}
+	if metadataOnly {
+		return nil, nil, h.Blobs.Head(ctx, a.Blob)
 	}
 	blob, err := h.Blobs.Get(ctx, a.Blob)
 	return blob, key, err
