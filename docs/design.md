@@ -147,9 +147,14 @@ a core with gdb itself, as gdb's `gcore` script does, which cannot be told.
    ends the hub deletes the capture and its files. When a user deletes a
    running capture, the hub cancels its tasks after the database commits the
    deletion. When retention expires during a recording, the hub also cancels
-   the open tasks on their nodes after committing the expiry. The hub finishes removing the files and records the deletion in
-   the audit log even if the requester disconnects. This also applies after the
-   database commits a stop, cancellation, sharing change, hold or release.
+   the open tasks on their nodes after committing the expiry. The database
+   commits deletion and its audit entry together. If the audit write fails,
+   the capture and files remain available and no cancellation is sent.
+   The requester can retry. An expired capture remains due for the retention
+   worker's existing retry after a minute. After commit the hub finishes
+   removing the files even if the requester disconnects. The hub also finishes
+   auditing a committed stop, cancellation, sharing change, hold or release
+   after a disconnect.
    An investigation can
    outlast it: an administrator keeps one capture longer
    (`POST /api/captures/{id}/keep` with `days` and a `reason`), for up to

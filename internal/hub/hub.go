@@ -1395,15 +1395,15 @@ const expireAction = "capture.expire"
 
 // remove deletes a capture before canceling its tasks and deleting its blobs.
 func (h *Hub) remove(ctx context.Context, id, actor, action string) error {
-	deleted, err := h.Store.deleteCapture(ctx, id, action == expireAction)
+	deleted, err := h.Store.deleteCapture(ctx, id, actor, action)
 	if errors.Is(err, ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	// The rows that identified these blobs are gone. Finish cleanup and
-	// record who deleted them even if the request or retention loop ends.
+	// The deletion and its audit are committed. Finish removing the blobs
+	// even if the request or retention loop ends.
 	ctx = context.WithoutCancel(ctx)
 	for _, node := range deleted.nodes {
 		h.agents.send(deleted.cluster, node, api.Command{Type: "cancel", ID: id})
@@ -1415,7 +1415,7 @@ func (h *Hub) remove(ctx context.Context, id, actor, action string) error {
 		}
 	}
 	h.notify(id)
-	return h.Store.Audit(ctx, actor, action, id, nil)
+	return nil
 }
 
 func (h *Hub) download(w http.ResponseWriter, r *http.Request, u User) error {
