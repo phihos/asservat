@@ -3,6 +3,7 @@ package hub
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -72,7 +73,10 @@ func (h *Hub) alerts(w http.ResponseWriter, r *http.Request) {
 			case err == nil:
 				created++
 			case err != ErrNotFound: // not found: recorded before, or the watch has ended
-				if told(err).code >= 500 {
+				// An explicit per-watch refusal is final. Store and connection
+				// failures leave the delivery eligible for retry.
+				var status errStatus
+				if !errors.As(err, &status) || status.code >= http.StatusInternalServerError {
 					retry = true
 				}
 				slog.Warn("alert not recorded", "watch", watch.ID, "alert", alert.Labels["alertname"], "error", err)
