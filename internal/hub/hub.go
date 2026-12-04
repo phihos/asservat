@@ -663,7 +663,7 @@ func (h *Hub) Request(ctx context.Context, u User, in api.CaptureRequest) (api.C
 	if err != nil {
 		return api.Capture{}, err
 	}
-	return h.record(ctx, u, in, pods, "capture.request", "")
+	return h.record(ctx, u, in, pods, "", "")
 }
 
 func recordingPods(in api.CaptureRequest, resolved []api.Pod) ([]api.Pod, error) {
@@ -706,10 +706,10 @@ func recordingPods(in api.CaptureRequest, resolved []api.Pod) ([]api.Pod, error)
 	return nil, errStatus{http.StatusUnprocessableEntity, fmt.Sprintf("none of the pods named (%s) is a pod of %s that can be recorded; %s%s", strings.Join(in.Pods, ", "), in.Workload, what, strings.Join(have, ", "))}
 }
 
-// record stores a checked capture for the pods, under the audit action, and
+// record stores a checked capture for the pods, audits it, and
 // starts it unless it needs approval. The capture of an approved watch
 // carries the watch's approver and needs none.
-func (h *Hub) record(ctx context.Context, u User, in api.CaptureRequest, pods []api.Pod, action, approver string) (api.Capture, error) {
+func (h *Hub) record(ctx context.Context, u User, in api.CaptureRequest, pods []api.Pod, approver, eventKey string) (api.Capture, error) {
 	c := api.Capture{ID: uuid.NewString(), CaptureRequest: in, Requester: u.Name, Sensitive: in.Sensitive(), State: api.StateQueued, Approver: approver}
 	if approver != "" {
 		// The capture of an approved watch has the watch's approvers.
@@ -733,11 +733,8 @@ func (h *Hub) record(ctx context.Context, u User, in api.CaptureRequest, pods []
 	if err := ctx.Err(); err != nil {
 		return api.Capture{}, err
 	}
-	// Once insertion starts, a disconnect must let the hub learn the outcome,
-	// audit the capture and send its tasks to already connected agents.
-	ctx = context.WithoutCancel(ctx)
 	ownApproval := c.Sensitive && len(c.Approvals) > 0 && approver == ""
-	created, err := h.Store.recordCapture(ctx, c, h.Retention, action, ownApproval)
+	created, endedWatch, err := h.Store.recordCapture(ctx, c, h.Retention, eventKey, ownApproval)
 	if err != nil {
 		return api.Capture{}, err
 	}
@@ -746,6 +743,9 @@ func (h *Hub) record(ctx context.Context, u User, in api.CaptureRequest, pods []
 	}
 	h.notify(c.ID)
 	h.Wake()
+	if endedWatch {
+		h.pushWatches(context.WithoutCancel(ctx), c.Cluster)
+	}
 	return created, nil
 }
 

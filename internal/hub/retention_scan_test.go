@@ -92,7 +92,7 @@ func TestCaptureGetsItsFullRetentionOnCreation(t *testing.T) {
 	}
 	synctest.Test(t, func(t *testing.T) {
 		time.Sleep(time.Until(databaseNow.Add(-2 * time.Minute)))
-		c, err := h.record(t.Context(), User{Name: "fixture"}, api.CaptureRequest{Kind: api.KindLogs}, nil, "capture.create", "")
+		c, err := h.record(t.Context(), User{Name: "fixture"}, api.CaptureRequest{Kind: api.KindLogs}, nil, "", "")
 		if err != nil {
 			t.Fatal(err)
 		}

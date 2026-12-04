@@ -49,11 +49,7 @@ func TestTriggerCanRetryAfterItsCaptureAuditFails(t *testing.T) {
 	request := w.CaptureRequest
 	request.Watch = w.ID
 	record := func() (api.Capture, error) {
-		n, err := store.FireWatchOnce(ctx, w.ID, key)
-		if err != nil {
-			return api.Capture{}, err
-		}
-		return h.recordTrigger(ctx, User{Name: w.Requester}, request, []api.Pod{{Name: "pod", Node: "node"}}, "", key, n)
+		return h.record(ctx, User{Name: w.Requester}, request, []api.Pod{{Name: "pod", Node: "node"}}, "", key)
 	}
 	if _, err := record(); err == nil {
 		t.Fatal("expected the audit insertion to fail")
@@ -93,7 +89,7 @@ func TestFailedAutomaticApprovalRollsBackCaptureAndRequestAudit(t *testing.T) {
 	user := User{Name: uuid.NewString(), Admin: true}
 	defer store.db.Exec(ctx, "DELETE FROM captures WHERE requester=$1", user.Name)
 	node := h.agents.connect(request.Cluster, "node", "")
-	if _, err := h.record(ctx, user, request, []api.Pod{{Name: "pod", Node: "node"}}, "capture.request", ""); err == nil {
+	if _, err := h.record(ctx, user, request, []api.Pod{{Name: "pod", Node: "node"}}, "", ""); err == nil {
 		t.Fatal("expected the approval audit to fail")
 	}
 	var captures, entries int

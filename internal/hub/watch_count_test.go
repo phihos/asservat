@@ -58,17 +58,23 @@ func TestLostWatchCountReplyLeavesTriggerAvailable(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer store.DeleteWatch(ctx, w.ID)
-			fire := func(s *Store) (int, error) {
-				if event == "agent" {
-					return s.FireWatch(ctx, w.ID)
-				}
-				return s.FireWatchOnce(ctx, w.ID, "time fixture")
+			key := ""
+			if event == "scheduled" {
+				key = "time fixture"
 			}
-			if _, err := fire(interrupted); err == nil {
+			fire := func(s *Store) error {
+				h := Hub{Config: Config{Store: s}, agents: newAgents()}
+				request := w.CaptureRequest
+				request.Watch = w.ID
+				_, err := h.record(ctx, User{Name: w.Requester}, request, nil, "", key)
+				return err
+			}
+			defer store.db.Exec(ctx, "DELETE FROM captures WHERE cluster=$1", w.Cluster)
+			if err := fire(interrupted); err == nil {
 				t.Fatal("expected the lost database reply")
 			}
-			if remaining, err := fire(store); err != nil || remaining != 0 {
-				t.Fatalf("retry got remaining=%d, err=%v; want the last recording slot", remaining, err)
+			if err := fire(store); err != nil {
+				t.Fatalf("retry could not use the last recording slot: %v", err)
 			}
 		})
 	}

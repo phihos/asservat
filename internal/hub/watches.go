@@ -252,16 +252,12 @@ func (h *Hub) agentTrigger(w http.ResponseWriter, r *http.Request, cluster strin
 	if err := h.allowed(r.Context(), u, cluster, watch.Namespace); err != nil {
 		return err
 	}
-	remaining, err := h.Store.FireWatch(r.Context(), id)
-	if err != nil {
-		return err
-	}
 	request := watch.CaptureRequest
 	request.Watch, request.Trigger, request.On, request.Pods, request.Reason = id, in.ID, watch.When.Kind, []string{in.Pod}, in.Message
 	if watch.Reason != "" {
 		request.Reason += " (" + watch.Reason + ")"
 	}
-	_, err = h.recordTrigger(r.Context(), u, request, []api.Pod{{Name: in.Pod, Node: in.Node}}, watch.Approver, "", remaining)
+	_, err = h.record(r.Context(), u, request, []api.Pod{{Name: in.Pod, Node: in.Node}}, watch.Approver, "")
 	return err
 }
 
@@ -292,10 +288,6 @@ func (h *Hub) fire(ctx context.Context, id, key, pod, on, message string) (api.C
 	if len(pods) == 0 {
 		return api.Capture{}, errStatus{http.StatusUnprocessableEntity, "the watch's workload has no such running pod"}
 	}
-	remaining, err := h.Store.FireWatchOnce(ctx, id, key)
-	if err != nil {
-		return api.Capture{}, err
-	}
 	request := watch.CaptureRequest
 	request.Watch, request.On, request.Reason = id, on, message
 	for _, p := range pods {
@@ -304,27 +296,7 @@ func (h *Hub) fire(ctx context.Context, id, key, pod, on, message string) (api.C
 	if watch.Reason != "" {
 		request.Reason += " (" + watch.Reason + ")"
 	}
-	return h.recordTrigger(ctx, u, request, pods, watch.Approver, key, remaining)
-}
-
-// Once a trigger has consumed a count, finish recording and updating the
-// watch even if the agent disconnects or the scheduler's deadline expires.
-func (h *Hub) recordTrigger(ctx context.Context, u User, request api.CaptureRequest, pods []api.Pod, approver, key string, remaining int) (api.Capture, error) {
-	ctx = context.WithoutCancel(ctx)
-	capture, err := h.record(ctx, u, request, pods, "capture.trigger", approver)
-	if err != nil {
-		if e := h.Store.RefundWatch(ctx, request.Watch, key); e != nil {
-			slog.Error("watch's count not given back", "watch", request.Watch, "error", e)
-		}
-		return api.Capture{}, err
-	}
-	if remaining == 0 {
-		if err := h.Store.DeleteWatch(ctx, request.Watch); err != nil {
-			slog.Error("ended watch not deleted", "watch", request.Watch, "error", err)
-		}
-		h.pushWatches(ctx, request.Cluster)
-	}
-	return capture, nil
+	return h.record(ctx, u, request, pods, watch.Approver, key)
 }
 
 // creator returns the user a watch records for, with what they may do

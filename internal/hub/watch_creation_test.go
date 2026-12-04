@@ -37,12 +37,14 @@ func TestWatchCreationReturnsTheInsertedWatchAfterItEnds(t *testing.T) {
 			t.Fatalf("inserted watch: %v, %v", rows, err)
 		}
 		inserted = rows[0]
-		if remaining, err := store.FireWatchOnce(ctx, inserted.ID, "fixture"); remaining != 0 || err != nil {
-			t.Fatalf("count: %d, %v", remaining, err)
-		}
-		if err := store.DeleteWatch(ctx, inserted.ID); err != nil {
+		store.audited = nil
+		request := inserted.CaptureRequest
+		request.Watch = inserted.ID
+		capture, err := h.record(ctx, user, request, nil, "", "fixture")
+		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { store.DeleteCapture(context.Background(), capture.ID) })
 	}
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/watches", strings.NewReader(
 		`{"cluster":"edge","namespace":"test","workload":"Deployment/example","kind":"pod-state","when":{"kind":"time","params":{"at":"2000-01-01T00:00:00Z"}}}`))
