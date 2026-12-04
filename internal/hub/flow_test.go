@@ -1218,9 +1218,9 @@ func TestRetention(t *testing.T) {
 	defer stop()
 	go h.RunRetention(ctx)
 	id := uuid.NewString()
-	c := api.Capture{ID: id, Requester: "alice", State: api.StateCompleted, ExpiresAt: time.Now().Add(700 * time.Millisecond),
+	c := api.Capture{ID: id, Requester: "alice", State: api.StateCompleted,
 		CaptureRequest: api.CaptureRequest{Cluster: "retention", Namespace: "n", Workload: "Pod/p", Kind: api.KindLogs}}
-	if err := store.CreateCapture(t.Context(), c); err != nil {
+	if err := store.CreateCapture(t.Context(), c, 700*time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
 	h.Wake()
@@ -1241,12 +1241,12 @@ func TestRetention(t *testing.T) {
 func TestConcurrentTasksCompleteTheCapture(t *testing.T) {
 	store := hub.OpenTestStore(t)
 	for round := range 20 {
-		c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StateQueued, ExpiresAt: time.Now().Add(time.Hour),
+		c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StateQueued,
 			CaptureRequest: api.CaptureRequest{Cluster: "concurrent", Namespace: "n", Workload: "Deployment/d", Kind: api.KindLogs}}
 		for i := range 8 {
 			c.Tasks = append(c.Tasks, api.Task{Pod: fmt.Sprint("pod-", i), Node: "node", State: api.StateQueued})
 		}
-		if err := store.CreateCapture(t.Context(), c); err != nil {
+		if err := store.CreateCapture(t.Context(), c, time.Hour); err != nil {
 			t.Fatal(err)
 		}
 		var wg sync.WaitGroup

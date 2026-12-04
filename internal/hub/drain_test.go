@@ -24,10 +24,10 @@ func TestDrainFinishesWhenOnlyDisconnectedTasksRemain(t *testing.T) {
 			ch := h.agents.connect("edge", "a", "")
 			h.agents.connect("other", "b", "")
 			c := api.Capture{ID: uuid.NewString(), Requester: "fixture", CaptureRequest: api.CaptureRequest{Cluster: "edge"},
-				State: api.StateRunning, ExpiresAt: time.Now().Add(time.Hour), Tasks: []api.Task{
+				State: api.StateRunning, Tasks: []api.Task{
 					{Pod: "online", Node: "a", State: api.StateRunning}, {Pod: "offline", Node: "b", State: api.StateRunning},
 				}}
-			if err := store.CreateCapture(ctx, c); err != nil {
+			if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
 				t.Fatal(err)
 			}
 			defer store.DeleteCapture(t.Context(), c.ID)

@@ -94,9 +94,9 @@ func TestCoreIsDescribedAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StateQueued, ExpiresAt: time.Now().Add(time.Hour), Tasks: []api.Task{{Pod: "api-1", Node: "node-a", State: api.StateQueued}}}
+	c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StateQueued, Tasks: []api.Task{{Pod: "api-1", Node: "node-a", State: api.StateQueued}}}
 	c.Cluster, c.Namespace, c.Workload = "c"+c.ID[:8], "payments", "Deployment/api"
-	if err := store.CreateCapture(ctx, c); err != nil {
+	if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	defer h.remove(ctx, c.ID, c.Requester, "capture.delete")
@@ -262,7 +262,7 @@ echo '{"runtime":"python","title":"Python threads","version":"3.12.1","threads":
 func TestHubAddsTheRuntimeStacksThatTheAgentLeft(t *testing.T) {
 	ctx := context.Background()
 	store := OpenTestStore(t)
-	c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StateRunning, ExpiresAt: time.Now().Add(time.Hour), Tasks: []api.Task{{Pod: "api-1", Node: "node-a", State: api.StateRunning}}}
+	c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StateRunning, Tasks: []api.Task{{Pod: "api-1", Node: "node-a", State: api.StateRunning}}}
 	c.Cluster, c.Namespace, c.Workload = "c"+c.ID[:8], "payments", "Deployment/api"
 	joined := Cluster{Name: c.Cluster, Token: "join-token-of-the-cluster-with-a-python-core-0123456789"}
 	h, err := New(Config{Store: store, Blobs: DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, WorkDir: t.TempDir(), Clusters: []Cluster{joined}})
@@ -273,7 +273,7 @@ func TestHubAddsTheRuntimeStacksThatTheAgentLeft(t *testing.T) {
 	if err := os.WriteFile(h.pystack, []byte(pystackStandIn), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.CreateCapture(ctx, c); err != nil {
+	if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	defer h.remove(ctx, c.ID, c.Requester, "capture.delete")
@@ -413,14 +413,14 @@ func TestHubAddsTheRuntimeStacksThatTheAgentLeft(t *testing.T) {
 func TestMetrics(t *testing.T) {
 	ctx := context.Background()
 	store := OpenTestStore(t)
-	c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StateRunning, ExpiresAt: time.Now().Add(time.Hour), Tasks: []api.Task{{Pod: "api-1", Node: "node-a", State: api.StateRunning}}}
+	c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StateRunning, Tasks: []api.Task{{Pod: "api-1", Node: "node-a", State: api.StateRunning}}}
 	c.Cluster, c.Namespace, c.Workload = "m"+c.ID[:8], "payments", "Deployment/api"
 	h, err := New(Config{Store: store, Blobs: DirBlobs(t.TempDir()), MasterKey: bytes.Repeat([]byte{7}, 32), Retention: time.Hour, WorkDir: t.TempDir(),
 		Clusters: []Cluster{{Name: c.Cluster, Token: "join-token-of-the-cluster-that-is-counted-0123456789"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.CreateCapture(ctx, c); err != nil {
+	if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	defer h.remove(ctx, c.ID, c.Requester, "capture.delete")
@@ -460,9 +460,9 @@ func TestMetricsCountRequestsThatAwaitApproval(t *testing.T) {
 		return n
 	}
 	before := waiting()
-	c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StatePendingApproval, ExpiresAt: time.Now().Add(time.Hour)}
+	c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StatePendingApproval}
 	c.Cluster, c.Namespace, c.Workload = "m"+c.ID[:8], "payments", "Deployment/api"
-	if err := store.CreateCapture(ctx, c); err != nil {
+	if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	defer h.remove(ctx, c.ID, c.Requester, "capture.delete")

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,12 +28,12 @@ func TestCaptureControlSendsOneCommandPerAffectedNode(t *testing.T) {
 	b := h.agents.connect("edge", "b", "")
 	idle := h.agents.connect("edge", "idle", "")
 	c := api.Capture{ID: uuid.NewString(), Requester: user.Name, CaptureRequest: api.CaptureRequest{Cluster: "edge"},
-		State: api.StateRunning, ExpiresAt: time.Now().Add(time.Hour)}
+		State: api.StateRunning}
 	for _, task := range []api.Task{{Pod: "one", Node: "a"}, {Pod: "two", Node: "a"}, {Pod: "three", Node: "b"}} {
 		task.State = api.StateRunning
 		c.Tasks = append(c.Tasks, task)
 	}
-	if err := store.CreateCapture(ctx, c); err != nil {
+	if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	defer store.DeleteCapture(ctx, c.ID)
@@ -65,19 +66,19 @@ func TestCaptureControlSendsOneCommandPerAffectedNode(t *testing.T) {
 func TestCreateCaptureRollsBackWhenATaskFails(t *testing.T) {
 	ctx := t.Context()
 	store := OpenTestStore(t)
-	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateQueued, ExpiresAt: time.Now().Add(time.Hour)}
+	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateQueued}
 	c.Cluster, c.Kind = "test", api.KindLogs
 	task := api.Task{Pod: "example", Node: "node", State: api.StateQueued}
 	c.Tasks = []api.Task{task, task}
 	defer store.DeleteCapture(ctx, c.ID)
-	if err := store.CreateCapture(ctx, c); err == nil {
+	if err := store.CreateCapture(ctx, c, time.Hour); err == nil {
 		t.Fatal("duplicate pod accepted")
 	}
 	if _, err := store.Capture(ctx, c.ID); err != ErrNotFound {
 		t.Fatalf("after the rejected task: got %v, want no capture", err)
 	}
 	c.Tasks = c.Tasks[:1]
-	if err := store.CreateCapture(ctx, c); err != nil {
+	if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
 		t.Fatalf("retry with one task: %v", err)
 	}
 	got, err := store.Capture(ctx, c.ID)
@@ -106,7 +107,7 @@ func TestCaptureDeletionFinishesWhenTheRequesterDisconnects(t *testing.T) {
 	store := OpenTestStore(t)
 	request, disconnect := context.WithCancel(t.Context())
 	defer disconnect()
-	c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StateRunning, ExpiresAt: time.Now().Add(time.Hour),
+	c := api.Capture{ID: uuid.NewString(), Requester: "alice", State: api.StateRunning,
 		CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString()}, Tasks: []api.Task{{Pod: "pod", Node: "node", State: api.StateRunning}}}
 	agents := newAgents()
 	node := agents.connect(c.Cluster, "node", "")
@@ -117,7 +118,7 @@ func TestCaptureDeletionFinishesWhenTheRequesterDisconnects(t *testing.T) {
 		disconnect()
 	}}
 	h := Hub{Config: Config{Store: store, Blobs: blobs}, agents: agents}
-	if err := store.CreateCapture(t.Context(), c); err != nil {
+	if err := store.CreateCapture(t.Context(), c, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	defer store.DeleteCapture(t.Context(), c.ID)
@@ -144,8 +145,8 @@ func TestCaptureDeletionFinishesWhenTheRequesterDisconnects(t *testing.T) {
 func TestAbortedDeletionLeavesAgentRecording(t *testing.T) {
 	ctx := t.Context()
 	store := OpenTestStore(t)
-	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateRunning, ExpiresAt: time.Now().Add(time.Hour), CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString()}, Tasks: []api.Task{{Pod: "pod", Node: "node", State: api.StateRunning}}}
-	if err := store.CreateCapture(ctx, c); err != nil {
+	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateRunning, CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString()}, Tasks: []api.Task{{Pod: "pod", Node: "node", State: api.StateRunning}}}
+	if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	defer store.DeleteCapture(ctx, c.ID)
@@ -182,17 +183,21 @@ func TestRetentionPreservesCaptureKeptAfterExpiryScan(t *testing.T) {
 	ctx := t.Context()
 	store := OpenTestStore(t)
 	h := Hub{Config: Config{Store: store}}
-	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateCompleted, ExpiresAt: time.Now().Add(-time.Hour).Truncate(time.Microsecond)}
-	if err := store.CreateCapture(ctx, c); err != nil {
+	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateCompleted}
+	if err := store.CreateCapture(ctx, c, -time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	defer store.DeleteCapture(ctx, c.ID)
+	c, err := store.Capture(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	due, _, err := store.Expired(ctx)
 	if err != nil || !slices.Contains(due, c.ID) {
 		t.Fatalf("expiry scan missed the capture: %v", err)
 	}
-	if kept, err := store.Keep(ctx, c.ID, time.Now().Add(time.Hour), "admin", "investigating"); !kept || err != nil {
-		t.Fatalf("keep: %v, %v", kept, err)
+	if _, err := store.Keep(ctx, c.ID, time.Hour, "admin", "investigating"); err != nil {
+		t.Fatal(err)
 	}
 	if err := h.remove(ctx, c.ID, "retention", expireAction); err != nil {
 		t.Fatal(err)
@@ -225,14 +230,14 @@ func TestShorteningAHoldReschedulesRetention(t *testing.T) {
 	ctx := t.Context()
 	store := OpenTestStore(t)
 	h := Hub{Config: Config{Store: store, MaxKeep: 90 * 24 * time.Hour}, changed: make(chan struct{}, 1)}
-	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateCompleted, ExpiresAt: time.Now().Add(time.Hour)}
-	if err := store.CreateCapture(ctx, c); err != nil {
+	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateCompleted}
+	if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	defer store.DeleteCapture(ctx, c.ID)
-	original := time.Now().Add(60 * 24 * time.Hour)
-	if kept, err := store.Keep(ctx, c.ID, original, "admin", "investigating"); err != nil || !kept {
-		t.Fatal(kept, err)
+	original, err := store.Keep(ctx, c.ID, 60*24*time.Hour, "admin", "investigating")
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	req := httptest.NewRequestWithContext(ctx, "POST", "/", strings.NewReader(`{"days":1,"reason":"finishing tomorrow"}`))
@@ -254,14 +259,18 @@ func TestShorteningAHoldReschedulesRetention(t *testing.T) {
 func TestReleaseReturnsRestoredExpiryAfterRetentionDeletesCapture(t *testing.T) {
 	ctx := t.Context()
 	store := OpenTestStore(t)
-	expired := time.Now().Add(-time.Hour).UTC().Truncate(time.Microsecond)
-	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateCompleted, ExpiresAt: expired}
-	if err := store.CreateCapture(ctx, c); err != nil {
+	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateCompleted}
+	if err := store.CreateCapture(ctx, c, -time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	defer store.DeleteCapture(ctx, c.ID)
-	if ok, err := store.Keep(ctx, c.ID, time.Now().Add(24*time.Hour), "admin", "investigating"); err != nil || !ok {
-		t.Fatal(ok, err)
+	stored, err := store.Capture(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expired := stored.ExpiresAt
+	if _, err := store.Keep(ctx, c.ID, 24*time.Hour, "admin", "investigating"); err != nil {
+		t.Fatal(err)
 	}
 	h := Hub{Config: Config{Store: store}}
 	// The restored deadline is already due. Retention wins before the handler replies.
@@ -302,8 +311,8 @@ func TestCommittedCaptureChangesAuditedAfterDisconnect(t *testing.T) {
 		t.Run(change.action, func(t *testing.T) {
 			ctx := t.Context()
 			user := StaticUser{Name: "alice", Token: "synthetic-token", Groups: []string{"admins"}}
-			c := api.Capture{ID: uuid.NewString(), Requester: user.Name, State: change.state, ExpiresAt: time.Now().Add(time.Hour)}
-			if err := store.CreateCapture(ctx, c); err != nil {
+			c := api.Capture{ID: uuid.NewString(), Requester: user.Name, State: change.state}
+			if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
 				t.Fatal(err)
 			}
 			defer store.DeleteCapture(ctx, c.ID)
@@ -313,8 +322,8 @@ func TestCommittedCaptureChangesAuditedAfterDisconnect(t *testing.T) {
 				}
 			}
 			if change.action == "release" {
-				if ok, err := store.Keep(ctx, c.ID, time.Now().Add(48*time.Hour), user.Name, "fixture"); !ok || err != nil {
-					t.Fatalf("hold: %v, %v", ok, err)
+				if _, err := store.Keep(ctx, c.ID, 48*time.Hour, user.Name, "fixture"); err != nil {
+					t.Fatal(err)
 				}
 			}
 			request, disconnect := context.WithCancel(ctx)
@@ -355,14 +364,14 @@ func TestRetentionCancelsRecordingOnItsNodes(t *testing.T) {
 	queued := h.agents.connect(cluster, "queued", "")
 	finished := h.agents.connect(cluster, "finished", "")
 	other := h.agents.connect(uuid.NewString(), "recording", "")
-	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateRunning, ExpiresAt: time.Now().Add(-time.Second),
+	c := api.Capture{ID: uuid.NewString(), Requester: "fixture", State: api.StateRunning,
 		CaptureRequest: api.CaptureRequest{Cluster: cluster}, Tasks: []api.Task{
 			{Pod: "a", Node: "recording", State: api.StateRunning},
 			{Pod: "b", Node: "recording", State: api.StateQueued},
 			{Pod: "d", Node: "queued", State: api.StateQueued},
 			{Pod: "c", Node: "finished", State: api.StateCompleted},
 		}}
-	if err := store.CreateCapture(ctx, c); err != nil {
+	if err := store.CreateCapture(ctx, c, -time.Second); err != nil {
 		t.Fatal(err)
 	}
 	defer store.DeleteCapture(t.Context(), c.ID)
@@ -385,4 +394,38 @@ func TestRetentionCancelsRecordingOnItsNodes(t *testing.T) {
 	if len(recording) != 0 || len(queued) != 0 || len(finished) != 0 || len(other) != 0 {
 		t.Fatal("cancellation was duplicated or reached an unrelated node")
 	}
+}
+
+func TestHoldGetsFullRequestedDuration(t *testing.T) {
+	store := OpenTestStore(t)
+	h := Hub{Config: Config{Store: store, MaxKeep: 24 * time.Hour}}
+	c := api.Capture{ID: uuid.NewString(), State: api.StateCompleted}
+	if err := store.CreateCapture(t.Context(), c, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	defer store.DeleteCapture(t.Context(), c.ID)
+	var before time.Time
+	if err := store.db.QueryRow(t.Context(), "SELECT now()").Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(time.Until(before.Add(-2 * time.Minute)))
+		req := httptest.NewRequestWithContext(t.Context(), "POST", "/", strings.NewReader(`{"days":1,"reason":"investigation"}`))
+		req.SetPathValue("id", c.ID)
+		res := httptest.NewRecorder()
+		if err := h.keepCapture(res, req, User{Name: "admin", Admin: true}); err != nil {
+			t.Fatal(err)
+		}
+		var reply api.Capture
+		if err := json.Unmarshal(res.Body.Bytes(), &reply); err != nil {
+			t.Fatal(err)
+		}
+		var deadline, after time.Time
+		if err := store.db.QueryRow(t.Context(), "SELECT expires_at, now() FROM captures WHERE id=$1", c.ID).Scan(&deadline, &after); err != nil {
+			t.Fatal(err)
+		}
+		if deadline.Before(before.Add(24*time.Hour)) || deadline.After(after.Add(24*time.Hour)) || !reply.ExpiresAt.Equal(deadline) {
+			t.Fatalf("one-day hold starting between %s and %s persisted %s and returned %s", before, after, deadline, reply.ExpiresAt)
+		}
+	})
 }

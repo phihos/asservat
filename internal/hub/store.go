@@ -134,7 +134,7 @@ func (s *Store) KeepWatches(ctx context.Context, clusters []string) error {
 	return err
 }
 
-func (s *Store) CreateCapture(ctx context.Context, c api.Capture) error {
+func (s *Store) CreateCapture(ctx context.Context, c api.Capture, retention time.Duration) error {
 	spec, _ := postgresJSON(c.CaptureRequest)
 	pods := make([]string, len(c.Tasks))
 	nodes := make([]string, len(c.Tasks))
@@ -144,11 +144,11 @@ func (s *Store) CreateCapture(ctx context.Context, c api.Capture) error {
 	}
 	_, err := s.db.Exec(ctx, `WITH capture AS (
  INSERT INTO captures(id, requester, cluster, request, sensitive, state, approver, expires_at, approvals)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id
+ VALUES ($1,$2,$3,$4,$5,$6,$7,now()+$8::interval,$9) RETURNING id
 ) INSERT INTO tasks(capture_id, pod, node, state)
  SELECT capture.id, task.pod, task.node, task.state FROM capture
  CROSS JOIN unnest($10::text[], $11::text[], $12::text[]) AS task(pod, node, state)`,
-		c.ID, c.Requester, c.Cluster, spec, c.Sensitive, c.State, c.Approver, c.ExpiresAt, names(c.Approvals), pods, nodes, states)
+		c.ID, c.Requester, c.Cluster, spec, c.Sensitive, c.State, c.Approver, retention, names(c.Approvals), pods, nodes, states)
 	return err
 }
 
@@ -337,13 +337,15 @@ func (s *Store) Share(ctx context.Context, id string, shared bool) error {
 	return err
 }
 
-// Keep keeps a capture that has ended until the given time, for the one
-// who keeps it and their reason, and remembers when it would have expired.
-// It says whether there was such a capture.
-func (s *Store) Keep(ctx context.Context, id string, until time.Time, by, reason string) (bool, error) {
-	tag, err := s.db.Exec(ctx, `UPDATE captures SET kept_from = coalesce(kept_from, expires_at), expires_at = $2, kept_by = $3, kept_reason = $4
- WHERE id = $1::uuid AND state NOT IN ('PendingApproval','Queued','Running')`, id, until, by, reason)
-	return tag.RowsAffected() == 1, err
+// Keep sets the hold and returns its database deadline. Release restores the original expiry.
+func (s *Store) Keep(ctx context.Context, id string, duration time.Duration, by, reason string) (time.Time, error) {
+	var expires time.Time
+	err := s.db.QueryRow(ctx, `UPDATE captures SET kept_from = coalesce(kept_from, expires_at), expires_at = now() + $2::interval, kept_by = $3, kept_reason = $4
+ WHERE id = $1::uuid AND state NOT IN ('PendingApproval','Queued','Running') RETURNING expires_at`, id, duration, by, reason).Scan(&expires)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return expires, ErrNotFound
+	}
+	return expires, err
 }
 
 // Release restores a held capture's previous expiry and returns that deadline.
