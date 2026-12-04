@@ -160,10 +160,10 @@ export function virtual(scroller, rows, rowHeight, row) {
   // Browsers clamp very tall CSS boxes. Map the available scroll travel to
   // the full recording, keeping each visible row at its normal height.
   const scale = () => {
-    const height = rows.offsetHeight, missing = count * rowHeight - height;
-    if (!height || missing <= 0) return 1;
     const travel = scroller.scrollHeight - scroller.clientHeight;
-    return travel > 0 ? 1 + missing / travel : 1;
+    if (travel <= 0) return 1;
+    const head = rows.previousElementSibling?.offsetHeight || 0;
+    return Math.max(1, (count * rowHeight + head - scroller.clientHeight) / travel);
   };
   const draw = () => {
     // Before the viewer stylesheet arrives, the container can be as tall as the whole file.

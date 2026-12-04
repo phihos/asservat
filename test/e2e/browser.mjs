@@ -167,6 +167,8 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
     await run(`const {virtual} = await import('/view/common.js');
       const pane = document.body.appendChild(document.createElement('div'));
       pane.style.cssText = 'height:200px;overflow:auto;position:fixed;inset:0 auto auto 0;width:300px';
+      const head = pane.appendChild(document.createElement('div'));
+      head.style.cssText = 'height:26px;position:sticky;top:0';
       const rows = pane.appendChild(document.createElement('div'));
       rows.style.position = 'relative';
       const count = 1800000;
@@ -178,14 +180,14 @@ for (const [size, [width, height, mobile]] of Object.entries(widths)) {
           list.draw();
           const row = rows.querySelector('[data-i="' + i + '"]')?.getBoundingClientRect();
           const box = pane.getBoundingClientRect();
-          if (!row || row.top < box.top - 1 || row.bottom > box.bottom + 1)
+          if (!row || row.top < box.top + head.offsetHeight - 1 || row.bottom > box.bottom + 1)
             throw new Error('row ' + i + ' is outside the viewport');
         };
         pane.scrollTop = pane.scrollHeight;
         visible(count - 1);
-        list.reveal(1200000);
+        list.reveal(1200000, head.offsetHeight);
         visible(1200000);
-        list.reveal(0);
+        list.reveal(0, head.offsetHeight);
         visible(0);
       } finally { pane.remove(); }`);
   });
