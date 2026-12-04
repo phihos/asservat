@@ -3,6 +3,7 @@ package hub
 import (
 	"errors"
 	"io"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -41,5 +42,23 @@ func TestStraceSummaryIncludesCallsResumedInsideTheWindow(t *testing.T) {
 	if rows[0] != (straceCall{Name: "poll", Calls: 1, Errors: 1, Seconds: 0.003}) ||
 		rows[1] != (straceCall{Name: "read", Calls: 1, Seconds: 0.001}) {
 		t.Fatalf("resumed and paired calls: %+v", rows)
+	}
+}
+
+func TestStraceSummaryDoesNotCopyEveryArgument(t *testing.T) {
+	// All writes name the same syscall. Only their return values and
+	// durations matter to the summary, regardless of the argument size.
+	const count = 96
+	line := "17 11:22:33.123456 write(1, \"" + strings.Repeat("x", 49152) + "\", 49152) = 49152 <0.001000>\n"
+	trace := strings.Repeat(line, count)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	rows, all, err := straceCalls(strings.NewReader(trace))
+	runtime.ReadMemStats(&after)
+	if err != nil || len(rows) != 1 || rows[0].Name != "write" || all.Calls != count || all.Errors != 0 {
+		t.Fatalf("summary: %v, %v, %v", rows, all, err)
+	}
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated >= uint64(len(trace)) {
+		t.Errorf("summarizing %d input bytes allocated %d bytes", len(trace), allocated)
 	}
 }
