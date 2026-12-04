@@ -1366,10 +1366,10 @@ if (adminToken) {
         auditEntries = [{id:1, action:'capture.request'}];
         window.fetch = async () => { requests++; return Response.json(newest); };
         auditLive = false;
-        await takeAudit();
+        await followAudit();
         const paused = $('auditLive').textContent;
         auditLive = true;
-        await takeAudit();
+        await followAudit();
         return JSON.stringify([paused, requests, auditEntries.length, auditEntries[0].id, $('auditOlderLine').hidden]);
       } finally { window.fetch = real; auditLive = true; }`);
     if (result !== JSON.stringify(['Resume · at least 100 new entries', 2, 100, 101, false])) throw new Error('audit burst: ' + result);
@@ -1391,10 +1391,28 @@ if (adminToken) {
       const real = window.fetch;
       try {
         window.fetch = async () => Response.json([{id:101, actor:'alice', action:'capture.stop'}]);
-        await takeAudit();
+        await followAudit();
         return [afterError, [...$('auditRows').children].map(row => row.dataset.entry)];
       } finally { window.fetch = real; }`);
     if (JSON.stringify(result) !== JSON.stringify([[0,true], ['101']])) throw new Error('audit rows after a filter change: ' + JSON.stringify(result));
+  });
+  await check('desk: a delayed audit refresh preserves newer live entries', async () => {
+    await open(hub + '/?synthetic-audit-refresh#audit');
+    await until('the console', `return formRestored && $('loading').hidden`);
+    const rows = await run(`const real = window.fetch;
+      const page = (...ids) => ids.map(id => ({id, action:'capture.stop'}));
+      try {
+        showAuditPage(page(1), true);
+        let finish;
+        window.fetch = () => new Promise(resolve => { finish = resolve; });
+        const refresh = loadAudit(true);
+        window.fetch = async () => Response.json(page(3, 2, 1));
+        await followAudit();
+        finish(Response.json(page(2, 1)));
+        await refresh;
+        return [...$('auditRows').children].map(row => row.dataset.entry);
+      } finally { window.fetch = real; }`);
+    if (rows.join() !== '3,2,1') throw new Error('audit entries after delayed refresh: ' + rows.join());
   });
   await check('desk: older audit entries follow the page still on screen', async () => {
     await open(hub + '/?synthetic-audit-cursor#audit');
@@ -1409,16 +1427,16 @@ if (adminToken) {
           window.fetch = () => new Promise(resolve => { finish = resolve; });
           const older = $('auditOlder').onclick(new Event('click'));
           window.fetch = async () => Response.json(entries(400, 100));
-          await takeAudit();
+          await followAudit();
           finish(response);
           await older;
           afterBurst.push([auditEntries.length, auditEntries.at(-1).id, $('auditOlderLine').hidden, $('auditProblem').textContent]);
         }
 
         window.fetch = () => new Promise(resolve => { finish = resolve; });
-        const current = loadAudit(false);
+        const current = loadOlderAudit();
         window.fetch = async () => Response.json(entries(401, 100));
-        await takeAudit();
+        await followAudit();
         finish(Response.json(entries(300, 1)));
         await current;
         window.fetch = async () => Response.json({error:'current fixture error'}, {status:503});
