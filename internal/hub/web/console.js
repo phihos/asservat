@@ -263,8 +263,13 @@ function route() {
   const named = routeValue('#capture=');
   // The audit log is the administrators': its address leads anyone else to their captures, not to an empty table.
   // The audit log narrowed has an address too: #audit=capture:<id>, #audit=who:<name>.
+  const previousFilter = auditNarrow();
   const narrowed = routeValue('#audit=');
   auditOf = narrowed.startsWith('capture:') ? {capture: narrowed.slice(8)} : narrowed.startsWith('who:') ? {actor: narrowed.slice(4)} : {};
+  if (previousFilter !== auditNarrow()) {
+    showAuditPage([], true);
+    $('noAudit').hidden = true; // An empty result is known only after the new filter loads.
+  }
   const asked = narrowed ? 'audit' : views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'captures';
   const view = asked === 'audit' && me && !me.admin ? 'captures' : asked;
   if (named) {
@@ -741,7 +746,7 @@ function drawAudit() {
   // What the log is narrowed to, and the way back to all of it.
   const number = auditOf.capture && auditEntries.find(e => e.number)?.number;
   $('auditOf').hidden = !auditOf.capture && !auditOf.actor;
-  $('auditOf').innerHTML = auditOf.capture ? `Only what was done with ${number ? `capture <a href="#capture=${encodeURIComponent(auditOf.capture)}">${String(number).padStart(4, '0')}</a>` : 'one capture, which is deleted or expired'}. <a href="#audit">Show everything</a>`
+  $('auditOf').innerHTML = auditOf.capture ? `Only what was done with ${number ? `capture <a href="#capture=${encodeURIComponent(auditOf.capture)}">${String(number).padStart(4, '0')}</a>` : auditEntries.length ? 'one capture, which is deleted or expired' : 'one capture'}. <a href="#audit">Show everything</a>`
     : auditOf.actor ? `Only what ${esc(auditOf.actor)} did. <a href="#audit">Show everything</a>` : '';
   // What an entry names is a link to it while it is there: the capture, its file, the watches.
   const linked = (e, k, v) => (k === 'name' || k === 'file') && e.number && typeof v === 'string' ? `<a href="/view?capture=${encodeURIComponent(e.capture)}&file=${encodeURIComponent(v)}" title="Look at the file">${esc(v)}</a>`
