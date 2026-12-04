@@ -917,6 +917,7 @@ for (const [when, list] of [['now', 'captures'], ['restart', 'watches']]) {
         if (opened === null) sessionStorage.removeItem('openCaptures'); else sessionStorage.setItem('openCaptures', opened);
       }`);
     if (result.requests.filter(r => r.startsWith('POST ')).join(',') !== 'POST /api/' + list || result.draft || result.hash !== '#' + list ||
+        !result.requests.some(r => r.split('?')[0] === 'GET /api/' + list) ||
         !result.visible || !result.message.includes('Fixture list unavailable') || !/created/i.test(result.message)) {
       throw new Error('after the hub accepted the request: ' + JSON.stringify(result));
     }
@@ -1657,6 +1658,35 @@ await check('slow approval and count reads leave capture updates responsive', as
     const reads = await run('return slowReads()');
     if (JSON.stringify(reads) !== '[2,2]') throw new Error('approval and count reads: ' + JSON.stringify(reads));
   } finally { await run('restoreReads(); delete window.restoreReads; delete window.slowReads;'); }
+});
+await check('desk: a watch-list error leaves captures available', async () => {
+  await open(hub + '/?synthetic-watch-error#captures');
+  await until('the capture list', `return $('loading').hidden && !$('app').hidden`);
+  const result = await run(`
+    events?.close();
+    const real = window.fetch;
+    const c = {id: 'synthetic-capture', number: 12, cluster: 'edge', namespace: 'shop', workload: 'Deployment/web',
+      requester: me.name, state: 'Completed', createdAt: new Date().toISOString(), watch: 'synthetic-watch',
+      recordings: [{kind: 'logs'}], tasks: [], artifacts: []};
+    let failed = true;
+    window.fetch = async (url, opts) => {
+      if (url === '/api/watches') return failed ? Response.json({error: 'Fixture watches unavailable'}, {status: 503}) : Response.json([]);
+      if (url === '/api/captures/progress') return Response.json({active: 0});
+      if (url === '/api/approvals') return Response.json({captures: [], watches: []});
+      if (String(url).startsWith('/api/captures')) return Response.json([c]);
+      return real(url, opts);
+    };
+    try {
+      await guard(loadLists)();
+      const card = () => document.querySelector('[data-capture="synthetic-capture"]');
+      const during = {shown: !!card(), ended: card()?.textContent.includes('a watch that has ended'), error: $('error').textContent};
+      failed = false;
+      await guard(loadLists)();
+      return {during, restored: card()?.textContent.includes('a watch that has ended'), error: $('error').textContent};
+    } finally { window.fetch = real; }
+  `);
+  if (!result.during.shown || result.during.ended || !result.during.error.includes('Fixture watches unavailable') || !result.restored || result.error)
+    throw new Error('partial list failure and recovery: ' + JSON.stringify(result));
 });
 await check('desk: a delayed watch list cannot bring back an ended watch', async () => {
   await open(hub + '/?synthetic-watch-list#watches');

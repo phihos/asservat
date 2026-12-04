@@ -796,19 +796,29 @@ const controlKey = el => el.dataset.act || el.dataset.pod || el.getAttribute('hr
 const matchingControl = (row, key) => [...row.querySelectorAll('a[href], button')].find(el => controlKey(el) === key);
 
 // The watches first: a capture says whether its watch still waits.
-const loadLists = async (live = false) => { await loadWatches(false); await loadCaptures(live); };
+async function loadLists(live = false) {
+  try {
+    await loadWatches(false);
+  } finally {
+    // Capture data remains available when only the watch list fails. A 401 ends the session.
+    if (me) await loadCaptures(live);
+  }
+}
 const followLists = onHints(() => loadLists(true)), followWatches = onHints(loadWatches);
 // waiting holds the watches that still wait, by ID: a capture leads to its watch only while there is one.
-let waiting = new Set();
+let waiting = null; // No current watch list yet.
 let watchesAsked = 0;
 // redraw is false where the captures are loaded right after anyway.
 async function loadWatches(redraw = true) {
   const mine = ++watchesAsked;
   const list = await call('GET', '/api/watches').catch(err => {
-    if (mine === watchesAsked) throw err;
+    if (mine === watchesAsked) {
+      waiting = null;
+      throw err;
+    }
   });
   if (mine !== watchesAsked) return;
-  const before = [...waiting].join();
+  const before = waiting && [...waiting].join();
   // A watch that was refused waits for nothing: it is there for who asked for it to learn of it.
   waiting = new Set(list.filter(w => !w.deniedBy).map(w => w.id));
   // A capture says whether its watch still waits: where that changed and the watches were loaded alone, the captures are written anew.
@@ -1076,7 +1086,9 @@ async function loadCapturePage(older = false) {
       const went = asked.map(kind => { const state = states.get(kind)?.state || (t.state === 'Failed' ? 'Failed' : 'Waiting'); return `<span class="rec-${esc(state)}"><span class="mark" title="${marks[state]?.[1] || ''}">${marks[state]?.[0] || ''}</span>${esc(kindNames[kind] || kind)}</span>`; }).join('');
       return `<div class="podbox folds${shown ? ' open' : ''}"><button class="pod" data-pod="${esc(key)}" aria-expanded="${shown}">${head}<span class="went">${went}</span><span class="muted">${mine.length ? `${plural(mine.length, 'file')}, ${fileSize(mine.reduce((n, a) => n + a.size, 0))}` : 'no files'}</span></button><div class="podbody">${body}</div></div>`;
     }).join('') || '<div class="muted">No pods were recorded.</div>';
-    const facts = [c.reason && `“${esc(c.reason)}”`, c.durationSeconds ? `time frame ${c.durationSeconds} s` : '', c.watch ? `recorded by ${waiting.has(c.watch) ? '<a href="#watches" title="The watch still waits: go to the watches">a watch</a>' : '<span title="The watch has ended: it made all its recordings, or was deleted.">a watch that has ended</span>'}${c.on ? ' (' + esc(conditions[c.on] || c.on) + ')' : ''}` : '',
+    const watchLabel = !c.watch || !waiting ? 'a watch'
+      : waiting.has(c.watch) ? '<a href="#watches" title="The watch still waits: go to the watches">a watch</a>' : '<span title="The watch has ended: it made all its recordings, or was deleted.">a watch that has ended</span>';
+    const facts = [c.reason && `“${esc(c.reason)}”`, c.durationSeconds ? `time frame ${c.durationSeconds} s` : '', c.watch ? `recorded by ${watchLabel}${c.on ? ' (' + esc(conditions[c.on] || c.on) + ')' : ''}` : '',
       c.approver ? (c.state === 'Denied' ? 'denied by ' + esc(c.approver) : c.approver === c.requester ? '' : 'approved by ' + esc(c.approver)) : c.sensitive ? (c.state === 'PendingApproval' && approvalsOf(c) || 'needs approval') : '', captureDuration(c),
       c.artifacts.length ? `${plural(c.artifacts.length, 'file')}, ${fileSize(totalBytes)}, ${c.keptBy ? `kept until ${new Date(c.expiresAt).toLocaleDateString()} by ${esc(c.keptBy)}: “${esc(c.keptReason)}”` : `deleted on ${new Date(c.expiresAt).toLocaleDateString()}`}` : ''].filter(Boolean).join(' · ');
     // Its requester and administrators may change a capture; others see one that is shared with them.
@@ -1234,7 +1246,8 @@ $('captureForm').onsubmit = guard(async () => {
   const problem = $(list + 'Problem');
   problem.textContent = '';
   try {
-    await loadLists();
+    if (watching) await loadWatches();
+    else await loadCaptures();
   } catch (err) {
     problem.textContent = `The ${watching ? 'watch' : 'capture'} was created. The list could not be refreshed. ${err.message}`;
     return;

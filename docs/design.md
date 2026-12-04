@@ -1137,6 +1137,11 @@ When the hub accepts a new capture or watch, the console leaves the form
 and opens its list. If the list cannot be refreshed, it confirms creation
 and shows the refresh error there.
 
+After creating a capture, the console refreshes its capture list directly.
+When refreshing both lists, the console reports a watch-list error and still
+loads captures. A capture recorded by a watch says so without claiming whether the
+watch is still active until its status can be read again.
+
 The list of captures shows one line per capture: its number, state, what
 was recorded and why, where, when and by whom. Times in the console are
 those of the reader's clock, and say on request what they are in UTC, in
