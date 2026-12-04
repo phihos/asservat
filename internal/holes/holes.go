@@ -74,6 +74,15 @@ func pack(w io.Writer, f *os.File) error {
 	if _, err := io.WriteString(w, magic); err != nil {
 		return err
 	}
+	var header [16]byte
+	writeHeader := func(at, length int64) error {
+		binary.BigEndian.PutUint64(header[:8], uint64(at))
+		binary.BigEndian.PutUint64(header[8:], uint64(length))
+		_, err := w.Write(header[:])
+		return err
+	}
+	var section io.SectionReader
+	var buf []byte
 	fd, size := int(f.Fd()), info.Size()
 	for at := int64(0); at < size; {
 		// The next data, and where it ends.
@@ -88,21 +97,21 @@ func pack(w io.Writer, f *os.File) error {
 		if err != nil {
 			return err
 		}
-		if err := head(w, from, to-from); err != nil {
+		if err := writeHeader(from, to-from); err != nil {
 			return err
 		}
-		if _, err := io.Copy(w, io.NewSectionReader(f, from, to-from)); err != nil {
+		// The upload pipe needs a copy buffer. All extents share one, and
+		// an entirely sparse file never needs it.
+		if buf == nil {
+			buf = make([]byte, 32<<10) // io.Copy's usual buffer size
+		}
+		section = *io.NewSectionReader(f, from, to-from)
+		if _, err := io.CopyBuffer(w, &section, buf); err != nil {
 			return err
 		}
 		at = to
 	}
-	return head(w, size, 0)
-}
-
-func head(w io.Writer, at, length int64) error {
-	b := binary.BigEndian.AppendUint64(make([]byte, 0, 16), uint64(at))
-	_, err := w.Write(binary.BigEndian.AppendUint64(b, uint64(length)))
-	return err
+	return writeHeader(size, 0)
 }
 
 // Unpack writes the file that r holds packed to w and returns its size.

@@ -144,3 +144,40 @@ func TestUnpackReusesBuffersAcrossExtents(t *testing.T) {
 		t.Fatalf("unpack allocations increased from %.0f to %.0f across 128 equal-sized extents", one, many)
 	}
 }
+
+func TestPackReusesBuffersAcrossExtents(t *testing.T) {
+	allocations := func(extents int) float64 {
+		f, err := os.Create(filepath.Join(t.TempDir(), "synthetic-core"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		block := make([]byte, 4096)
+		for i := range extents {
+			if _, err := f.WriteAt(block, int64(i)*8192); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Check the extent layout: some file systems report the holes as data.
+		sum := sha256.New()
+		var packed bytes.Buffer
+		if err := pack(&packed, f); err != nil {
+			t.Fatal(err)
+		}
+		if packed.Len() != len(magic)+extents*(16+len(block))+16 {
+			t.Skip("the file system did not report separate 4 KiB extents")
+		}
+		return testing.AllocsPerRun(5, func() {
+			sum.Reset()
+			if err := pack(sum, f); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	const extents = 64
+	one, many := allocations(1), allocations(extents)
+	// Count allocations per extra extent, allowing for fixed filesystem costs.
+	if many-one >= extents-1 {
+		t.Fatalf("packing allocations increased from %.0f to %.0f across 64 equal-sized extents", one, many)
+	}
+}
