@@ -548,13 +548,16 @@ async function loadProcesses() {
   const groups = [];
   for (const container of found.processes.length ? [...new Set(found.processes.map(p => p.container))] : containers) {
     const programs = found.processes.filter(p => p.container === container);
-    const main = programs.find(p => p.main);
+    const mains = programs.filter(p => p.main);
+    // During a rollout the main process can be a different executable on each pod.
+    const onlyMain = mains.length === 1 ? mains[0] : null;
+    const largestMain = mains[0]; // the hub orders main programs by resident size
     const choice = (value, text, p) => `<option value="${esc(JSON.stringify(value))}" data-bytes="${p?.largestResidentBytes || 0}" data-count="${p ? Math.ceil(p.processes / p.pods) : 1}">${esc(text)}</option>`;
-    let options = choice({container}, main ? `Main process: ${main.name}` : 'Main process', main && {...main, processes: main.pods});
+    let options = choice({container}, onlyMain ? `Main process: ${onlyMain.name}` : 'Main process', largestMain && {...largestMain, processes: largestMain.pods});
     for (const p of programs) {
-      // A program that only runs as the main process is that choice already.
-      if (p.main && p.processes === p.pods) continue;
-      const count = p.processes === p.pods ? 'one per pod' : p.pods === 1 ? plural(p.processes, 'process') + ' in the pod' : `${plural(p.processes, 'process')} in ${plural(p.pods, 'pod')}`;
+      // Only omit a program already represented by the main-process choice.
+      if (p === onlyMain && p.processes === p.pods) continue;
+      const count = `${p.processes} ${p.processes === 1 ? 'process' : 'processes'} in ${plural(p.pods, 'pod')}`;
       options += choice({container, process: p.executable}, `Every ${p.name} process: ${p.executable} (${count})`, p);
     }
     groups.push(`<optgroup label="Container ${esc(container)}">${options}</optgroup>`);

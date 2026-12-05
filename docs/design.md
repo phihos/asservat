@@ -745,6 +745,10 @@ either:
 | `pprof` | HTTP GET of profile endpoints inside the pod's network namespace, all at once: `endpoints` lists known ones as `<port>/<endpoint>`; or `port` and `path` name another one. A JVM's own diagnostics, `<container>/<endpoint>` in the same list, are asked over its attach socket | For an endpoint that returns memory, and for one that Asservat does not know |
 | `coredump` | `gcore` on the container's main process, or on every process of `process`; the process pauses while the core is written. gdb's description of the core, for a Go program with Delve's goroutines, is stored next to it | Yes |
 
+When pods of one workload have different main executables for the same
+container, the console offers the main process of each pod or a specific
+executable for system call traces and core dumps.
+
 The main process of a container is the oldest process in the container's
 cgroup whose parent is outside of it. The agent tells a container's
 cgroup by the container's ID in its path, except for its own container,
