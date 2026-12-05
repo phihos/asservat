@@ -112,6 +112,7 @@ async function begin(submittingToken) {
   }
   $('login').hidden = !!me; $('app').hidden = !me; $('signout').hidden = !me;
   if (!me) {
+    if (submittingToken) throw new Error('The hub returned no account details. Try signing in again.');
     // Without a hub, as while it restarts, the page still shows, and says so.
     let signIn = {};
     try { signIn = await call('GET', '/api/login'); $('sso').hidden = !signIn.oidc; } catch (err) { $('loginProblem').textContent = err.message; }

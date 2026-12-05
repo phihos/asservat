@@ -2295,6 +2295,10 @@ await check('phone: a token that is not accepted is said at its field', async ()
   if (!outage.includes('503') || /token was not accepted/.test(outage)) throw new Error('signing in during an outage: ' + outage);
   const offline = await attempt("Promise.reject(new TypeError('Failed to fetch'))");
   if (!/cannot be reached/.test(offline) || !/try again/.test(offline)) throw new Error('signing in without a connection: ' + offline);
+  for (const body of ['', 'null']) {
+    const missing = await attempt(`Promise.resolve(new Response(${JSON.stringify(body)}))`);
+    if (!/account details/.test(missing)) throw new Error('signing in without an account response: ' + missing);
+  }
   seen = seen.filter(problem => !problem.startsWith('HTTP 401 '));
 });
 ws.close();
