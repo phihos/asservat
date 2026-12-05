@@ -1382,6 +1382,7 @@ function stepProblem(n) {
   if (n === 1 && !$('nowhere').hidden) return ['whereProblem', 'There is no namespace here that you may capture in.'];
   if (n === 1 && !$('workload').value) return ['whereProblem', 'Choose a cluster, a namespace and a workload.'];
   if (n === 2 && !kinds().length) return ['kindProblem', 'Choose at least one recording.'];
+  if (n === 3 && wantsProcess() && $('process').disabled) return ['processHint', 'The process list is loading. Choose a process when it is ready.'];
   if (n === 3 && kinds().includes('pprof')) try { profileParams(); } catch (err) { return ['profileProblem', err.message]; }
   return null;
 }
