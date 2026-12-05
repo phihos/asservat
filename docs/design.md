@@ -748,7 +748,9 @@ either:
 When pods of one workload have different main executables for the same
 container, the console offers the main process of each pod or a specific
 executable for system call traces and core dumps. The form waits for the
-process choices to load before accepting the request.
+process choices to load before accepting the request. A container with no
+observed processes can still be selected by its main process, for example
+to trace it on its next restart.
 
 The main process of a container is the oldest process in the container's
 cgroup whose parent is outside of it. The agent tells a container's
