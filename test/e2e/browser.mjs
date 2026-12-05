@@ -2054,6 +2054,31 @@ await check('desk: capture search shows errors only for the current search', asy
     } finally { window.fetch = real; find.value = ''; }`);
   if (result !== JSON.stringify(['', 'search failed'])) throw new Error('search errors: ' + result);
 });
+await check('desk: a request waits for the process choices before submission', async () => {
+  const result = await run(`let release, sent = 0;
+    const real = window.fetch;
+    try {
+      $('workload').replaceChildren(new Option('Deployment/fixture'));
+      $('nowhere').hidden = true;
+      for (const box of document.querySelectorAll('[name=kind]')) box.checked = box.value === 'strace';
+      processesOf = '';
+      window.fetch = (url, opts) => {
+        if (String(url).includes('/processes?')) return new Promise(resolve => { release = resolve; });
+        if (url === '/api/captures' && opts?.method === 'POST') { sent++; return Promise.resolve(new Response('{}', {status:503})); }
+        return real(url, opts);
+      };
+      document.querySelector('[name=when][value=now]').checked = true;
+      const pending = loadProcesses();
+      showStep(4);
+      await $('captureForm').onsubmit(new Event('submit'));
+      const before = {sent, step, hint:$('processHint').textContent};
+      release(new Response(JSON.stringify({processes:[{container:'app', executable:'/bin/job', name:'job', main:true, pods:1, processes:1}]})));
+      await pending;
+      return JSON.stringify({before, ready:!stepProblem(3) && !$('process').disabled});
+    } finally { window.fetch = real; }`);
+  const {before, ready} = JSON.parse(result);
+  if (before.sent || before.step !== 3 || !before.hint.includes('process') || !ready) throw new Error('submission during discovery: ' + result);
+});
 await check('desk: choose a specific executable when pods have different main programs', async () => {
   const choices = await run(`const real = window.fetch;
     try {
