@@ -1244,6 +1244,8 @@ files asks first.
 
 - A user is identified by a name and groups, from a static token or an OIDC ID
   token. These are the subjects that the clusters' RBAC knows.
+  The token sign-in form distinguishes a refused token from a hub or gateway
+  failure while checking it.
 - A browser signs in at the OIDC issuer (authorization code flow with PKCE). The
   hub asks the issuer what it serves when that is needed, not as a condition
   of its start: while the issuer is away the hub runs, for those who sign
