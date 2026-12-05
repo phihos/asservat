@@ -1351,7 +1351,7 @@ func (h *Hub) cancelCapture(w http.ResponseWriter, r *http.Request, u User) erro
 	if err != nil {
 		return err
 	}
-	ok, err := h.Store.Cancel(r.Context(), c.ID)
+	ok, err := h.Store.Cancel(r.Context(), c.ID, u.Name)
 	if err != nil {
 		return err
 	}
@@ -1360,7 +1360,7 @@ func (h *Hub) cancelCapture(w http.ResponseWriter, r *http.Request, u User) erro
 	}
 	h.sendCaptureControl(c, "cancel")
 	h.notify(c.ID)
-	return h.Store.auditCommitted(r.Context(), u.Name, "capture.cancel", c.ID, nil)
+	return nil
 }
 
 func (h *Hub) deleteCapture(w http.ResponseWriter, r *http.Request, u User) error {

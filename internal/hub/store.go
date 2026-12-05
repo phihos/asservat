@@ -535,7 +535,7 @@ func (s *Store) commitAudits(ctx context.Context, tx pgx.Tx, entries ...AuditEnt
 }
 
 // Cancel ends a capture that has not finished and returns whether it did.
-func (s *Store) Cancel(ctx context.Context, id string) (bool, error) {
+func (s *Store) Cancel(ctx context.Context, id, actor string) (bool, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -548,7 +548,8 @@ func (s *Store) Cancel(ctx context.Context, id string) (bool, error) {
 	if _, err := tx.Exec(ctx, `UPDATE tasks SET state = 'Cancelled' WHERE capture_id = $1::uuid AND state IN ('Queued','Running')`, id); err != nil {
 		return false, err
 	}
-	return true, tx.Commit(ctx)
+	err = s.commitAudited(ctx, tx, actor, "capture.cancel", id, nil)
+	return err == nil, err
 }
 
 // Stop marks a running capture as stopped, so that tasks which reach their
