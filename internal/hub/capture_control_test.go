@@ -399,7 +399,7 @@ func TestCommittedCaptureChangesAuditedAfterDisconnect(t *testing.T) {
 			}
 			defer store.DeleteCapture(ctx, c.ID)
 			if change.action == "unshare" {
-				if err := store.Share(ctx, c.ID, true); err != nil {
+				if err := store.Share(ctx, c.ID, true, "fixture"); err != nil {
 					t.Fatal(err)
 				}
 			}

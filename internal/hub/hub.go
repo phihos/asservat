@@ -875,19 +875,12 @@ func (h *Hub) shareCapture(w http.ResponseWriter, r *http.Request, u User) error
 	if err != nil {
 		return err
 	}
-	if err := h.Store.Share(r.Context(), c.ID, in.Shared); err != nil {
+	if err := h.Store.Share(r.Context(), c.ID, in.Shared, u.Name); err != nil {
 		return err
 	}
 	// What a colleague has open of it closes with the sharing.
 	if !in.Shared {
 		h.views.endOf(c.ID, true)
-	}
-	action := "capture.share"
-	if !in.Shared {
-		action = "capture.unshare"
-	}
-	if err := h.Store.auditCommitted(r.Context(), u.Name, action, c.ID, nil); err != nil {
-		return err
 	}
 	h.notify(c.ID)
 	c.Shared = in.Shared

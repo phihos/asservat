@@ -244,7 +244,7 @@ func TestCaptureStateFiltersLimitPermissionReviews(t *testing.T) {
 		if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
 			t.Fatal(err)
 		}
-		if err := store.Share(ctx, c.ID, true); err != nil {
+		if err := store.Share(ctx, c.ID, true, owner); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -24,7 +24,7 @@ func TestOneFileDoesNotLoadTheCapturesTasksAndFileList(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.DeleteCapture(ctx, c.ID)
-	if err := store.Share(ctx, c.ID, true); err != nil {
+	if err := store.Share(ctx, c.ID, true, c.Requester); err != nil {
 		t.Fatal(err)
 	}
 	a := storedArtifact{Artifact: api.Artifact{Name: "pod/trace.pcap"}, Blob: "fixture", Key: []byte("fixture")}
