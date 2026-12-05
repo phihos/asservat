@@ -557,3 +557,57 @@ func TestFailedHoldAuditPreservesPriorDeadline(t *testing.T) {
 		})
 	}
 }
+
+func TestCancellationCanRetryAfterAuditFailure(t *testing.T) {
+	ctx := t.Context()
+	store := storeAcceptingOnlyAudit(t, "capture.request")
+	user := StaticUser{Name: uuid.NewString(), Token: "synthetic-token"}
+	h := Hub{Config: Config{Store: store, Users: []StaticUser{user}}, agents: newAgents()}
+	handler := h.Handler()
+	c := api.Capture{ID: uuid.NewString(), Requester: user.Name, State: api.StateRunning, CaptureRequest: api.CaptureRequest{Cluster: uuid.NewString()}, Tasks: []api.Task{{Pod: "pod", Node: "node", State: api.StateRunning}}}
+	if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	defer store.DeleteCapture(ctx, c.ID)
+	node := h.agents.connect(c.Cluster, "node", "")
+	cancel := func() int {
+		req := httptest.NewRequestWithContext(ctx, "POST", "/api/captures/"+c.ID+"/cancel", nil)
+		req.Header.Set("Authorization", "Bearer "+user.Token)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		return res.Code
+	}
+	if code := cancel(); code != 500 {
+		t.Fatalf("failed audit returned HTTP %d", code)
+	}
+	before, err := store.Capture(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.State != api.StateRunning || before.FinishedAt != nil || before.Tasks[0].State != api.StateRunning || len(node) != 0 {
+		t.Errorf("failed cancellation left capture %s, task %s and %d agent commands", before.State, before.Tasks[0].State, len(node))
+	}
+	if _, err := store.db.Exec(ctx, "DROP TABLE pg_temp.audit"); err != nil {
+		t.Fatal(err)
+	}
+	if code := cancel(); code != 200 {
+		t.Fatalf("retry returned HTTP %d", code)
+	}
+	after, err := store.Capture(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.State != api.StateCancelled || after.FinishedAt == nil || after.Tasks[0].State != api.StateCancelled {
+		t.Fatalf("after retry: %+v", after)
+	}
+	if len(node) != 1 {
+		t.Fatalf("retry sent %d commands", len(node))
+	}
+	if command := <-node; command.ID != c.ID || command.Type != "cancel" {
+		t.Fatalf("retry command: %+v", command)
+	}
+	entries, err := store.AuditLog(ctx, nil, 0, 10, c.ID, user.Name)
+	if err != nil || len(entries) != 1 || entries[0].Action != "capture.cancel" {
+		t.Fatalf("retry audit: %v, %v", entries, err)
+	}
+}
