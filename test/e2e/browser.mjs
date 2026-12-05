@@ -2054,6 +2054,27 @@ await check('desk: capture search shows errors only for the current search', asy
     } finally { window.fetch = real; find.value = ''; }`);
   if (result !== JSON.stringify(['', 'search failed'])) throw new Error('search errors: ' + result);
 });
+await check('desk: choose a specific executable when pods have different main programs', async () => {
+  const choices = await run(`const real = window.fetch;
+    try {
+      $('workload').replaceChildren(new Option('Deployment/fixture'));
+      document.querySelector('input[name=kind][value=strace]').checked = true;
+      const programs = ['/bin/old', '/bin/new'].map(executable => ({container:'app', executable, name:executable.slice(5), main:true, pods:1, processes:1}));
+      window.fetch = () => Promise.resolve(new Response(JSON.stringify({processes:programs})));
+      const read = async () => {
+        processesOf = ''; await loadProcesses();
+        return [...$('process').options].map(option => [option.textContent, JSON.parse(option.value)]);
+      };
+      const mixed = await read(); programs.pop();
+      return JSON.stringify([mixed, await read()]);
+    } finally { window.fetch = real; }`);
+  const [mixed, uniform] = JSON.parse(choices);
+  const paths = mixed.map(([, value]) => value.process || '');
+  if (mixed.slice(1).some(([label]) => !label.includes('1 process in 1 pod'))) throw new Error('process counts: ' + choices);
+  if (mixed[0]?.[0] !== 'Main process' || paths.join() !== ',/bin/old,/bin/new' || uniform.length !== 1 || uniform[0][0] !== 'Main process: old') {
+    throw new Error('process choices during a rollout: ' + choices);
+  }
+});
 // A cluster whose agents are away cannot name its namespaces. That is the form's matter and is said there, where
 // a namespace is chosen: it is not written in red above the list of captures, which has nothing to do with it.
 await check('desk: a cluster that cannot be asked is said at the form', async () => {
