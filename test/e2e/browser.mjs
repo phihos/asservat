@@ -2080,8 +2080,9 @@ await check('desk: a request waits for the process choices before submission', a
   if (before.sent || before.step !== 3 || !before.hint.includes('process') || !ready) throw new Error('submission during discovery: ' + result);
 });
 await check('desk: choose a specific executable when pods have different main programs', async () => {
-  const choices = await run(`const real = window.fetch;
+  const choices = await run(`const real = window.fetch, original = containers;
     try {
+      containers = ['app'];
       $('workload').replaceChildren(new Option('Deployment/fixture'));
       document.querySelector('input[name=kind][value=strace]').checked = true;
       const programs = ['/bin/old', '/bin/new'].map(executable => ({container:'app', executable, name:executable.slice(5), main:true, pods:1, processes:1}));
@@ -2092,12 +2093,29 @@ await check('desk: choose a specific executable when pods have different main pr
       };
       const mixed = await read(); programs.pop();
       return JSON.stringify([mixed, await read()]);
-    } finally { window.fetch = real; }`);
+    } finally { window.fetch = real; containers = original; }`);
   const [mixed, uniform] = JSON.parse(choices);
   const paths = mixed.map(([, value]) => value.process || '');
   if (mixed.slice(1).some(([label]) => !label.includes('1 process in 1 pod'))) throw new Error('process counts: ' + choices);
   if (mixed[0]?.[0] !== 'Main process' || paths.join() !== ',/bin/old,/bin/new' || uniform.length !== 1 || uniform[0][0] !== 'Main process: old') {
     throw new Error('process choices during a rollout: ' + choices);
+  }
+});
+await check('desk: choose a restarting container when only its sibling has processes', async () => {
+  const choices = await run(`const real = window.fetch, original = containers;
+    try {
+      containers = ['worker', 'app'];
+      processesOf = '';
+      $('workload').replaceChildren(new Option('Deployment/fixture'));
+      document.querySelector('[name=kind][value=strace]').checked = true;
+      window.fetch = () => Promise.resolve(new Response(JSON.stringify({processes:[
+        {container:'app', executable:'/bin/job', name:'job', main:true, pods:1, processes:1}
+      ]})));
+      await loadProcesses();
+      return [...$('process').options].map(option => JSON.parse(option.value));
+    } finally { window.fetch = real; containers = original; }`);
+  if (choices.length !== 2 || choices[0].container !== 'app' || choices[1].container !== 'worker' || choices[1].process) {
+    throw new Error('main process choices: ' + JSON.stringify(choices));
   }
 });
 // A cluster whose agents are away cannot name its namespaces. That is the form's matter and is said there, where

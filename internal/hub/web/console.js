@@ -546,7 +546,8 @@ async function loadProcesses() {
   if (problem) processesOf = '';
   found.processes ||= []; // left out when nothing runs
   const groups = [];
-  for (const container of found.processes.length ? [...new Set(found.processes.map(p => p.container))] : containers) {
+  // Keep the observed choices first, then offer containers that may be between restarts.
+  for (const container of new Set([...found.processes.map(p => p.container), ...containers])) {
     const programs = found.processes.filter(p => p.container === container);
     const mains = programs.filter(p => p.main);
     // During a rollout the main process can be a different executable on each pod.
