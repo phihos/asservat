@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -229,4 +231,62 @@ func TestFirstPageIncludesRecordsAheadOfTheHubClock(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestCaptureStateFiltersLimitPermissionReviews(t *testing.T) {
+	ctx := t.Context()
+	store := OpenTestStore(t)
+	reader := StaticUser{Name: uuid.NewString(), Token: "synthetic-reader-token"}
+	cluster, owner := uuid.NewString(), uuid.NewString()
+	defer store.db.Exec(ctx, "DELETE FROM captures WHERE requester = $1", owner)
+	for _, state := range []string{api.StateCompleted, api.StateRunning} {
+		c := api.Capture{ID: uuid.NewString(), Requester: owner, State: state, CaptureRequest: api.CaptureRequest{Cluster: cluster, Namespace: strings.ToLower(state), Kind: api.KindLogs}}
+		if err := store.CreateCapture(ctx, c, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Share(ctx, c.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := Hub{Config: Config{Store: store, Users: []StaticUser{reader}}, agents: newAgents()}
+	commands := h.agents.connect(cluster, "node", "test")
+	var reviews atomic.Int32
+	go func() {
+		for {
+			select {
+			case cmd := <-commands:
+				reviews.Add(1)
+				h.agents.answer(cluster, cmd.ID, api.Reply{Allowed: true})
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	handler := h.Handler()
+	for _, tc := range []struct {
+		path string
+		want int32
+	}{{"/api/captures/progress", 1}, {"/api/captures?state=active", 1}, {"/api/captures?state=done", 1}, {"/api/captures", 2}} {
+		req := httptest.NewRequestWithContext(ctx, "GET", tc.path, nil)
+		req.Header.Set("Authorization", "Bearer "+reader.Token)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		if res.Code != 200 {
+			t.Fatalf("%s: HTTP %d: %s", tc.path, res.Code, res.Body)
+		}
+		if got := reviews.Swap(0); got != tc.want {
+			t.Errorf("%s issued %d permission reviews, want %d", tc.path, got, tc.want)
+		}
+		if tc.path == "/api/captures/progress" {
+			var progress struct{ Active int }
+			if err := json.Unmarshal(res.Body.Bytes(), &progress); err != nil || progress.Active != 1 {
+				t.Errorf("progress: %s", res.Body)
+			}
+		} else {
+			var captures []api.Capture
+			if err := json.Unmarshal(res.Body.Bytes(), &captures); err != nil || len(captures) != int(tc.want) {
+				t.Errorf("%s: %s", tc.path, res.Body)
+			}
+		}
+	}
 }

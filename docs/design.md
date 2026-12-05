@@ -1184,6 +1184,8 @@ tells them apart, among all captures. How many are in progress, the number
 beside "Captures", is the hub's count of all that the user sees
 (`GET /api/captures/progress`). The console refreshes this count when capture
 data changes. Searching, filtering and paging only request the matching captures.
+For the active count and state-filtered lists, the hub asks the clusters for
+permission only in namespaces with shared captures matching the requested state.
 Within two days of the
 end of its retention the line says when its files are deleted, which is a
 working day's notice to download them or have the capture kept; a kept
