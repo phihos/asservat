@@ -39,7 +39,9 @@ jobs:
         if: matrix.runner == 'ubuntu-latest'
       # The tests that describe cores take them with gcore and skip without it,
       # as the test of debug packages does without bsdtar.
-      - run: sudo apt-get install -y --no-install-recommends gdb libarchive-tools python3-venv
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gdb libarchive-tools python3-venv
       # As in the image: the test of a Python core's stacks skips without it.
       - run: |
           sudo python3 -m venv /opt/pystack
